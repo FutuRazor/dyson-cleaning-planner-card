@@ -66,3 +66,21 @@ test('French supports regional locales, explicit overrides, accents and original
   assert.equal(translate('fr',new Error('Robot firmware: unavailable')), 'Robot firmware: unavailable');
   for (const value of Object.values(LANGUAGES.fr)) assert.ok(!value.includes('\ufffd'));
 });
+
+test('Czech supports regional locales, overrides, diacritics and original external data', () => {
+  for (const language of ['cs', 'cs-CZ', 'cs_CZ', 'CS-cz']) {
+    assert.equal(resolveLanguage({}, {locale:{language}}), 'cs');
+  }
+  assert.equal(resolveLanguage({}, {language:'cs-CZ'}), 'cs');
+  assert.equal(normalizeConfig({entity:'vacuum.robot',language:'cs'}).language, 'cs');
+  assert.equal(resolveLanguage({language:'cs'}, {language:'en'}), 'cs');
+  assert.equal(resolveLanguage({language:'en'}, {language:'cs'}), 'en');
+  assert.equal(translate('cs','Plan a clean'), 'Naplánovat úklid');
+  assert.equal(translate('cs','{selected} of {total} rooms selected',{selected:2,total:5}), 'Vybráno 2 z 5 místností');
+  assert.equal(translate('cs', new UiError('{setting} is no longer available for {room}.', {
+    setting:uiMessage('Water level'), room:'Living Room <North>',
+  })), 'Množství vody už pro Living Room <North> není dostupné.');
+  assert.equal(translate('cs',new Error('Robot firmware: unavailable')), 'Robot firmware: unavailable');
+  assert.equal(translate('cs','Future mode'), 'Future mode');
+  for (const value of Object.values(LANGUAGES.cs)) assert.ok(!value.includes('\ufffd'));
+});

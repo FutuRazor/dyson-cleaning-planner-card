@@ -80,7 +80,7 @@ export const STATUS_BAR_ITEMS = [
 export function normalizeConfig(config) {
   if (!config || typeof config.entity !== 'string' || !config.entity.startsWith('vacuum.')) throw new UiError('Select a vacuum entity.');
   if (config.integration !== undefined && !['auto', 'dyson_spot_scrub', 'hass_dyson', 'ha_rooms'].includes(config.integration)) throw new UiError('Invalid integration selection.');
-  if (config.language !== undefined && !['auto', 'en', 'de', 'nl', 'fr'].includes(config.language)) throw new UiError('language must be auto, en, de, nl or fr.');
+  if (config.language !== undefined && !['auto', 'en', 'de', 'nl', 'fr', 'cs'].includes(config.language)) throw new UiError('language must be auto, en, de, nl, fr or cs.');
   if (config.theme !== undefined && !['classic', 'modern'].includes(config.theme)) throw new UiError('theme must be classic or modern.');
   if (config.room_color_mode !== undefined && !['default', 'custom', 'cleaning_mode'].includes(config.room_color_mode)) throw new UiError('room_color_mode must be default, custom or cleaning_mode.');
   if (config.room_colors !== undefined && (Object.prototype.toString.call(config.room_colors) !== '[object Object]'
@@ -116,4 +116,3 @@ export function fitMap(width, height, boxWidth, rotation) {
   const scale = boxWidth / (sideways ? height : width);
   return { width: width * scale, height: height * scale, frameHeight: (sideways ? width : height) * scale };
 }
-

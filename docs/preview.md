@@ -18,13 +18,14 @@ or reloading the page.
 - **Map in MyDyson:** simulate an app-driven map change while ready. Spot+Scrub
   also supports switching directly from the card's chips or header menu.
 - **Appearance & layout:** choose Modern/Classic, light/dark, the card language
+  (Automatic, English, Deutsch, Nederlands, Français or Čeština)
   and a mobile/comfortable/wide card width. The card fits the available space
   on narrow screens.
 - **Configure card:** opens the actual card editor. Changing the integration
   there also selects its matching simulated device.
 - **Simulation details:** shows local action requests. It is collapsed by default.
 
-### Try room colours in v1.10.1
+### Try room colours in v1.10.2
 
 Open **Configure card → Rooms in this card → Room colours**. Standard keeps the
 original palette. Custom room colours adds the actual per-room pickers and reset

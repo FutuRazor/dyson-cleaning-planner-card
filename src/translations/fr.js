@@ -345,7 +345,7 @@ export const fr = {
   "Multiple rooms map to the same switch.": "Plusieurs pièces sont associées au même interrupteur.",
   "Select a vacuum entity.": "Sélectionnez une entité d’aspirateur.",
   "theme must be classic or modern.": "theme doit être classic ou modern.",
-  "language must be auto, en, de, nl or fr.": "language doit être auto, en, de, nl ou fr.",
+  "language must be auto, en, de, nl, fr or cs.": "language doit être auto, en, de, nl, fr ou cs.",
   "unsupported_settings must be disabled or hidden.": "unsupported_settings doit être disabled ou hidden.",
   "{key} must be a list of entity IDs.": "{key} doit être une liste d’identifiants d’entités.",
   "room_entities must map room names to switch entities.": "room_entities doit associer les noms des pièces à des entités d’interrupteur.",

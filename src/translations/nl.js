@@ -396,7 +396,7 @@ export const nl = {
   "Sending zone start …": "Zonestart verzenden …",
   "Zone start failed. Check the robot before retrying.": "Zonestart mislukt. Controleer de robot voordat je het opnieuw probeert.",
   "Mop repetitions": "Aantal dweilbeurten",
-  "language must be auto, en, de, nl or fr.": "language moet auto, en, de, nl of fr zijn.",
+  "language must be auto, en, de, nl, fr or cs.": "language moet auto, en, de, nl, fr of cs zijn.",
   "Switch map": "Kaart wisselen",
   "Switch map: {name}": "Kaart wisselen: {name}",
   "Saved maps": "Opgeslagen kaarten",

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/planner-banner.svg?v=1.10.1" alt="Dyson Cleaning Planner — room and zone planning, weekly schedules, live map and dock controls for Home Assistant" width="1100">
+  <img src="docs/images/planner-banner.svg?v=1.10.2" alt="Dyson Cleaning Planner — room and zone planning, weekly schedules, live map and dock controls for Home Assistant" width="1100">
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
   Plan room or zone cleaning, manage weekly schedules, and follow your Dyson's progress in Home Assistant.
 </p>
 
-**Version 1.10.1**
+**Version 1.10.2**
 
 <p align="center">
   <a href="#installation">Installation</a> &middot;
@@ -341,7 +341,7 @@ Station and Robot switches show a loading indicator while the action is running 
 
 ### Language
 
-Choose **Automatic**, **English [en]**, **Deutsch [de]**, **Nederlands [nl]**, or **Français [fr]** in the card editor. Automatic (the default) follows the current Home Assistant user’s language and falls back to English for unsupported languages. The card and its visual editor use the selected language.
+Choose **Automatic**, **English [en]**, **Deutsch [de]**, **Nederlands [nl]**, **Français [fr]**, or **Čeština [cs]** in the card editor. Automatic (the default) follows the current Home Assistant user’s language and falls back to English for unsupported languages. The card and its visual editor use the selected language.
 
 Room and device names, custom titles, and values sent to the integration stay unchanged. Leave the title empty to use the translated default; an existing explicit title such as `Plan a clean` stays as entered. Unknown integration options and external error messages remain in their original language.
 
@@ -407,7 +407,7 @@ These options belong in the individual card's code editor, not in `configuration
 | `entity` | Required vacuum entity |
 | `integration` | `auto` (default), `dyson_spot_scrub`, experimental `hass_dyson`, or `ha_rooms` |
 | `title` | Custom planner title; empty or omitted uses the translated default |
-| `language` | `auto` (default), `en`, `de`, `nl`, or `fr`; applies to this card and its editor |
+| `language` | `auto` (default), `en`, `de`, `nl`, `fr`, or `cs`; applies to this card and its editor |
 | `theme` | `modern` (default) or `classic` |
 | `room_color_mode` | `default` (Standard, also used when omitted), `custom` (Custom room colours), or `cleaning_mode` (integration palette with per-room standard fallback) |
 | `room_colors` | Room colour overrides as six-digit hex values; default: `{}`. The visual editor creates the robot/map/room keys. Reset deletes the corresponding entry. |

@@ -1,6 +1,6 @@
 # Integration adapters
 
-Integration behavior is isolated behind internal adapters. The `dyson_spot_scrub` adapter is the recommended primary adapter, with the most extensive testing and the broadest feature coverage. Card **v1.10.1** supports the [experimental hass-dyson adapter](hass-dyson.md) as an alternative backend with integration selection, introduced in v1.5.0. Existing Spot+Scrub YAML and action payloads remain the compatibility baseline.
+Integration behavior is isolated behind internal adapters. The `dyson_spot_scrub` adapter is the recommended primary adapter, with the most extensive testing and the broadest feature coverage. Card **v1.10.2** supports the [experimental hass-dyson adapter](hass-dyson.md) as an alternative backend with integration selection, introduced in v1.5.0. Existing Spot+Scrub YAML and action payloads remain the compatibility baseline.
 
 Current Spot+Scrub setup requires **UNsync3D Dyson Spot+Scrub integration v2.3.0
 or newer**, including interactive map selection and map-scoped schedule

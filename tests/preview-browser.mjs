@@ -81,6 +81,16 @@ try {
     await page.selectOption('#design','classic');await page.selectOption('#appearance','dark');
     await page.selectOption('#language','de');await page.selectOption('#width',width===390?'375':'900');
     assert.equal(await page.evaluate(()=>demo.card.language),'de');
+    await page.selectOption('#language','cs');
+    assert.equal(await card.locator('h2').textContent(),'Naplánovat úklid');
+    await page.click('#settings');
+    const language=page.locator('#editor select[data-key="language"]');
+    assert.equal(await language.inputValue(),'cs','preview selection updates the card editor');
+    await language.selectOption('en');
+    assert.equal(await page.locator('#language').inputValue(),'en','editor selection updates the preview');
+    await language.selectOption('cs');
+    await page.click('#settings');
+    assert.equal(await page.locator('#language').inputValue(),'cs');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'toolbar and card fit narrow screens');
     await page.click('#settings');
     await page.locator('#editor select[data-key="integration"]').waitFor();

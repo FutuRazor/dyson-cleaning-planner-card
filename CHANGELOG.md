@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.10.2
+
+- Add Czech (`cs`) to the card and visual editor, including automatic selection for Czech Home Assistant locales, translated controls, messages and validation guidance. Thanks to @Digisolcze for the translation.
+- Offer Čeština in the interactive preview and document the new language in the README, configuration contract and translation guide.
+- Align package metadata, current documentation and the generated distribution bundle to v1.10.2.
+
 ## v1.10.1
 
 - Prevent duplicate HA room/zone schedules and saved-zone scripts after a lost creation response. Reserve an ID when opening the draft and check that same key before creation, after a failed response and on manual retry. Reuse an identical saved configuration without another write; reject conflicting configurations or inconclusive reads.

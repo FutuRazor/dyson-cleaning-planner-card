@@ -99,8 +99,29 @@ try {
     await page.waitForTimeout(100);
     assert.ok(await card.evaluate(el => el.shadowRoot.querySelector('.planner-content').scrollWidth <= el.clientWidth), `${width}: French has no horizontal overflow`);
   }
+
+  await editor.locator('[data-key=language]').selectOption('cs');
+  assert.equal(await card.locator('h2').textContent(), 'Naplánovat úklid');
+  assert.equal(await editor.locator('[data-key=language] option[value=cs]').textContent(), 'Čeština [cs]');
+  assert.equal(await page.locator('#language').inputValue(), 'cs', 'editor selection updates the preview selector');
+  assert.equal(await card.locator('.name').first().textContent(), 'Wohnzimmer');
+  const czechMode = card.locator('.fields:visible [data-setting=cleaning_mode]');
+  await czechMode.selectOption({label:'Vysávání a mytí'});
+  assert.equal(await czechMode.inputValue(), 'Vacuum and Mop');
+  const czechDraft = await page.evaluate(() => ({selected:demo.card.selected,draft:demo.card.settingDraft}));
+  await editor.locator('[data-key=language]').selectOption('auto');
+  await page.evaluate(() => {demo.hass.locale={language:'cs-CZ'};demo.card.hass={...demo.hass};});
+  assert.equal(await card.locator('h2').textContent(), 'Naplánovat úklid');
+  assert.deepEqual(await page.evaluate(() => ({selected:demo.card.selected,draft:demo.card.settingDraft})), czechDraft);
+  await editor.locator('[data-key=language]').selectOption('cs');
+  for (const theme of ['modern','classic']) for (const width of [375,900]) {
+    await page.setViewportSize({width,height:1100});
+    await editor.locator('[data-key=theme]').selectOption(theme);
+    assert.ok(await card.evaluate(el => el.shadowRoot.querySelector('.planner-content').scrollWidth <= el.clientWidth), theme + '/' + width + ': Czech fits');
+    await page.screenshot({path:fileURLToPath(new URL('czech-' + theme + '-' + width + '.png', screenshotDirectory)),fullPage:true});
+  }
   // All three Info tabs stay on one line with compact translated labels.
-  for (const theme of ['modern','classic']) for (const [language,label] of [['en','Supplies'],['de','Verbrauch'],['nl','Verbruik'],['fr','Conso.']]) for (const width of [375,450,732]) {
+  for (const theme of ['modern','classic']) for (const [language,label] of [['en','Supplies'],['de','Verbrauch'],['nl','Verbruik'],['fr','Conso.'],['cs','Zásoby']]) for (const width of [375,450,732]) {
     await page.setViewportSize({width,height:1100});
     await page.evaluate(({theme,language})=>{
       document.querySelector('main').style.maxWidth='900px';

@@ -1,4 +1,4 @@
-# Integration contract — card v1.10.1
+# Integration contract — card v1.10.2
 
 This contract describes the **Spot+Scrub adapter**. The experimental `hass_dyson` adapter has a separate [entity/action contract and setup guide](hass-dyson.md). `integration: auto` selects the configured vacuum's registry platform; initial discovery prefers Spot+Scrub. Explicit adapter choices are available in the visual editor.
 
@@ -28,7 +28,7 @@ For `N` rooms, the complete room interface consists of **1 vacuum + N switches +
 
 ## 1. Dependency overview
 
-Language selection (`auto`, `en`, `de`, `nl`, `fr`) is display-only and adds no integration requirement. Automatic follows the current Home Assistant user's language, falling back to English. Known option labels and card-owned status messages are translated; entity IDs, room/device names, raw option values, action names and payloads are unchanged. Unknown options and external error messages remain in their original language. See [Translations](translations.md).
+Language selection (`auto`, `en`, `de`, `nl`, `fr`, `cs`) is display-only and adds no integration requirement. Automatic follows the current Home Assistant user's language, falling back to English. Known option labels and card-owned status messages are translated; entity IDs, room/device names, raw option values, action names and payloads are unchanged. Unknown options and external error messages remain in their original language. See [Translations](translations.md).
 
 | Feature | Required input | If absent or invalid |
 |---|---|---|

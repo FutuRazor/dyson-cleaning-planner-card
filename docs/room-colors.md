@@ -7,7 +7,7 @@ The planner, schedule room dots and schedule room editor share the colour resolv
 This works with Spot+Scrub, hass-dyson and generic HA rooms, wherever each adapter
 provides the corresponding room or schedule interface.
 
-This guide describes room colour options in card **v1.10.1**. The incremental
+This guide describes room colour options in card **v1.10.2**. The incremental
 implementation and maintainer acceptance are recorded in the test history.
 
 ## Configuration

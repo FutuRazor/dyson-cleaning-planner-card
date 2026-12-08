@@ -1,10 +1,10 @@
-# Testing v1.10.1
+# Testing v1.10.2
 
-## Current validation status - 6 December 2026
+## Current validation status - 8 December 2026
 
-Current card version is **1.10.1**. The full suite passes **384 unit tests**, including eleven saved-zone reliability cases, twelve editor-selection cases, eleven HA description/diagnostic cases, twenty-five HA schedule reliability cases, four PR #55 regression cases, nine HA naming cases, nine HA room schedule cases, nine HA zone schedule cases, thirteen saved-zone script cases and saved-zone localization coverage, with a rebuilt bundle and smoke check. The companion integration's earlier development validation passed **449 tests**; this is a historical test count. Browser coverage and maintainer observations are recorded separately below.
+Current card version is **1.10.2**. The full suite passes **385 unit tests**, including a Czech locale/override/diacritic regression, eleven saved-zone reliability cases, twelve editor-selection cases, eleven HA description/diagnostic cases, twenty-five HA schedule reliability cases, four PR #55 regression cases, nine HA naming cases, nine HA room schedule cases, nine HA zone schedule cases, thirteen saved-zone script cases and saved-zone localization coverage, with a rebuilt bundle and smoke check. The companion integration's earlier development validation passed **449 tests**; this is a historical test count. Browser coverage and maintainer observations are recorded separately below.
 
-The `fix/schedules-v1.10.1` branch is prepared for **v1.10.1**. Package metadata,
+PR #59 is prepared for **v1.10.2** with Czech language support. Package metadata,
 current documentation and the generated bundle use the release version;
 historical validation records retain the versions of their original builds.
 
@@ -14,6 +14,7 @@ describe the original test runs, not current installation requirements.
 
 | Area | Current evidence/status |
 | --- | --- |
+| Czech language and v1.10.2 preview | Matching keys/placeholders across all five dictionaries and a dedicated Czech locale/override/diacritic case pass. Edge language coverage checks Czech planner/editor selection, automatic `cs-CZ`, retained drafts and original option values, Modern/Classic at 375/900 px and compact Info tabs at 375/450/732 px. The real preview page passes at 390/1100 px, including Czech toolbar/editor synchronization. Screenshots reviewed; no separate live HA or native-speaker acceptance is recorded |
 | PR #56 review corrections | Nine additional unit cases cover preserved offline robot identity without live CLEAN_AREA metadata, missing states, loading/completed registries, competing eligible robots, removed/disabled identities and real adapter changes, plus room/zone confirmation after immediate/manual recovery of disabled automations and enabled-readback checks for new creations. The expanded editor and HA schedule reliability browser suites pass in Edge with Modern/Classic at 320/900 px; saved-zone reliability also passes. The maintainer subsequently reported no errors during follow-up live testing of the corrections; exact injected lost-response/readback-outage scenarios remain covered by simulation |
 | Saved-zone reliability | Eleven simulated HA cases cover stable draft IDs, immediate lost-response recovery, failed readback followed by manual retry, rejected writes, conflicting fields/notes/actions, explicit 404 handling, context changes and preservation of running scripts. Creation/edit/deletion confirm the affected ID alongside unsupported templates on the same map, another map or another robot; failed target reads and stale entities still block confirmation. The dedicated Edge browser suite passes Modern/Classic at 320/900 px for lost responses/readback outages and create/edit/delete alongside an unsupported template on the same/other map. The maintainer subsequently reported a successful follow-up live test; exact lost-response/readback-outage recovery remains covered by simulation |
 | Editor integration selection | Twelve unit cases execute the source editor's real change listener and config-changed event. They cover equivalent choices for all three adapters, missing live capabilities/states, loading/completed registries, repeated selections, competing or removed/disabled identities and actual robot/adapter changes. Edge browser coverage passes for three adapters in Modern/Classic at 320/900 px, preserving full emitted config, room order/exclusions and visible robot selection without live CLEAN_AREA metadata, while still clearing incompatible mappings on actual changes. The maintainer confirmed the Automatic / Spot+Scrub / Automatic workflow passed live with mappings retained and subsequently reported no errors during the PR #56 follow-up live test |
@@ -60,6 +61,29 @@ describe the original test runs, not current installation requirements.
 | Stationless cleaning → Pause → Home search | Known Dyson behavior also observed in MyDyson; pause and manual docking recovery confirmed |
 
 Additional integration/map checks are listed in [the map notes](docs/spot-scrub-maps.md#remaining-live-checks). Entries below are chronological records and retain their original versions/test counts; an old pending statement does not supersede a later confirmation.
+
+## v1.10.2 Czech language release preparation - 8 December 2026
+
+PR #59 adds Czech (`cs`) to the bundled card and visual editor. The preview
+now offers **Čeština** in Appearance & layout, with language selection kept
+in sync with the real card editor. Package metadata, lockfile, README, current
+guides, changelog, testing header and generated bundle are aligned to v1.10.2.
+The card has no separate UI version badge. Historical evidence below retains
+the versions and test counts from its original validation.
+
+`npm run check` passes all **385 unit tests**, builds the **v1.10.2** bundle
+through `npm run build` and passes the standalone bundle smoke check. The
+existing dictionary parity check includes Czech; the added unit case covers
+regional/legacy HA locales, per-card overrides, structured message parameters,
+diacritics and unchanged external data.
+
+`tests/languages-browser.mjs` and `tests/preview-browser.mjs` pass in Edge.
+Czech coverage includes the translated planner and editor, automatic `cs-CZ`
+selection, preserved room drafts/names, original cleaning-mode values, both
+directions of preview/editor language selection and responsive Modern/Classic
+layouts. Czech screenshots at 375/900 px were visually reviewed; the compact
+Info tabs also fit at 375/450/732 px. These checks use simulated HA data.
+Native-speaker review and separate live Home Assistant acceptance remain open.
 
 ## PR #56 review corrections - 6 December 2026
 
