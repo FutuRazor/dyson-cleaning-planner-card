@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add experimental hass-dyson rectangle cleaning against v0.41.0-beta.5 using the existing zone editor, single calibrated floor plan, all quarter-turn image/card orientations and the new target-clean action.
+- Extend YAML export, saved zones and HA zone schedules to hass-dyson with adapter/device/map isolation, runtime checks and the existing edit/conflict behavior. Keep the two-panel coverage image for sessions.
+- Explain unavailable beta calibration and cover coordinate transforms, start guards, locking, storage and mobile/desktop UI flows with offline fixtures. Live hass-dyson zone acceptance is pending; the release version is unchanged.
+
 ## v1.10.2
 
 - Add Czech (`cs`) to the card and visual editor, including automatic selection for Czech Home Assistant locales, translated controls, messages and validation guidance. Thanks to @Digisolcze for the translation.

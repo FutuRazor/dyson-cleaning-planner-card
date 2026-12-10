@@ -74,7 +74,8 @@ export function scheduleRequestConfirmed(state, request) {
       && (!request.zone || (schedule.name===request.name && schedule.time===request.time
         && JSON.stringify(schedule.days)===JSON.stringify(request.days)
         && JSON.stringify(schedule.rectangle)===JSON.stringify(request.zone.rectangle)
-        && JSON.stringify(schedule.settings)===JSON.stringify(request.zone.settings)));
+        && JSON.stringify(schedule.settings)===JSON.stringify(request.zone.settings)
+        && JSON.stringify(schedule.backend)===JSON.stringify(request.zone.backend)));
   }
   if (!state.available) return false;
   if (request.kind === 'delete') return (state.nativeInSync ?? state.inSync) !== false && !state.schedules.some(schedule => schedule.id === request.id);
@@ -176,7 +177,7 @@ export const scheduleCardMethods = {
     const haCount=ha.available ? ha.schedules.filter(row=>row.enabled).length : 0;
     return {...native,supported:native.supported || ha.supported,available:native.available || ha.available,
       writable:native.writable || ha.writable,context:this.adapter.roomContext(this._hass,this.config.entity,this.registry),
-      mapId:String(this.adapter.mapId(this._hass,this.config.entity) ?? ''),
+      mapId:String(this.adapter.mapId(this._hass,this.config.entity,this.registry) ?? ''),
       inSync:nativeKnown && ha.complete ? true : false,
       nativeAvailable:native.available,nativeInSync:native.inSync,haAvailable:ha.available,haComplete:ha.complete,
       haEntities:ha.entities,haFailedIds:ha.failedIds,
@@ -214,7 +215,7 @@ export const scheduleCardMethods = {
   scheduleCreationReady() {
     const state = this.nativeScheduleState();
     return (state.createSupported !== false && state.writable && (state.creationUsesSelectedRooms ? state.createReady && this.selected.length > 0 : !!this.model?.mapId))
-      || (!!this.haRoomScheduleWritable?.() && /^[1-9]\d*$/.test(String(this.adapter.mapId(this._hass,this.config.entity))) && this.selected.length>0);
+      || (!!this.haRoomScheduleWritable?.() && /^[1-9]\d*$/.test(String(this.adapter.mapId(this._hass,this.config.entity,this.registry))) && this.selected.length>0);
   },
   scheduleDaysText(days) {
     const format = new Intl.DateTimeFormat(this.language, { weekday:'short', timeZone:'UTC' });
@@ -513,7 +514,7 @@ export const scheduleCardMethods = {
     } else if (id === undefined && (state.creationUsesSelectedRooms || this.haRoomScheduleSupport?.()) && this.adapter.scheduleRoomOptions) {
       const rooms = this.model.rooms.filter(room => room.roomId);
       const roomIds = this.selected.map(entity => rooms.find(room => roomKey(room) === entity)?.roomId).filter(Boolean);
-      Object.assign(this.scheduleDialog, {schedule:{roomIds:[...roomIds],mapId:String(this.adapter.mapId(this._hass,this.config.entity)),
+      Object.assign(this.scheduleDialog, {schedule:{roomIds:[...roomIds],mapId:String(this.adapter.mapId(this._hass,this.config.entity,this.registry)),
         roomSettings:Object.fromEntries(rooms.map(room => [room.roomId,Object.fromEntries(Object.entries(room.settings).flatMap(([key,field]) => field.options.includes(field.value) ? [[key,field.value]] : []))]))},
         roomPlan:{roomIds,settings:structuredClone(this.settingDraft)},roomNames:Object.fromEntries(rooms.map(room => [room.roomId,room.name])),
         roomEntities:Object.fromEntries(rooms.map(room => [room.roomId,roomKey(room)])),roomsChanged:false});

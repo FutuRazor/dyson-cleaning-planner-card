@@ -455,5 +455,6 @@ export const en = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Choose a name, weekdays, time and valid rooms with cleaning settings.",
   "Administrator access is required to manage HA schedules.": "Administrator access is required to manage HA schedules.",
   "The schedule context changed. Reopen the editor.": "The schedule context changed. Reopen the editor.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Some HA schedules could not be read. Check the automations and permissions in Home Assistant."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "Map calibration is unavailable. Run a new clean on the current map, then try again."
 };

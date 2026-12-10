@@ -455,5 +455,6 @@ export const cs = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Vyberte název, dny v týdnu, čas a platné místnosti s nastavením úklidu.",
   "Administrator access is required to manage HA schedules.": "Ke správě plánů HA je potřeba přístup správce.",
   "The schedule context changed. Reopen the editor.": "Kontext plánu se změnil. Otevřete editor znovu.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Některé plány HA se nepodařilo načíst. Zkontrolujte automatizace a oprávnění v Home Assistantu."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Některé plány HA se nepodařilo načíst. Zkontrolujte automatizace a oprávnění v Home Assistantu.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "Kalibrace mapy není dostupná. Spusťte nový úklid na aktuální mapě a zkuste to znovu."
 };

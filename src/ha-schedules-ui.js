@@ -6,7 +6,8 @@ import { automaticHaScheduleName, haZoneDimensionLabel } from './ha-schedule-nam
 
 export const haScheduleCardMethods = {
   haZoneScheduleSupport() {
-    return typeof this._hass?.callApi === 'function' && this.adapter.id === 'dyson_spot_scrub' && !!this.supportsZone;
+    return typeof this._hass?.callApi === 'function' && !!this.supportsZone
+      && (this.adapter.id === 'dyson_spot_scrub' || !!this.adapter.zonePlanContext?.(this._hass,this.registry,this.config.entity));
   },
   haZoneScheduleWritable() {
     return this.haZoneScheduleSupport() && this._hass.user?.is_admin === true && this._hass.connected !== false && !this._previewDialog;
@@ -161,12 +162,14 @@ export const haScheduleCardMethods = {
   },
   haZoneScheduleState() {
     const supported = this.haScheduleSupport(), writable = this.haZoneScheduleWritable() || this.haRoomScheduleWritable();
-    const mapId = String(this.adapter.mapId?.(this._hass,this.config.entity) ?? '');
+    const mapId = String(this.adapter.mapId?.(this._hass,this.config.entity,this.registry) ?? '');
     const candidates = this.haScheduleCandidates(), rows = [];
     if (this._hass?.user?.is_admin === true && this._haZoneAccess?.startsWith(this.config.entity+':')
         && this._haZoneConnection === this._hass.connection) {
       for (const plan of this._haZoneConfigs?.values() ?? []) {
-        if (plan.vacuum !== this.config.entity || plan.mapId !== mapId) continue;
+        if (plan.vacuum !== this.config.entity || plan.mapId !== mapId
+            || (plan.backend?.integration ?? 'dyson_spot_scrub') !== this.adapter.id
+            || (this.adapter.zonePlanMatches && !this.adapter.zonePlanMatches(this._hass,this.registry,plan))) continue;
         const matches = candidates.filter(row => row.id === plan.id);
         const entity = matches.length === 1 ? matches[0] : null;
         const canManage=(plan.targetKind==='rooms'?this.haRoomScheduleWritable():this.haZoneScheduleWritable()) && !this._haZoneDeletedIds.has(plan.id);
@@ -193,13 +196,13 @@ export const haScheduleCardMethods = {
     const schedule = id ? zoneKind==='saved' ? this.savedZoneById(id) : this.scheduleByToken(id) : null;
     if (id && (!schedule || schedule.source !== 'ha' || !this.scheduleCanEdit(schedule))) return;
     const plan = schedule ?? zonePlan;
-    if (!plan || plan.mapId !== String(this.adapter.mapId(this._hass,this.config.entity))) return;
+    if (!plan || plan.mapId !== String(this.adapter.mapId(this._hass,this.config.entity,this.registry))) return;
     const context = this.adapter.roomContext(this._hass,this.config.entity,this.registry);
     this.closeScheduleMenu();
     this.scheduleDialog = {id,...(id?{}:{haCreateId:newHaZoneId()}),source:'ha',targetKind:'zone',zoneKind,mode,name:schedule?.name ?? '',days:[...(schedule?.days ?? [])],
       nameMode:schedule?.nameMode??(id?'manual':'auto'),zoneLabel:schedule?.zoneLabel??schedule?.name??haZoneDimensionLabel(plan.rectangle),
       zoneLabelMode:schedule?.zoneLabelMode??(id?'manual':'auto'),
-      time:schedule?.time ?? '',zonePlan:structuredClone({mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings}),
+      time:schedule?.time ?? '',zonePlan:structuredClone({mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.backend?{backend:plan.backend}:{})}),
       zoneReady:false,baseline:schedule?.raw,entity:schedule?.entity,config:this.config,context};
     this.render();
     this.shadowRoot.querySelector(mode === 'delete' ? '[data-focus="schedule-cancel"]' : '[data-focus="schedule-name"]')?.focus({preventScroll:true});
@@ -208,8 +211,9 @@ export const haScheduleCardMethods = {
     const editor = this.shadowRoot.querySelector('[data-schedule-zone]'), dialog = this.scheduleDialog;
     if (!editor || dialog?.source !== 'ha') return;
     editor.inert=!!this.scheduleSending;
-    editor.setOptions({hass:this._hass,vacuum:this.config.entity,adapter:this.adapter,camera:this.model.cameraEntity,
-      trusted:this.adapter.trustedCamera(this.registry,this.config.entity,this.model.cameraEntity),
+    const camera=this.zoneCamera;
+    editor.setOptions({hass:this._hass,vacuum:this.config.entity,adapter:this.adapter,camera,registry:this.registry,devices:this.devices,
+      trusted:this.adapter.trustedCamera(this.registry,this.config.entity,camera),
       dimensionUnit:this.config.zone_dimension_unit,supported:this.supportsZone,capabilities:this.adapter.zoneDeviceOptions(this.model.rooms),
       theme:this.config.theme,rotation:this.mapRotation,language:this.language,preview:!!this._previewDialog,
       editorOnly:true,editorPlan:dialog.zonePlan});

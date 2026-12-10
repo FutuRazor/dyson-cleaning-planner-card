@@ -1,4 +1,5 @@
 import { UiError } from './localize.js';
+import { getIntegrationAdapter } from './integration.js';
 import { validateHaScheduleNaming, effectiveHaNameMode } from './ha-schedule-names.js';
 
 // Persist in HA's automation configuration, never in dashboard/browser storage.
@@ -69,27 +70,40 @@ export function validateHaZonePlan(plan, timed = true) {
     throw new UiError(timed ? 'Choose a name, weekdays, time and a valid zone.' : 'Choose a name and a valid zone.');
   }
   const naming=timed?validateHaScheduleNaming(plan.naming,true):undefined;
-  return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(naming?{naming}:{}),
+  let backend;
+  if (plan.backend !== undefined) {
+    const b=plan.backend;
+    if (!b || b.integration !== 'hass_dyson' || typeof b.deviceId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(b.deviceId)
+        || ![b.mapEntity,b.dockEntity].every(entity => typeof entity === 'string' && /^sensor\.[a-z0-9_]+$/.test(entity))) throw new UiError('The Dyson device was not found in the entity registry.');
+    backend={integration:b.integration,deviceId:b.deviceId,mapEntity:b.mapEntity,dockEntity:b.dockEntity};
+  }
+  return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(backend?{backend}:{}),...(naming?{naming}:{}),
     ...(timed ? {days:haZoneDays.filter(day => plan.days.includes(day)),time:plan.time} : {}),rectangle:[...plan.rectangle],
     settings:Object.fromEntries(['clean_type','cleaning_strategy','water_level','mop_passes','dry_passes'].map(key => [key,plan.settings[key]]))};
 }
 
 export function haZoneReadinessTemplate(plan) {
+  if (plan.backend) return getIntegrationAdapter({integration:plan.backend.integration}).zonePlanReadinessTemplate(plan);
   return `{{ states('${plan.vacuum}') in ['docked', 'idle', 'error'] and state_attr('${plan.vacuum}', 'map_id') | string == '${plan.mapId}' and state_attr('${plan.vacuum}', 'ready_to_start') == true }}`;
+}
+
+export function haZoneAction(plan) {
+  return plan.backend ? getIntegrationAdapter({integration:plan.backend.integration}).zonePlanAction(plan)
+    : {action:'dyson_spot_scrub.clean_zone',data:{entity_id:plan.vacuum,map_id:plan.mapId,rectangle:plan.rectangle,...plan.settings}};
 }
 
 export function haZoneAutomation(id, input) {
   if (!haZoneId(id)) throw new Error('Invalid managed automation ID');
   const plan = validateHaZonePlan(input);
-  const metadata = {vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.naming?{naming:plan.naming}:{})};
+  const metadata = {vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.backend?{backend:plan.backend}:{}),...(plan.naming?{naming:plan.naming}:{})};
   // A time condition keeps weekday filtering compatible with older HA versions.
-  // Runtime checks also run with the dashboard closed. clean_zone revalidates
+  // Runtime checks also run with the dashboard closed. The backend revalidates
   // readiness/map identity in the integration immediately before starting.
   return {id,alias:plan.name,description:haScheduleDescription(plan.naming?HA_ZONE_NAMED_MARKER:HA_ZONE_MARKER,metadata,input.descriptionNotes),
     triggers:[{trigger:'time',at:plan.time+':00'}],
     conditions:[{condition:'time',weekday:plan.days},
       {condition:'template',value_template:haZoneReadinessTemplate(plan)}],
-    actions:[{action:'dyson_spot_scrub.clean_zone',data:{entity_id:plan.vacuum,map_id:plan.mapId,rectangle:plan.rectangle,...plan.settings}}],
+    actions:[haZoneAction(plan)],
     mode:'single'};
 }
 

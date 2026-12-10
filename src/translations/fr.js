@@ -455,5 +455,6 @@ export const fr = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Choisissez un nom, des jours, une heure et des pièces valides avec leurs réglages de nettoyage.",
   "Administrator access is required to manage HA schedules.": "Des droits administrateur sont nécessaires pour gérer les programmes HA.",
   "The schedule context changed. Reopen the editor.": "Le contexte du programme a changé. Rouvrez l’éditeur.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Certains programmes HA n’ont pas pu être lus. Vérifiez les automatisations et les autorisations dans Home Assistant."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Certains programmes HA n’ont pas pu être lus. Vérifiez les automatisations et les autorisations dans Home Assistant.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "La calibration de la carte est indisponible. Lancez un nouveau nettoyage sur la carte actuelle, puis réessayez."
 };

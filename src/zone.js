@@ -164,6 +164,7 @@ class DysonPlannerZone extends HTMLElement {
   }
   scheduleZonePlan() {
     return {mapId:String(this.calibration.map_id),rectangle:zoneRobotRectangle(this.rect,this.calibration,this.rotation),
+      ...(this.adapter.zonePlanContext ? {backend:this.adapter.zonePlanContext(this.hass,this.registry ?? [],this.vacuum)} : {}),
       settings:this.adapter.zoneSettingsPayload(this.mode,this.strategy,this.water,this.passes)};
   }
   validateSavedPlanSettings(plan) {
@@ -172,7 +173,7 @@ class DysonPlannerZone extends HTMLElement {
     return values;
   }
   async loadSavedPlan(plan) {
-    if(this.editorOnly || this.sending || String(this.adapter.mapId(this.hass,this.vacuum))!==plan.mapId)return false;
+    if(this.editorOnly || this.sending || String(this.adapter.mapId(this.hass,this.vacuum,this.registry ?? []))!==plan.mapId)return false;
     const values=this.validateSavedPlanSettings(plan);
     this._savedEditorPlan=structuredClone(plan);
     this.preserveSettings=true;Object.assign(this,values);
@@ -201,15 +202,18 @@ class DysonPlannerZone extends HTMLElement {
   }
   zoneRequest() {
     return { vacuum:this.vacuum, camera:this.camera, calibration:this.calibration, trusted:this.trusted, preview:this.preview,
+      registry:this.registry ?? [],devices:this.devices ?? [],backend:this.adapter.zonePlanContext?.(this.hass,this.registry ?? [],this.vacuum),
       rect:this.rect, rotation:this.rotation, mode:this.mode, strategy:this.strategy, water:this.water, passes:this.passes };
   }
   exportReady() {
     const c = this.calibration;
     return !!(!this.sending && !this.controller && !this.preview && this.trusted && this.objectUrl
       && this.settingsReady() && typeof this.adapter.zoneAutomationYaml === 'function'
+      && (!this.adapter.zonePlanContext || !!this.adapter.zonePlanContext(this.hass,this.registry ?? [],this.vacuum))
       && validZoneCalibration(c) && zoneHasMinimumSize(this.rect,c,this.rotation)
-      && String(this.adapter.mapId(this.hass,this.vacuum)) === String(c.map_id)
-      && String(this.adapter.mapCalibration(this.hass,this.camera)?.map_id) === String(c.map_id));
+      && String(this.adapter.mapId(this.hass,this.vacuum,this.registry ?? [])) === String(c.map_id)
+      && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y','world_to_image','image_sha256']
+        .every(key => String(this.adapter.mapCalibration(this.hass,this.camera)?.[key]) === String(c[key])));
   }
   openYaml() {
     if (!this.exportReady()) return;
@@ -288,7 +292,7 @@ class DysonPlannerZone extends HTMLElement {
       this.water = this.editorPlan.settings.water_level;
       this.passes = this.editorPlan.settings.mop_passes;
     }
-    const rawMapId = this.adapter.mapId(this.hass,this.vacuum);
+    const rawMapId = this.adapter.mapId(this.hass,this.vacuum,this.registry ?? []);
     const mapId = rawMapId == null ? null : String(rawMapId);
     const mapChanged = this._activeMapId !== undefined && this._activeMapId !== mapId;
     this._activeMapId = mapId;
@@ -409,7 +413,7 @@ class DysonPlannerZone extends HTMLElement {
       // Retry reads only; a cleaning command is never retried automatically.
       for (let attempt = 0; attempt < 3; attempt++) {
         const picture = this.adapter.mapPicture(this.hass, this.camera);
-        if (typeof picture !== 'string' || !picture.startsWith('/api/camera_proxy/')) throw new Error('Camera image unavailable.');
+        if (!this.adapter.mapPictureAllowed(picture)) throw new Error('Camera image unavailable.');
         const url = new URL(this.hass.hassUrl ? this.hass.hassUrl(picture) : picture, location.href);
         // Never request a resized proxy image: calibration hashes original bytes.
         url.searchParams.delete('width'); url.searchParams.delete('height');
@@ -428,14 +432,14 @@ class DysonPlannerZone extends HTMLElement {
           if (controller.signal.aborted || this.controller !== controller || !this.isConnected) return;
           const c = this.adapter.mapCalibration(this.hass, this.camera);
           if (validZoneCalibration(c) && c.image_sha256 === hash
-              && String(this.adapter.mapId(this.hass, this.vacuum)) === String(c.map_id)) {
+              && String(this.adapter.mapId(this.hass, this.vacuum,this.registry ?? [])) === String(c.map_id)) {
             objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
             const img = new Image(); img.src = objectUrl; await img.decode();
             if (controller.signal.aborted || this.controller !== controller || !this.isConnected) return;
             if (img.naturalWidth !== c.image_width || img.naturalHeight !== c.image_height) throw new Error('Image and calibration do not match. Reload the map.');
             this.calibration = structuredClone(c); this.calibration.map_id = String(c.map_id);
             this.objectUrl = objectUrl; objectUrl = null; this.image.setAttribute('href', this.objectUrl);
-            const sameTransform = previous?.calibration && previous.rect && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y']
+            const sameTransform = previous?.calibration && previous.rect && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y','world_to_image']
               .every(key => String(previous.calibration[key]) === String(c[key]));
             this.rect = fitZoneMinimum(sameTransform ? previous.rect : [.3,.3,.7,.7], this.calibration, this.rotation);
             if (this._savedEditorPlan) {
@@ -448,7 +452,8 @@ class DysonPlannerZone extends HTMLElement {
           await new Promise(resolve => setTimeout(resolve, 150));
         }
       }
-      throw new Error('Image and calibration do not match. Reload the map.');
+      throw new Error(!this.adapter.mapCalibration(this.hass,this.camera) && this.adapter.zoneCalibrationNotice
+        ? this.adapter.zoneCalibrationNotice : 'Image and calibration do not match. Reload the map.');
     } catch (error) {
       if (this._savedEditorPlan) this.rect=null;
       if(this.controller===controller){this.loadFailed=true;this.restoreDraft=previous;}
@@ -504,7 +509,7 @@ class DysonPlannerZone extends HTMLElement {
         this.area.setAttribute('aria-label',`${this.t('Move zone. Use the arrow keys.')} ${caption}`);
       }
     }
-    const ready = this.settingsReady() && this.adapter.zoneReady(this.hass,this.vacuum,this.camera,c,this.trusted,this.preview);
+    const ready = this.settingsReady() && this.adapter.zoneReady(this.hass,this.vacuum,this.camera,c,this.trusted,this.preview,this.registry ?? []);
     const exportReady = this.exportReady();
     const create = this.shadowRoot.querySelector('[data-do="create-ha-schedule"]');
     create.hidden = !this.haSchedules;
@@ -571,7 +576,7 @@ class DysonPlannerZone extends HTMLElement {
   }
   async start() {
     if (this.editorOnly) return;
-    if (this.sending || !this.settingsReady() || !zoneHasMinimumSize(this.rect,this.calibration,this.rotation) || !this.adapter.zoneReady(this.hass,this.vacuum,this.camera,this.calibration,this.trusted,this.preview)) return;
+    if (this.sending || !this.settingsReady() || !zoneHasMinimumSize(this.rect,this.calibration,this.rotation) || !this.adapter.zoneReady(this.hass,this.vacuum,this.camera,this.calibration,this.trusted,this.preview,this.registry ?? [])) return;
     const dimensions = { widthCm:(this.rect[2]-this.rect[0])*this.width/this.calibration.pixels_per_metre*100,
       heightCm:(this.rect[3]-this.rect[1])*this.height/this.calibration.pixels_per_metre*100 };
     this.sending = true; this.labels(); this.note = 'Sending zone start …'; this.draw();

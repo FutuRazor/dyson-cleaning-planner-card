@@ -1,8 +1,10 @@
 # Testing v1.10.2
 
-## Current validation status - 8 December 2026
+## Current validation status - 11 December 2026
 
-Current card version is **1.10.2**. The full suite passes **385 unit tests**, including a Czech locale/override/diacritic regression, eleven saved-zone reliability cases, twelve editor-selection cases, eleven HA description/diagnostic cases, twenty-five HA schedule reliability cases, four PR #55 regression cases, nine HA naming cases, nine HA room schedule cases, nine HA zone schedule cases, thirteen saved-zone script cases and saved-zone localization coverage, with a rebuilt bundle and smoke check. The companion integration's earlier development validation passed **449 tests**; this is a historical test count. Browser coverage and maintainer observations are recorded separately below.
+Current card version is **1.10.2**. The full suite passes **391 unit tests**, including six hass-dyson target-clean cases, a Czech locale/override/diacritic regression, eleven saved-zone reliability cases, twelve editor-selection cases, eleven HA description/diagnostic cases, twenty-five HA schedule reliability cases, four PR #55 regression cases, nine HA naming cases, nine HA room schedule cases, nine HA zone schedule cases, thirteen saved-zone script cases and saved-zone localization coverage, with a rebuilt bundle and smoke check. The companion integration's earlier development validation passed **449 tests**; this is a historical test count. Browser coverage and maintainer observations are recorded separately below.
+
+The `feat/hass-dyson-zone` branch adds source-shaped **hass-dyson v0.41.0-beta.5** fixtures. `tests/hass-zones.test.mjs` covers all sixteen combinations of upstream/card orientation, malformed transforms, image/map/identity/readiness guards, device locking, exact target settings, YAML and HA script/automation metadata isolation. `tests/hass-zones-browser.mjs` covers Modern/Classic at 375/900 px, missing-calibration recovery, original image-proxy bytes, retained geometry, saved-zone save/load/start, HA schedule creation and target starts during drying. Existing zone, saved-zone and HA zone-schedule browser flows are regression checks. All actions use offline fixtures; target accuracy and execution on a real hass-dyson robot remain unverified. Run these browser scripts with `BROWSER_CHANNEL=msedge` when Edge is the available Playwright browser.
 
 PR #59 is prepared for **v1.10.2** with Czech language support. Package metadata,
 current documentation and the generated bundle use the release version;

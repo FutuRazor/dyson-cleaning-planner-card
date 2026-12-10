@@ -1,17 +1,18 @@
 import { UiError } from './localize.js';
-import { haZoneId, validateHaZonePlan, haZoneReadinessTemplate, haZoneConfigEqual, withHaZoneWrite, readHaScheduleDescription, haScheduleDescription } from './ha-zone-schedules.js';
+import { haZoneId, validateHaZonePlan, haZoneAction, haZoneReadinessTemplate, haZoneConfigEqual, withHaZoneWrite, readHaScheduleDescription, haScheduleDescription } from './ha-zone-schedules.js';
+import { getIntegrationAdapter } from './integration.js';
 
 const HA_SAVED_ZONE_MARKER = 'Dyson Cleaning Planner Card saved zone v1\n';
 
 export function haZoneScript(id, input) {
   if(!haZoneId(id))throw new Error('Invalid saved zone ID');
   const plan=validateHaZonePlan(input,false);
-  const metadata={vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings};
+  const metadata={vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.backend?{backend:plan.backend}:{})};
   // Conditions are sequence steps: every caller, including a hardware button,
   // must pass them. Script completion only means the start request completed.
   return {alias:plan.name,description:haScheduleDescription(HA_SAVED_ZONE_MARKER,metadata,input.descriptionNotes),mode:'single',
     sequence:[{condition:'template',value_template:haZoneReadinessTemplate(plan)},
-      {action:'dyson_spot_scrub.clean_zone',data:{entity_id:plan.vacuum,map_id:plan.mapId,rectangle:plan.rectangle,...plan.settings}}]};
+      haZoneAction(plan)]};
 }
 
 export function readHaZoneScript(id,raw) {
@@ -39,7 +40,9 @@ export function haZoneScriptCandidates(hass,registry=[]) {
   });
 }
 
-export function haSavedZoneReady(hass,plan) {
+export function haSavedZoneReady(hass,plan,registry=[]) {
+  if (plan?.backend) return !!hass?.services?.script?.turn_on
+    && getIntegrationAdapter({integration:plan.backend.integration}).zonePlanReady?.(hass,registry,plan);
   const vacuum=hass?.states?.[plan?.vacuum];
   return !!(hass?.connected!==false && ['docked','idle','error'].includes(vacuum?.state)
     && vacuum.attributes?.ready_to_start===true && String(vacuum.attributes?.map_id)===plan.mapId
@@ -65,7 +68,7 @@ export async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=
       const matches=haZoneScriptCandidates(live,Array.isArray(registry)?registry:[]).filter(row=>row.id===id);
       const entry=matches.length===1 ? matches[0] : null;
       if(!Array.isArray(registry) || !registry.some(row=>row.entity_id===entry?.entity && row.platform==='script' && row.unique_id===id && !row.disabled_by)
-        || entry?.state!=='off' || !haSavedZoneReady(live,existing) || !current()) {
+        || entry?.state!=='off' || !haSavedZoneReady(live,existing,registry) || !current()) {
         throw new UiError('This action is not available for the current robot state.');
       }
       return live.callService('script','turn_on',{entity_id:entry.entity});
@@ -103,5 +106,6 @@ export function savedZoneRequestConfirmed(state,request) {
   const row=state.zones.find(zone=>zone.id===request.id);
   if(request.kind==='delete')return !row && !state.entities.includes(request.id);
   return !!row?.editable && row.name===request.plan.name && row.mapId===request.plan.mapId
+    && haZoneConfigEqual(row.backend,request.plan.backend)
     && haZoneConfigEqual(row.rectangle,request.plan.rectangle) && haZoneConfigEqual(row.settings,request.plan.settings);
 }

@@ -456,7 +456,8 @@ const en = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Choose a name, weekdays, time and valid rooms with cleaning settings.",
   "Administrator access is required to manage HA schedules.": "Administrator access is required to manage HA schedules.",
   "The schedule context changed. Reopen the editor.": "The schedule context changed. Reopen the editor.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Some HA schedules could not be read. Check the automations and permissions in Home Assistant."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "Map calibration is unavailable. Run a new clean on the current map, then try again."
 };
 
 // German display text. Entity names and protocol values are never rewritten.
@@ -916,8 +917,10 @@ const de = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Einen Namen, Wochentage, eine Uhrzeit und gültige Räume mit Reinigungseinstellungen festlegen.",
   "Administrator access is required to manage HA schedules.": "Zum Verwalten von HA-Zeitplänen sind Administratorrechte erforderlich.",
   "The schedule context changed. Reopen the editor.": "Der Zeitplankontext wurde geändert. Den Editor erneut öffnen.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Einige HA-Zeitpläne konnten nicht gelesen werden. Automationen und Berechtigungen in Home Assistant prüfen."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Einige HA-Zeitpläne konnten nicht gelesen werden. Automationen und Berechtigungen in Home Assistant prüfen.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "Die Kartenkalibrierung ist noch nicht verfügbar. Starte eine neue Reinigung auf der aktuellen Karte und versuche es danach erneut."
 };
+
 // Dutch UI text. Protocol values and entity names remain unchanged.
 const nl = {
   "Some HA schedules need attention in Home Assistant.": "Sommige HA-schema's moeten in Home Assistant worden gecontroleerd.",
@@ -1375,7 +1378,8 @@ const nl = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Kies een naam, weekdagen, een tijd en geldige kamers met reinigingsinstellingen.",
   "Administrator access is required to manage HA schedules.": "Beheerdersrechten zijn vereist om HA-schema's te beheren.",
   "The schedule context changed. Reopen the editor.": "De schemacontext is gewijzigd. Open de editor opnieuw.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Sommige HA-schema's konden niet worden gelezen. Controleer de automatiseringen en rechten in Home Assistant."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Sommige HA-schema's konden niet worden gelezen. Controleer de automatiseringen en rechten in Home Assistant.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "Kaartkalibratie is niet beschikbaar. Start een nieuwe schoonmaak op de huidige kaart en probeer het daarna opnieuw."
 };
 
 // French UI translations. Dyson terminology is referenced in docs/translations.md.
@@ -1835,7 +1839,8 @@ const fr = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Choisissez un nom, des jours, une heure et des pièces valides avec leurs réglages de nettoyage.",
   "Administrator access is required to manage HA schedules.": "Des droits administrateur sont nécessaires pour gérer les programmes HA.",
   "The schedule context changed. Reopen the editor.": "Le contexte du programme a changé. Rouvrez l’éditeur.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Certains programmes HA n’ont pas pu être lus. Vérifiez les automatisations et les autorisations dans Home Assistant."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Certains programmes HA n’ont pas pu être lus. Vérifiez les automatisations et les autorisations dans Home Assistant.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "La calibration de la carte est indisponible. Lancez un nouveau nettoyage sur la carte actuelle, puis réessayez."
 };
 
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
@@ -2295,7 +2300,8 @@ const cs = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Vyberte název, dny v týdnu, čas a platné místnosti s nastavením úklidu.",
   "Administrator access is required to manage HA schedules.": "Ke správě plánů HA je potřeba přístup správce.",
   "The schedule context changed. Reopen the editor.": "Kontext plánu se změnil. Otevřete editor znovu.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Některé plány HA se nepodařilo načíst. Zkontrolujte automatizace a oprávnění v Home Assistantu."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Některé plány HA se nepodařilo načíst. Zkontrolujte automatizace a oprávnění v Home Assistantu.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "Kalibrace mapy není dostupná. Spusťte nový úklid na aktuální mapě a zkuste to znovu."
 };
 
 
@@ -2666,8 +2672,20 @@ const mapSelectionCardMethods = {
 function validZoneCalibration(c) {
   return c?.version === 1 && c.units === 'm' && /^\d+$/.test(String(c.map_id)) && Number(c.map_id) > 0
     && ['image_width', 'image_height', 'pixels_per_metre'].every(k => Number.isFinite(c[k]) && c[k] > 0)
-    && ['padding', 'min_x', 'max_y'].every(k => Number.isFinite(c[k])) && c.padding >= 0
+    && (c.world_to_image === undefined
+      ? ['padding', 'min_x', 'max_y'].every(k => Number.isFinite(c[k])) && c.padding >= 0
+      : validZoneTransform(c.world_to_image, c.pixels_per_metre))
     && /^[a-f0-9]{64}$/.test(c.image_sha256);
+}
+
+// Quarter-turn, uniformly scaled transforms preserve the robot's axis-aligned
+// rectangles. Reject shear/arbitrary angles rather than enlarging a target.
+function validZoneTransform(matrix, scale) {
+  if (!Array.isArray(matrix) || matrix.length !== 6 || !matrix.every(Number.isFinite)) return false;
+  const [a,b,,d,e] = matrix, near = value => Math.abs(Math.abs(value)-scale) <= scale*1e-10;
+  const determinant=a*e-b*d;
+  return Number.isFinite(determinant) && determinant !== 0
+    && ((b === 0 && d === 0 && near(a) && near(e)) || (a === 0 && e === 0 && near(b) && near(d)));
 }
 
 function zoneRobotRectangle(rect, calibration, rotation = 0) {
@@ -2676,6 +2694,11 @@ function zoneRobotRectangle(rect, calibration, rotation = 0) {
       || rect[0] >= rect[2] || rect[1] >= rect[3]) throw new Error('Invalid zone geometry');
   const points = [[rect[0], rect[1]], [rect[2], rect[1]], [rect[2], rect[3]], [rect[0], rect[3]]].map(([u, v]) => {
     const [x, y] = rotation === 90 ? [v, 1-u] : rotation === 180 ? [1-u, 1-v] : rotation === 270 ? [1-v, u] : [u, v];
+    if (calibration.world_to_image) {
+      const [a,b,tx,d,e,ty] = calibration.world_to_image, determinant = a*e-b*d;
+      const px=x*calibration.image_width-tx, py=y*calibration.image_height-ty;
+      return [(e*px-b*py)/determinant, (a*py-d*px)/determinant];
+    }
     return [calibration.min_x + (x * calibration.image_width - calibration.padding) / calibration.pixels_per_metre,
       calibration.max_y - (y * calibration.image_height - calibration.padding) / calibration.pixels_per_metre];
   });
@@ -2691,8 +2714,9 @@ function zoneImageRectangle(rectangle, c, rotation = 0) {
       || rectangle[0] >= rectangle[2] || rectangle[1] >= rectangle[3]) throw new Error('Invalid zone geometry');
   const points = [[rectangle[0],rectangle[1]],[rectangle[0],rectangle[3]],
     [rectangle[2],rectangle[1]],[rectangle[2],rectangle[3]]].map(([x,y]) => {
-    const u = ((x-c.min_x)*c.pixels_per_metre+c.padding)/c.image_width;
-    const v = ((c.max_y-y)*c.pixels_per_metre+c.padding)/c.image_height;
+    const [a,b,tx,d,e,ty] = c.world_to_image ?? [c.pixels_per_metre,0,c.padding-c.min_x*c.pixels_per_metre,0,-c.pixels_per_metre,c.padding+c.max_y*c.pixels_per_metre];
+    const u = (a*x+b*y+tx)/c.image_width;
+    const v = (d*x+e*y+ty)/c.image_height;
     return rotation === 90 ? [1-v,u] : rotation === 180 ? [1-u,1-v] : rotation === 270 ? [v,1-u] : [u,v];
   });
   const rect = [Math.min(...points.map(p => p[0])),Math.min(...points.map(p => p[1])),
@@ -3487,7 +3511,7 @@ return Object.freeze({ id: DOMAIN, label:'Dyson Spot+Scrub', shortLabel:'Spot+Sc
 })();
 
 
-// Experimental RB05 room adapter. No protocol commands or fabricated HA entities.
+// Experimental RB05 adapter. No protocol commands or fabricated HA entities.
 const hassDysonAdapter = (() => {
 const DOMAIN = 'hass_dyson';
 const fields = {
@@ -3822,6 +3846,81 @@ async function sendRoomDraft({ hass, model, config, selected = [], draft = {}, s
   return { rooms:rooms.map(r => ({ entity_id:r.entity, room_id:r.roomId, name:r.name })), settings, sent:true,
     settingsConfirmed:!!(live.multiMap && saved) };
 }
+function supportsZoneDevice(registry, devices, entity, hass) {
+  const {deviceId} = deviceEntries(registry,entity);
+  return !!deviceId && !!hass?.services?.[DOMAIN]?.start_target_clean
+    && /^(804[A-Z]?|RB05)$/i.test(String(devices.find(device => device.id === deviceId)?.model ?? ''));
+}
+function zoneCameraEntity(registry, entity) {
+  const {entries,serial} = deviceEntries(registry,entity);
+  return pick(entries,serial,'image','floor_plan');
+}
+function mapCalibration(hass, image) {
+  const attributes = hass?.states?.[image]?.attributes;
+  const c = attributes?.map_calibration ?? attributes?.map_transform;
+  if (!c) return undefined;
+  const normalized = {...c,map_id:String(c.map_id)};
+  if (c.world_to_image) normalized.pixels_per_metre = Math.hypot(c.world_to_image[0],c.world_to_image[3]);
+  return validZoneCalibration(normalized) ? normalized : undefined;
+}
+function zoneStartReady(hass, registry, entity) {
+  const state=hass?.states?.[entity];
+  return !!(hass?.connected !== false && available(state) && state.attributes?.ready_to_start !== false
+    && ['docked','idle'].includes(state.state)
+    && ['INACTIVE_CHARGED','INACTIVE_CHARGING','INACTIVE_DISCHARGING'].includes(state.attributes?.raw_state)
+    && ['IDLE','DOCKED','DRYING_MOP'].includes(dockState(hass,entity,registry))
+    && hass.services?.[DOMAIN]?.start_target_clean);
+}
+function zoneReady(hass, vacuum, camera, calibration, trusted, preview, registry = []) {
+  return !!(!preview && trusted && zoneStartReady(hass,registry,vacuum)
+    && zonePlanContext(hass,registry,vacuum)
+    && camera && camera === zoneCameraEntity(registry,vacuum) && available(hass?.states?.[camera])
+    && validZoneCalibration(calibration) && roomMap(hass,registry,vacuum) === String(calibration.map_id)
+    && JSON.stringify(mapCalibration(hass,camera)) === JSON.stringify(calibration));
+}
+function zonePlanContext(hass, registry, entity) {
+  const {entries,serial,deviceId} = deviceEntries(registry,entity);
+  const mapEntity=pick(entries,serial,'sensor','current_map'), dockEntity=pick(entries,serial,'sensor','robot_dock_state');
+  return deviceId && mapEntity && dockEntity ? {integration:DOMAIN,deviceId,mapEntity,dockEntity} : null;
+}
+function zonePlanMatches(hass, registry, plan) {
+  return !!plan.backend && JSON.stringify(zonePlanContext(hass,registry,plan.vacuum)) === JSON.stringify(plan.backend);
+}
+function zonePlanReady(hass, registry, plan) {
+  return zonePlanMatches(hass,registry,plan) && zoneStartReady(hass,registry,plan.vacuum)
+    && roomMap(hass,registry,plan.vacuum) === plan.mapId;
+}
+function zonePlanAction(plan) {
+  const s=plan.settings;
+  return {action:`${DOMAIN}.start_target_clean`,data:{device_id:plan.backend.deviceId,map_id:plan.mapId,rectangle:plan.rectangle,
+    cleaning_mode:s.clean_type,vacuum_power:s.cleaning_strategy,water_level:s.water_level,mop_passes:s.mop_passes,dry_passes:s.dry_passes}};
+}
+function zonePlanReadinessTemplate(plan) {
+  const {deviceId,mapEntity,dockEntity}=plan.backend, vacuum=plan.vacuum;
+  return `{{ device_id('${vacuum}') == '${deviceId}' and device_id('${mapEntity}') == '${deviceId}' and device_id('${dockEntity}') == '${deviceId}' and states('${vacuum}') in ['docked', 'idle'] and state_attr('${vacuum}', 'raw_state') in ['INACTIVE_CHARGED', 'INACTIVE_CHARGING', 'INACTIVE_DISCHARGING'] and state_attr('${vacuum}', 'ready_to_start') != false and states('${mapEntity}') not in ['unknown', 'unavailable'] and state_attr('${mapEntity}', 'map_id') | string == '${plan.mapId}' and states('${dockEntity}') in ['IDLE', 'DOCKED', 'DRYING_MOP'] }}`;
+}
+function zoneActionData(request) {
+  const backend=request.backend;
+  if (backend?.integration !== DOMAIN || !backend.deviceId) throw new UiError('The Dyson device was not found in the entity registry.');
+  return zonePlanAction({backend,mapId:String(request.calibration.map_id),rectangle:zoneRobotRectangle(request.rect,request.calibration,request.rotation),
+    settings:spotScrubAdapter.zoneSettingsPayload(request.mode,request.strategy,request.water,request.passes)});
+}
+function zoneAutomationYaml(request) {
+  const action=zoneActionData(request);
+  return [`action: ${action.action}`,'data:',...Object.entries(action.data).map(([key,value]) => `  ${key}: ${JSON.stringify(value)}`)].join('\n');
+}
+async function startZone(hass, request) {
+  const {vacuum,camera,calibration,trusted,preview,registry=[],devices=[]}=request;
+  if (!supportsZoneDevice(registry,devices,vacuum,hass) || !zoneReady(hass,vacuum,camera,calibration,trusted,preview,registry)
+      || !zoneHasMinimumSize(request.rect,calibration,request.rotation)) throw new UiError('This action is not available for the current robot state.');
+  const backend=zonePlanContext(hass,registry,vacuum);
+  if (!backend) throw new UiError('The room map is unavailable or ambiguous. Refresh rooms and check the integration.');
+  const action=zoneActionData({...request,backend}), key=backend.deviceId;
+  if (pending.has(key)) throw new UiError('An action for this Dyson is already running in this browser.');
+  pending.add(key);
+  try { return await hass.callService(DOMAIN,'start_target_clean',action.data); }
+  finally { pending.delete(key); }
+}
 function canControl(hass, entity, action, registry = []) {
   if (!vacuumEntries(registry).some(entry => entry.entity_id === entity)) return false;
   if (action === 'cancel_drying') return false;
@@ -3986,10 +4085,12 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
   dryingRemainingTime, dryingRemainingPercent:() => null,
   stationSettings:() => [], stationActions:() => [], robotSettings:() => [],
   changeStationSetting:unsupported, pressStationAction:unsupported, changeRobotSetting:unsupported,
-  supportsZoneDevice:() => false, zoneReady:() => false, startZone:unsupported,
-  zoneDeviceOptions:() => spotScrubAdapter.zoneDeviceOptions([]),
+  supportsZoneDevice, zoneReady, startZone, zoneCameraEntity, zonePlanContext, zonePlanMatches, zonePlanReady, zonePlanAction, zonePlanReadinessTemplate, zoneAutomationYaml,
+  zoneCalibrationNotice:'Map calibration is unavailable. Run a new clean on the current map, then try again.',
+  zoneSettingsPayload:spotScrubAdapter.zoneSettingsPayload,
+  zoneDeviceOptions:spotScrubAdapter.zoneDeviceOptions,
   trustedCamera:(registry, entity, image) => cameraEntries(registry, entity).some(e => e.entity_id === image),
-  mapId:(hass,entity,registry = []) => roomMap(hass,registry,entity), mapCalibration:() => undefined,
+  mapId:(hass,entity,registry = []) => roomMap(hass,registry,entity), mapCalibration,
   mapPicture:(hass, entity) => hass?.states?.[entity]?.attributes?.entity_picture,
   mapPictureAllowed:picture => typeof picture === 'string' && picture.startsWith('/api/image_proxy/'),
 });
@@ -4553,6 +4654,7 @@ class DysonPlannerZone extends HTMLElement {
   }
   scheduleZonePlan() {
     return {mapId:String(this.calibration.map_id),rectangle:zoneRobotRectangle(this.rect,this.calibration,this.rotation),
+      ...(this.adapter.zonePlanContext ? {backend:this.adapter.zonePlanContext(this.hass,this.registry ?? [],this.vacuum)} : {}),
       settings:this.adapter.zoneSettingsPayload(this.mode,this.strategy,this.water,this.passes)};
   }
   validateSavedPlanSettings(plan) {
@@ -4561,7 +4663,7 @@ class DysonPlannerZone extends HTMLElement {
     return values;
   }
   async loadSavedPlan(plan) {
-    if(this.editorOnly || this.sending || String(this.adapter.mapId(this.hass,this.vacuum))!==plan.mapId)return false;
+    if(this.editorOnly || this.sending || String(this.adapter.mapId(this.hass,this.vacuum,this.registry ?? []))!==plan.mapId)return false;
     const values=this.validateSavedPlanSettings(plan);
     this._savedEditorPlan=structuredClone(plan);
     this.preserveSettings=true;Object.assign(this,values);
@@ -4590,15 +4692,18 @@ class DysonPlannerZone extends HTMLElement {
   }
   zoneRequest() {
     return { vacuum:this.vacuum, camera:this.camera, calibration:this.calibration, trusted:this.trusted, preview:this.preview,
+      registry:this.registry ?? [],devices:this.devices ?? [],backend:this.adapter.zonePlanContext?.(this.hass,this.registry ?? [],this.vacuum),
       rect:this.rect, rotation:this.rotation, mode:this.mode, strategy:this.strategy, water:this.water, passes:this.passes };
   }
   exportReady() {
     const c = this.calibration;
     return !!(!this.sending && !this.controller && !this.preview && this.trusted && this.objectUrl
       && this.settingsReady() && typeof this.adapter.zoneAutomationYaml === 'function'
+      && (!this.adapter.zonePlanContext || !!this.adapter.zonePlanContext(this.hass,this.registry ?? [],this.vacuum))
       && validZoneCalibration(c) && zoneHasMinimumSize(this.rect,c,this.rotation)
-      && String(this.adapter.mapId(this.hass,this.vacuum)) === String(c.map_id)
-      && String(this.adapter.mapCalibration(this.hass,this.camera)?.map_id) === String(c.map_id));
+      && String(this.adapter.mapId(this.hass,this.vacuum,this.registry ?? [])) === String(c.map_id)
+      && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y','world_to_image','image_sha256']
+        .every(key => String(this.adapter.mapCalibration(this.hass,this.camera)?.[key]) === String(c[key])));
   }
   openYaml() {
     if (!this.exportReady()) return;
@@ -4677,7 +4782,7 @@ class DysonPlannerZone extends HTMLElement {
       this.water = this.editorPlan.settings.water_level;
       this.passes = this.editorPlan.settings.mop_passes;
     }
-    const rawMapId = this.adapter.mapId(this.hass,this.vacuum);
+    const rawMapId = this.adapter.mapId(this.hass,this.vacuum,this.registry ?? []);
     const mapId = rawMapId == null ? null : String(rawMapId);
     const mapChanged = this._activeMapId !== undefined && this._activeMapId !== mapId;
     this._activeMapId = mapId;
@@ -4798,7 +4903,7 @@ class DysonPlannerZone extends HTMLElement {
       // Retry reads only; a cleaning command is never retried automatically.
       for (let attempt = 0; attempt < 3; attempt++) {
         const picture = this.adapter.mapPicture(this.hass, this.camera);
-        if (typeof picture !== 'string' || !picture.startsWith('/api/camera_proxy/')) throw new Error('Camera image unavailable.');
+        if (!this.adapter.mapPictureAllowed(picture)) throw new Error('Camera image unavailable.');
         const url = new URL(this.hass.hassUrl ? this.hass.hassUrl(picture) : picture, location.href);
         // Never request a resized proxy image: calibration hashes original bytes.
         url.searchParams.delete('width'); url.searchParams.delete('height');
@@ -4817,14 +4922,14 @@ class DysonPlannerZone extends HTMLElement {
           if (controller.signal.aborted || this.controller !== controller || !this.isConnected) return;
           const c = this.adapter.mapCalibration(this.hass, this.camera);
           if (validZoneCalibration(c) && c.image_sha256 === hash
-              && String(this.adapter.mapId(this.hass, this.vacuum)) === String(c.map_id)) {
+              && String(this.adapter.mapId(this.hass, this.vacuum,this.registry ?? [])) === String(c.map_id)) {
             objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
             const img = new Image(); img.src = objectUrl; await img.decode();
             if (controller.signal.aborted || this.controller !== controller || !this.isConnected) return;
             if (img.naturalWidth !== c.image_width || img.naturalHeight !== c.image_height) throw new Error('Image and calibration do not match. Reload the map.');
             this.calibration = structuredClone(c); this.calibration.map_id = String(c.map_id);
             this.objectUrl = objectUrl; objectUrl = null; this.image.setAttribute('href', this.objectUrl);
-            const sameTransform = previous?.calibration && previous.rect && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y']
+            const sameTransform = previous?.calibration && previous.rect && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y','world_to_image']
               .every(key => String(previous.calibration[key]) === String(c[key]));
             this.rect = fitZoneMinimum(sameTransform ? previous.rect : [.3,.3,.7,.7], this.calibration, this.rotation);
             if (this._savedEditorPlan) {
@@ -4837,7 +4942,8 @@ class DysonPlannerZone extends HTMLElement {
           await new Promise(resolve => setTimeout(resolve, 150));
         }
       }
-      throw new Error('Image and calibration do not match. Reload the map.');
+      throw new Error(!this.adapter.mapCalibration(this.hass,this.camera) && this.adapter.zoneCalibrationNotice
+        ? this.adapter.zoneCalibrationNotice : 'Image and calibration do not match. Reload the map.');
     } catch (error) {
       if (this._savedEditorPlan) this.rect=null;
       if(this.controller===controller){this.loadFailed=true;this.restoreDraft=previous;}
@@ -4893,7 +4999,7 @@ class DysonPlannerZone extends HTMLElement {
         this.area.setAttribute('aria-label',`${this.t('Move zone. Use the arrow keys.')} ${caption}`);
       }
     }
-    const ready = this.settingsReady() && this.adapter.zoneReady(this.hass,this.vacuum,this.camera,c,this.trusted,this.preview);
+    const ready = this.settingsReady() && this.adapter.zoneReady(this.hass,this.vacuum,this.camera,c,this.trusted,this.preview,this.registry ?? []);
     const exportReady = this.exportReady();
     const create = this.shadowRoot.querySelector('[data-do="create-ha-schedule"]');
     create.hidden = !this.haSchedules;
@@ -4960,7 +5066,7 @@ class DysonPlannerZone extends HTMLElement {
   }
   async start() {
     if (this.editorOnly) return;
-    if (this.sending || !this.settingsReady() || !zoneHasMinimumSize(this.rect,this.calibration,this.rotation) || !this.adapter.zoneReady(this.hass,this.vacuum,this.camera,this.calibration,this.trusted,this.preview)) return;
+    if (this.sending || !this.settingsReady() || !zoneHasMinimumSize(this.rect,this.calibration,this.rotation) || !this.adapter.zoneReady(this.hass,this.vacuum,this.camera,this.calibration,this.trusted,this.preview,this.registry ?? [])) return;
     const dimensions = { widthCm:(this.rect[2]-this.rect[0])*this.width/this.calibration.pixels_per_metre*100,
       heightCm:(this.rect[3]-this.rect[1])*this.height/this.calibration.pixels_per_metre*100 };
     this.sending = true; this.labels(); this.note = 'Sending zone start …'; this.draw();
@@ -5084,27 +5190,40 @@ function validateHaZonePlan(plan, timed = true) {
     throw new UiError(timed ? 'Choose a name, weekdays, time and a valid zone.' : 'Choose a name and a valid zone.');
   }
   const naming=timed?validateHaScheduleNaming(plan.naming,true):undefined;
-  return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(naming?{naming}:{}),
+  let backend;
+  if (plan.backend !== undefined) {
+    const b=plan.backend;
+    if (!b || b.integration !== 'hass_dyson' || typeof b.deviceId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(b.deviceId)
+        || ![b.mapEntity,b.dockEntity].every(entity => typeof entity === 'string' && /^sensor\.[a-z0-9_]+$/.test(entity))) throw new UiError('The Dyson device was not found in the entity registry.');
+    backend={integration:b.integration,deviceId:b.deviceId,mapEntity:b.mapEntity,dockEntity:b.dockEntity};
+  }
+  return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(backend?{backend}:{}),...(naming?{naming}:{}),
     ...(timed ? {days:haZoneDays.filter(day => plan.days.includes(day)),time:plan.time} : {}),rectangle:[...plan.rectangle],
     settings:Object.fromEntries(['clean_type','cleaning_strategy','water_level','mop_passes','dry_passes'].map(key => [key,plan.settings[key]]))};
 }
 
 function haZoneReadinessTemplate(plan) {
+  if (plan.backend) return getIntegrationAdapter({integration:plan.backend.integration}).zonePlanReadinessTemplate(plan);
   return `{{ states('${plan.vacuum}') in ['docked', 'idle', 'error'] and state_attr('${plan.vacuum}', 'map_id') | string == '${plan.mapId}' and state_attr('${plan.vacuum}', 'ready_to_start') == true }}`;
+}
+
+function haZoneAction(plan) {
+  return plan.backend ? getIntegrationAdapter({integration:plan.backend.integration}).zonePlanAction(plan)
+    : {action:'dyson_spot_scrub.clean_zone',data:{entity_id:plan.vacuum,map_id:plan.mapId,rectangle:plan.rectangle,...plan.settings}};
 }
 
 function haZoneAutomation(id, input) {
   if (!haZoneId(id)) throw new Error('Invalid managed automation ID');
   const plan = validateHaZonePlan(input);
-  const metadata = {vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.naming?{naming:plan.naming}:{})};
+  const metadata = {vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.backend?{backend:plan.backend}:{}),...(plan.naming?{naming:plan.naming}:{})};
   // A time condition keeps weekday filtering compatible with older HA versions.
-  // Runtime checks also run with the dashboard closed. clean_zone revalidates
+  // Runtime checks also run with the dashboard closed. The backend revalidates
   // readiness/map identity in the integration immediately before starting.
   return {id,alias:plan.name,description:haScheduleDescription(plan.naming?HA_ZONE_NAMED_MARKER:HA_ZONE_MARKER,metadata,input.descriptionNotes),
     triggers:[{trigger:'time',at:plan.time+':00'}],
     conditions:[{condition:'time',weekday:plan.days},
       {condition:'template',value_template:haZoneReadinessTemplate(plan)}],
-    actions:[{action:'dyson_spot_scrub.clean_zone',data:{entity_id:plan.vacuum,map_id:plan.mapId,rectangle:plan.rectangle,...plan.settings}}],
+    actions:[haZoneAction(plan)],
     mode:'single'};
 }
 
@@ -5274,12 +5393,12 @@ const HA_SAVED_ZONE_MARKER = 'Dyson Cleaning Planner Card saved zone v1\n';
 function haZoneScript(id, input) {
   if(!haZoneId(id))throw new Error('Invalid saved zone ID');
   const plan=validateHaZonePlan(input,false);
-  const metadata={vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings};
+  const metadata={vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.backend?{backend:plan.backend}:{})};
   // Conditions are sequence steps: every caller, including a hardware button,
   // must pass them. Script completion only means the start request completed.
   return {alias:plan.name,description:haScheduleDescription(HA_SAVED_ZONE_MARKER,metadata,input.descriptionNotes),mode:'single',
     sequence:[{condition:'template',value_template:haZoneReadinessTemplate(plan)},
-      {action:'dyson_spot_scrub.clean_zone',data:{entity_id:plan.vacuum,map_id:plan.mapId,rectangle:plan.rectangle,...plan.settings}}]};
+      haZoneAction(plan)]};
 }
 
 function readHaZoneScript(id,raw) {
@@ -5307,7 +5426,9 @@ function haZoneScriptCandidates(hass,registry=[]) {
   });
 }
 
-function haSavedZoneReady(hass,plan) {
+function haSavedZoneReady(hass,plan,registry=[]) {
+  if (plan?.backend) return !!hass?.services?.script?.turn_on
+    && getIntegrationAdapter({integration:plan.backend.integration}).zonePlanReady?.(hass,registry,plan);
   const vacuum=hass?.states?.[plan?.vacuum];
   return !!(hass?.connected!==false && ['docked','idle','error'].includes(vacuum?.state)
     && vacuum.attributes?.ready_to_start===true && String(vacuum.attributes?.map_id)===plan.mapId
@@ -5333,7 +5454,7 @@ async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=>true,g
       const matches=haZoneScriptCandidates(live,Array.isArray(registry)?registry:[]).filter(row=>row.id===id);
       const entry=matches.length===1 ? matches[0] : null;
       if(!Array.isArray(registry) || !registry.some(row=>row.entity_id===entry?.entity && row.platform==='script' && row.unique_id===id && !row.disabled_by)
-        || entry?.state!=='off' || !haSavedZoneReady(live,existing) || !current()) {
+        || entry?.state!=='off' || !haSavedZoneReady(live,existing,registry) || !current()) {
         throw new UiError('This action is not available for the current robot state.');
       }
       return live.callService('script','turn_on',{entity_id:entry.entity});
@@ -5371,13 +5492,15 @@ function savedZoneRequestConfirmed(state,request) {
   const row=state.zones.find(zone=>zone.id===request.id);
   if(request.kind==='delete')return !row && !state.entities.includes(request.id);
   return !!row?.editable && row.name===request.plan.name && row.mapId===request.plan.mapId
+    && haZoneConfigEqual(row.backend,request.plan.backend)
     && haZoneConfigEqual(row.rectangle,request.plan.rectangle) && haZoneConfigEqual(row.settings,request.plan.settings);
 }
 
 
 const haScheduleCardMethods = {
   haZoneScheduleSupport() {
-    return typeof this._hass?.callApi === 'function' && this.adapter.id === 'dyson_spot_scrub' && !!this.supportsZone;
+    return typeof this._hass?.callApi === 'function' && !!this.supportsZone
+      && (this.adapter.id === 'dyson_spot_scrub' || !!this.adapter.zonePlanContext?.(this._hass,this.registry,this.config.entity));
   },
   haZoneScheduleWritable() {
     return this.haZoneScheduleSupport() && this._hass.user?.is_admin === true && this._hass.connected !== false && !this._previewDialog;
@@ -5532,12 +5655,14 @@ const haScheduleCardMethods = {
   },
   haZoneScheduleState() {
     const supported = this.haScheduleSupport(), writable = this.haZoneScheduleWritable() || this.haRoomScheduleWritable();
-    const mapId = String(this.adapter.mapId?.(this._hass,this.config.entity) ?? '');
+    const mapId = String(this.adapter.mapId?.(this._hass,this.config.entity,this.registry) ?? '');
     const candidates = this.haScheduleCandidates(), rows = [];
     if (this._hass?.user?.is_admin === true && this._haZoneAccess?.startsWith(this.config.entity+':')
         && this._haZoneConnection === this._hass.connection) {
       for (const plan of this._haZoneConfigs?.values() ?? []) {
-        if (plan.vacuum !== this.config.entity || plan.mapId !== mapId) continue;
+        if (plan.vacuum !== this.config.entity || plan.mapId !== mapId
+            || (plan.backend?.integration ?? 'dyson_spot_scrub') !== this.adapter.id
+            || (this.adapter.zonePlanMatches && !this.adapter.zonePlanMatches(this._hass,this.registry,plan))) continue;
         const matches = candidates.filter(row => row.id === plan.id);
         const entity = matches.length === 1 ? matches[0] : null;
         const canManage=(plan.targetKind==='rooms'?this.haRoomScheduleWritable():this.haZoneScheduleWritable()) && !this._haZoneDeletedIds.has(plan.id);
@@ -5564,13 +5689,13 @@ const haScheduleCardMethods = {
     const schedule = id ? zoneKind==='saved' ? this.savedZoneById(id) : this.scheduleByToken(id) : null;
     if (id && (!schedule || schedule.source !== 'ha' || !this.scheduleCanEdit(schedule))) return;
     const plan = schedule ?? zonePlan;
-    if (!plan || plan.mapId !== String(this.adapter.mapId(this._hass,this.config.entity))) return;
+    if (!plan || plan.mapId !== String(this.adapter.mapId(this._hass,this.config.entity,this.registry))) return;
     const context = this.adapter.roomContext(this._hass,this.config.entity,this.registry);
     this.closeScheduleMenu();
     this.scheduleDialog = {id,...(id?{}:{haCreateId:newHaZoneId()}),source:'ha',targetKind:'zone',zoneKind,mode,name:schedule?.name ?? '',days:[...(schedule?.days ?? [])],
       nameMode:schedule?.nameMode??(id?'manual':'auto'),zoneLabel:schedule?.zoneLabel??schedule?.name??haZoneDimensionLabel(plan.rectangle),
       zoneLabelMode:schedule?.zoneLabelMode??(id?'manual':'auto'),
-      time:schedule?.time ?? '',zonePlan:structuredClone({mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings}),
+      time:schedule?.time ?? '',zonePlan:structuredClone({mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.backend?{backend:plan.backend}:{})}),
       zoneReady:false,baseline:schedule?.raw,entity:schedule?.entity,config:this.config,context};
     this.render();
     this.shadowRoot.querySelector(mode === 'delete' ? '[data-focus="schedule-cancel"]' : '[data-focus="schedule-name"]')?.focus({preventScroll:true});
@@ -5579,8 +5704,9 @@ const haScheduleCardMethods = {
     const editor = this.shadowRoot.querySelector('[data-schedule-zone]'), dialog = this.scheduleDialog;
     if (!editor || dialog?.source !== 'ha') return;
     editor.inert=!!this.scheduleSending;
-    editor.setOptions({hass:this._hass,vacuum:this.config.entity,adapter:this.adapter,camera:this.model.cameraEntity,
-      trusted:this.adapter.trustedCamera(this.registry,this.config.entity,this.model.cameraEntity),
+    const camera=this.zoneCamera;
+    editor.setOptions({hass:this._hass,vacuum:this.config.entity,adapter:this.adapter,camera,registry:this.registry,devices:this.devices,
+      trusted:this.adapter.trustedCamera(this.registry,this.config.entity,camera),
       dimensionUnit:this.config.zone_dimension_unit,supported:this.supportsZone,capabilities:this.adapter.zoneDeviceOptions(this.model.rooms),
       theme:this.config.theme,rotation:this.mapRotation,language:this.language,preview:!!this._previewDialog,
       editorOnly:true,editorPlan:dialog.zonePlan});
@@ -5707,18 +5833,20 @@ const savedZoneCardMethods = {
     }}
   },
   savedZoneState() {
-    const candidates=haZoneScriptCandidates(this._hass,this.registry),mapId=String(this.adapter.mapId?.(this._hass,this.config.entity)??'');
+    const candidates=haZoneScriptCandidates(this._hass,this.registry),mapId=String(this.adapter.mapId?.(this._hass,this.config.entity,this.registry)??'');
     const visible=this._hass?.user?.is_admin===true && this._savedConnection===this._hass.connection && this._savedAccess?.startsWith(this.config.entity+':');
     const zones=[];
     if(visible)for(const plan of this._savedConfigs?.values()??[]){
-      if(plan.vacuum!==this.config.entity || plan.mapId!==mapId)continue;
+      if(plan.vacuum!==this.config.entity || plan.mapId!==mapId
+          || (plan.backend?.integration ?? 'dyson_spot_scrub')!==this.adapter.id
+          || (this.adapter.zonePlanMatches && !this.adapter.zonePlanMatches(this._hass,this.registry,plan)))continue;
       const matches=candidates.filter(row=>row.id===plan.id),entity=matches.length===1 ? matches[0] : null;
       const deleting=!!this._savedDeleted?.has(plan.id);
       zones.push({...plan,entity:entity?.entity,deleting,
         editable:this.haZoneScheduleWritable() && !!entity && !deleting,
         writable:this.haZoneScheduleWritable() && !!entity && !deleting,
         deleteSupported:this.haZoneScheduleWritable() && !deleting,
-        canStart:this.haZoneScheduleWritable() && entity?.state==='off' && !deleting && haSavedZoneReady(this._hass,plan)});
+        canStart:this.haZoneScheduleWritable() && entity?.state==='off' && !deleting && haSavedZoneReady(this._hass,plan,this.registry)});
     }
     return {available:visible && this._savedLoaded && this._hass.connected!==false,complete:this._savedLoaded && !this._savedReadError,
       context:this.adapter.roomContext(this._hass,this.config.entity,this.registry),zones,entities:candidates.map(row=>row.id),failedIds:[...(this._savedFailedIds??[])]};
@@ -5798,7 +5926,7 @@ const savedZoneCardMethods = {
     try{
       const raw=await this._hass.callApi('GET',`config/script/config/${id}`),plan=readHaZoneScript(id,raw);
       if(!current())return;
-      if(!plan || plan.vacuum!==config.entity || plan.mapId!==String(this.adapter.mapId(this._hass,config.entity)))throw new UiError('This saved zone changed outside the card. Reopen it or use the HA script editor.');
+      if(!plan || plan.vacuum!==config.entity || plan.mapId!==String(this.adapter.mapId(this._hass,config.entity,this.registry)))throw new UiError('This saved zone changed outside the card. Reopen it or use the HA script editor.');
       const zone=this.shadowRoot.querySelector('#planning-panel-zones');
       if(!zone)return;
       zone.validateSavedPlanSettings(plan);
@@ -5939,7 +6067,8 @@ function scheduleRequestConfirmed(state, request) {
       && (!request.zone || (schedule.name===request.name && schedule.time===request.time
         && JSON.stringify(schedule.days)===JSON.stringify(request.days)
         && JSON.stringify(schedule.rectangle)===JSON.stringify(request.zone.rectangle)
-        && JSON.stringify(schedule.settings)===JSON.stringify(request.zone.settings)));
+        && JSON.stringify(schedule.settings)===JSON.stringify(request.zone.settings)
+        && JSON.stringify(schedule.backend)===JSON.stringify(request.zone.backend)));
   }
   if (!state.available) return false;
   if (request.kind === 'delete') return (state.nativeInSync ?? state.inSync) !== false && !state.schedules.some(schedule => schedule.id === request.id);
@@ -6041,7 +6170,7 @@ const scheduleCardMethods = {
     const haCount=ha.available ? ha.schedules.filter(row=>row.enabled).length : 0;
     return {...native,supported:native.supported || ha.supported,available:native.available || ha.available,
       writable:native.writable || ha.writable,context:this.adapter.roomContext(this._hass,this.config.entity,this.registry),
-      mapId:String(this.adapter.mapId(this._hass,this.config.entity) ?? ''),
+      mapId:String(this.adapter.mapId(this._hass,this.config.entity,this.registry) ?? ''),
       inSync:nativeKnown && ha.complete ? true : false,
       nativeAvailable:native.available,nativeInSync:native.inSync,haAvailable:ha.available,haComplete:ha.complete,
       haEntities:ha.entities,haFailedIds:ha.failedIds,
@@ -6079,7 +6208,7 @@ const scheduleCardMethods = {
   scheduleCreationReady() {
     const state = this.nativeScheduleState();
     return (state.createSupported !== false && state.writable && (state.creationUsesSelectedRooms ? state.createReady && this.selected.length > 0 : !!this.model?.mapId))
-      || (!!this.haRoomScheduleWritable?.() && /^[1-9]\d*$/.test(String(this.adapter.mapId(this._hass,this.config.entity))) && this.selected.length>0);
+      || (!!this.haRoomScheduleWritable?.() && /^[1-9]\d*$/.test(String(this.adapter.mapId(this._hass,this.config.entity,this.registry))) && this.selected.length>0);
   },
   scheduleDaysText(days) {
     const format = new Intl.DateTimeFormat(this.language, { weekday:'short', timeZone:'UTC' });
@@ -6378,7 +6507,7 @@ const scheduleCardMethods = {
     } else if (id === undefined && (state.creationUsesSelectedRooms || this.haRoomScheduleSupport?.()) && this.adapter.scheduleRoomOptions) {
       const rooms = this.model.rooms.filter(room => room.roomId);
       const roomIds = this.selected.map(entity => rooms.find(room => roomKey(room) === entity)?.roomId).filter(Boolean);
-      Object.assign(this.scheduleDialog, {schedule:{roomIds:[...roomIds],mapId:String(this.adapter.mapId(this._hass,this.config.entity)),
+      Object.assign(this.scheduleDialog, {schedule:{roomIds:[...roomIds],mapId:String(this.adapter.mapId(this._hass,this.config.entity,this.registry)),
         roomSettings:Object.fromEntries(rooms.map(room => [room.roomId,Object.fromEntries(Object.entries(room.settings).flatMap(([key,field]) => field.options.includes(field.value) ? [[key,field.value]] : []))]))},
         roomPlan:{roomIds,settings:structuredClone(this.settingDraft)},roomNames:Object.fromEntries(rooms.map(room => [room.roomId,room.name])),
         roomEntities:Object.fromEntries(rooms.map(room => [room.roomId,roomKey(room)])),roomsChanged:false});
@@ -7495,7 +7624,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       && this.draftContext !== this.adapter.roomContext(this._hass,this.config.entity,this.registry)) {
       this.resetDraft(false); this.expanded.clear(); this.requestedPlan = null;
     }
-    if (this.zoneDraft?.calibration && String(this.adapter.mapId(this._hass,this.config.entity)) !== String(this.zoneDraft.calibration.map_id)) {
+    if (this.zoneDraft?.calibration && String(this.adapter.mapId(this._hass,this.config.entity,this.registry)) !== String(this.zoneDraft.calibration.map_id)) {
       this.zoneDraft = null;
     }
     // Preserve a local selection across entity renames using the robot's room ID.
@@ -8204,7 +8333,8 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     }
     this.update();
   }
-  get supportsZone() { return this.adapter.supportsZoneDevice(this.registry, this.devices, this.config.entity); }
+  get supportsZone() { return this.adapter.supportsZoneDevice(this.registry, this.devices, this.config.entity, this._hass); }
+  get zoneCamera() { return this.adapter.zoneCameraEntity ? this.adapter.zoneCameraEntity(this.registry,this.config.entity) : this.model.cameraEntity; }
   get mapRotation() { return mapRotation(this.config, this.adapter.mapId(this._hass, this.config.entity,this.registry)); }
   planningTabsHtml() {
     const schedules = this.getScheduleState();
@@ -8224,9 +8354,9 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const title = this.shadowRoot.querySelector('.header-title h2');
     if (title.textContent !== this.t('Zone cleaning')) title.textContent = this.t('Zone cleaning');
     this.updateBattery(); this.updateConsumables(); this.updateStatus('');
-    const camera = this.model.cameraEntity;
+    const camera = this.zoneCamera;
     const trusted = this.adapter.trustedCamera(this.registry, this.config.entity, camera);
-    this.shadowRoot.querySelector('dyson-planner-zone').setOptions({ hass:this._hass, vacuum:this.config.entity,
+    this.shadowRoot.querySelector('dyson-planner-zone').setOptions({ hass:this._hass, vacuum:this.config.entity, registry:this.registry, devices:this.devices,
       adapter:this.adapter, camera, trusted, dimensionUnit:this.config.zone_dimension_unit, supported:this.supportsZone, capabilities:this.adapter.zoneDeviceOptions(this.model.rooms), draft:this.zoneDraft, theme:this.config.theme, rotation:this.mapRotation, language:this.language, preview:!!this._previewDialog,
       haSchedules:this.haZoneScheduleSupport(),haScheduleWritable:this.haZoneScheduleWritable() });
   }

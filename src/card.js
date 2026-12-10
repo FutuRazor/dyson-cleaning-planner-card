@@ -672,7 +672,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       && this.draftContext !== this.adapter.roomContext(this._hass,this.config.entity,this.registry)) {
       this.resetDraft(false); this.expanded.clear(); this.requestedPlan = null;
     }
-    if (this.zoneDraft?.calibration && String(this.adapter.mapId(this._hass,this.config.entity)) !== String(this.zoneDraft.calibration.map_id)) {
+    if (this.zoneDraft?.calibration && String(this.adapter.mapId(this._hass,this.config.entity,this.registry)) !== String(this.zoneDraft.calibration.map_id)) {
       this.zoneDraft = null;
     }
     // Preserve a local selection across entity renames using the robot's room ID.
@@ -1381,7 +1381,8 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     }
     this.update();
   }
-  get supportsZone() { return this.adapter.supportsZoneDevice(this.registry, this.devices, this.config.entity); }
+  get supportsZone() { return this.adapter.supportsZoneDevice(this.registry, this.devices, this.config.entity, this._hass); }
+  get zoneCamera() { return this.adapter.zoneCameraEntity ? this.adapter.zoneCameraEntity(this.registry,this.config.entity) : this.model.cameraEntity; }
   get mapRotation() { return mapRotation(this.config, this.adapter.mapId(this._hass, this.config.entity,this.registry)); }
   planningTabsHtml() {
     const schedules = this.getScheduleState();
@@ -1401,9 +1402,9 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const title = this.shadowRoot.querySelector('.header-title h2');
     if (title.textContent !== this.t('Zone cleaning')) title.textContent = this.t('Zone cleaning');
     this.updateBattery(); this.updateConsumables(); this.updateStatus('');
-    const camera = this.model.cameraEntity;
+    const camera = this.zoneCamera;
     const trusted = this.adapter.trustedCamera(this.registry, this.config.entity, camera);
-    this.shadowRoot.querySelector('dyson-planner-zone').setOptions({ hass:this._hass, vacuum:this.config.entity,
+    this.shadowRoot.querySelector('dyson-planner-zone').setOptions({ hass:this._hass, vacuum:this.config.entity, registry:this.registry, devices:this.devices,
       adapter:this.adapter, camera, trusted, dimensionUnit:this.config.zone_dimension_unit, supported:this.supportsZone, capabilities:this.adapter.zoneDeviceOptions(this.model.rooms), draft:this.zoneDraft, theme:this.config.theme, rotation:this.mapRotation, language:this.language, preview:!!this._previewDialog,
       haSchedules:this.haZoneScheduleSupport(),haScheduleWritable:this.haZoneScheduleWritable() });
   }

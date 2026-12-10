@@ -59,18 +59,20 @@ export const savedZoneCardMethods = {
     }}
   },
   savedZoneState() {
-    const candidates=haZoneScriptCandidates(this._hass,this.registry),mapId=String(this.adapter.mapId?.(this._hass,this.config.entity)??'');
+    const candidates=haZoneScriptCandidates(this._hass,this.registry),mapId=String(this.adapter.mapId?.(this._hass,this.config.entity,this.registry)??'');
     const visible=this._hass?.user?.is_admin===true && this._savedConnection===this._hass.connection && this._savedAccess?.startsWith(this.config.entity+':');
     const zones=[];
     if(visible)for(const plan of this._savedConfigs?.values()??[]){
-      if(plan.vacuum!==this.config.entity || plan.mapId!==mapId)continue;
+      if(plan.vacuum!==this.config.entity || plan.mapId!==mapId
+          || (plan.backend?.integration ?? 'dyson_spot_scrub')!==this.adapter.id
+          || (this.adapter.zonePlanMatches && !this.adapter.zonePlanMatches(this._hass,this.registry,plan)))continue;
       const matches=candidates.filter(row=>row.id===plan.id),entity=matches.length===1 ? matches[0] : null;
       const deleting=!!this._savedDeleted?.has(plan.id);
       zones.push({...plan,entity:entity?.entity,deleting,
         editable:this.haZoneScheduleWritable() && !!entity && !deleting,
         writable:this.haZoneScheduleWritable() && !!entity && !deleting,
         deleteSupported:this.haZoneScheduleWritable() && !deleting,
-        canStart:this.haZoneScheduleWritable() && entity?.state==='off' && !deleting && haSavedZoneReady(this._hass,plan)});
+        canStart:this.haZoneScheduleWritable() && entity?.state==='off' && !deleting && haSavedZoneReady(this._hass,plan,this.registry)});
     }
     return {available:visible && this._savedLoaded && this._hass.connected!==false,complete:this._savedLoaded && !this._savedReadError,
       context:this.adapter.roomContext(this._hass,this.config.entity,this.registry),zones,entities:candidates.map(row=>row.id),failedIds:[...(this._savedFailedIds??[])]};
@@ -150,7 +152,7 @@ export const savedZoneCardMethods = {
     try{
       const raw=await this._hass.callApi('GET',`config/script/config/${id}`),plan=readHaZoneScript(id,raw);
       if(!current())return;
-      if(!plan || plan.vacuum!==config.entity || plan.mapId!==String(this.adapter.mapId(this._hass,config.entity)))throw new UiError('This saved zone changed outside the card. Reopen it or use the HA script editor.');
+      if(!plan || plan.vacuum!==config.entity || plan.mapId!==String(this.adapter.mapId(this._hass,config.entity,this.registry)))throw new UiError('This saved zone changed outside the card. Reopen it or use the HA script editor.');
       const zone=this.shadowRoot.querySelector('#planning-panel-zones');
       if(!zone)return;
       zone.validateSavedPlanSettings(plan);
