@@ -5,7 +5,7 @@ import {mkdir} from 'node:fs/promises';
 import {previewServer} from '../scripts/preview.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const server=previewServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.env.BROWSER_CHANNEL?{channel:process.env.BROWSER_CHANNEL}:{})});
 const a='1784483068',b='1795665600';
 try {
   await mkdir('artifacts/hass-maps',{recursive:true});
@@ -35,6 +35,8 @@ try {
     assert.equal(await chips.count(),2);assert.equal(await card.locator('.map-toggle,button.map-chip,[data-map-id]').count(),0);
     assert.equal(await card.locator(`[data-reported-map="${a}"]`).getAttribute('aria-current'),'true');
     assert.equal(await card.locator('[data-action="save"]').isDisabled(),true);
+    assert.deepEqual(await card.locator('.room .summary').allTextContents(),['Vacuum','Vacuum']);
+    assert.deepEqual(await page.evaluate(()=>hassMaps.card.settingDraft),{},'reading reported values creates no draft');
     const openRoom=async id=>{
       const key=await page.evaluate(id=>hassMaps.card.model.rooms.find(room=>room.roomId===id).key,id);
       const expand=card.locator(`[data-expand="${key}"]`);
@@ -71,7 +73,31 @@ try {
     assert.deepEqual((await card.locator('.name').allTextContents()).map(name=>name.trim()),['Wohnzimmer','Schlafzimmer']);
     assert.deepEqual(await page.evaluate(()=>hassMaps.card.selected),[]);
     await openRoom('12');
-    assert.equal(await card.locator('select[data-setting="cleaning_mode"][data-room-id="12"]').inputValue(),'','unqualified HA values are not a map baseline');
+    assert.equal(await card.locator('select[data-setting="cleaning_mode"][data-room-id="12"]').inputValue(),'Vacuum');
+    if(width===375&&style==='menu') {
+      await page.evaluate(()=>{
+        const f=hassMaps,values={cleaning_mode:'vacuum_and_mop',vacuum_power:'boost',hydration:'high',wash_repetitions:'2x'};
+        for(const [key,value]of Object.entries(values))f.hass.states[f.fields['12'][key]].state=value;
+        f.card.hass={...f.hass};
+      });
+      assert.equal(await card.locator('.room .summary').first().textContent(),'Vacuum and Mop');
+      const expected={cleaning_mode:'Vacuum and Mop',cleaning_strategy:'Boost',water_level:'High',mop_repetitions:'Two Passes'};
+      for(const [key,value]of Object.entries(expected)) {
+        const selector=`[data-setting="${key}"][data-room-id="12"]`;
+        if(await card.locator('select'+selector).count())assert.equal(await card.locator('select'+selector).inputValue(),value);
+        else assert.equal(await card.locator(`button${selector}[data-option="${value}"]`).getAttribute('aria-pressed'),'true');
+      }
+      assert.equal(await card.locator('[data-action="save"]').isDisabled(),true);
+      await card.screenshot({path:`artifacts/hass-maps/reported-settings-${theme}.png`});
+      await setSetting('12','cleaning_mode','Mop');
+      await page.evaluate(()=>{const f=hassMaps;f.hass.states[f.fields['12'].cleaning_mode].state='vacuum_then_mop';f.card.hass={...f.hass};});
+      assert.equal(await card.locator('select[data-setting="cleaning_mode"][data-room-id="12"]').inputValue(),'Mop','external publications preserve the local draft');
+      await card.locator('[data-action="reset"]').click();await openRoom('12');
+      assert.equal(await card.locator('select[data-setting="cleaning_mode"][data-room-id="12"]').inputValue(),'Vacuum then Mop');
+    }
+    await page.evaluate(()=>{const f=hassMaps;for(const entity of Object.values(f.fields['12']))f.hass.states[entity].state='future_value';f.card.hass={...f.hass};});
+    assert.equal(await card.locator('select[data-setting="cleaning_mode"][data-room-id="12"]').inputValue(),'');
+    assert.equal(await card.locator('.room .summary').first().textContent(),'Uses saved room settings');
     if(width===375&&style==='menu') {
       await card.screenshot({path:`artifacts/hass-maps/keep-settings-${theme}.png`});
       if(theme==='modern') {
@@ -82,6 +108,7 @@ try {
         await card.locator('[data-action="reset"]').click();await openRoom('12');
       }
     }
+    await page.evaluate(()=>{const f=hassMaps;for(const entity of Object.values(f.fields['12']))f.hass.states[entity].state=f.hass.states[entity].attributes.options[0];f.card.hass={...f.hass};});
     await setSetting('12','cleaning_mode','Vacuum');
     assert.deepEqual(await page.evaluate(()=>hassMaps.card.settingDraft),{'12':{cleaning_mode:'Vacuum'}},'an explicit choice matching old HA state remains in the draft');
     await page.evaluate(()=>{hassMaps.card.hass={...hassMaps.hass};});
@@ -115,7 +142,7 @@ try {
       await page.evaluate(()=>{hassMaps.transport='normal';hassMaps.finishSave();});await page.waitForFunction(()=>!hassMaps.card.busy);
       assert.equal(await page.evaluate(()=>hassMaps.card.message),'Newer feedback');
       await openRoom('10');
-      assert.equal(await card.locator('select[data-setting="cleaning_mode"]').inputValue(),'','a late Save never seeds the new map');
+      assert.equal(await card.locator('select[data-setting="cleaning_mode"]').inputValue(),'Vacuum','a late Save never overrides the new map display');
       await page.evaluate(a=>{const f=hassMaps;f.report(a);f.card.hass={...f.hass};f.card.message='';f.card.render();},a);
       await openRoom('12');await setSetting('12','cleaning_mode','Mop');await card.locator('input[data-room]').first().check();
       const beforeReject=await page.evaluate(()=>hassMaps.calls.length);
@@ -157,5 +184,5 @@ try {
     assert.equal(await page.evaluate(()=>hassMaps.calls.length),callsBeforeDisplay,'display controls and registry refresh send no robot commands');
     assert.deepEqual(errors,[]);await page.close();
   }
-  console.log('hass-dyson multi-map browser checks passed: passive maps, scoped rooms, explicit overrides, confirmed Save with delayed HA values, Save-then-Start, late Save/map changes, rejection, draft reset, visibility/order/rotation and both themes at 375/900px.');
+  console.log('hass-dyson multi-map browser checks passed: reported settings, external updates, unknown-value fallback, passive maps, scoped rooms, explicit overrides, confirmed Save with delayed HA values, Save-then-Start, late Save/map changes, rejection, draft reset, visibility/order/rotation and both themes at 375/900px.');
 } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}

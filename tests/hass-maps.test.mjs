@@ -9,11 +9,43 @@ test('reported map selects map-qualified buttons and correct names despite stale
   const f=hassMapsFixture(),model=discover(f),state=adapter.mapSelectionState(f.hass,f.registry,f.entity);
   assert.equal(model.mapId,a);assert.equal(model.multiMap,true);assert.equal(model.startBlockReason,null);
   assert.deepEqual(model.rooms.map(room=>room.name),['Wohnzimmer','Schlafzimmer']);
-  assert.ok(model.rooms.every(room=>room.available&&Object.values(room.settings).every(field=>field.alwaysWrite&&field.value===undefined)));
+  assert.ok(model.rooms.every(room=>room.available&&Object.values(room.settings).every(field=>field.alwaysWrite&&field.options.includes(field.value))));
   assert.equal(state.currentId,a);assert.equal(state.readOnly,true);assert.equal(state.canChange,false);
   assert.deepEqual(state.maps.map(map=>[map.map_id,map.name]),[[a,'Main Floor'],[b,'Upper Floor']]);
   assert.equal(adapter.roomPlanningState(f.hass,f.registry,f.config,model).supportsSave,true);
   assert.equal(adapter.roomPlanningState(f.hass,f.registry,f.config,model).canStart,true);
+});
+
+test('multi-map rooms display reported settings and follow external changes without writes',()=>{
+  const f=hassMapsFixture(),states=f.hass.states,entities=f.fields['12'];
+  states[entities.cleaning_mode].state='vacuum_then_mop';
+  states[entities.vacuum_power].state='boost';
+  states[entities.hydration].state='high';
+  states[entities.wash_repetitions].state='2x';
+  const room=discover(f).rooms[0];
+  assert.deepEqual(Object.fromEntries(Object.entries(room.settings).map(([key,field])=>[key,field.value])),{
+    cleaning_mode:'Vacuum then Mop',cleaning_strategy:'Boost',water_level:'High',mop_repetitions:'Two Passes'});
+  assert.equal(adapter.roomPresentation(room).summary,'Vacuum then Mop');
+  states[entities.cleaning_mode].state='mop_only';
+  const updated=discover(f).rooms[0],presentation=adapter.roomPresentation(updated);
+  assert.equal(presentation.summary,'Mop');
+  assert.equal(presentation.fields.find(field=>field.key==='cleaning_strategy').omitted,true);
+  assert.equal(adapter.roomPresentation(updated,{cleaning_mode:'Vacuum'}).summary,'Vacuum');
+  assert.deepEqual(f.calls,[]);
+});
+
+test('missing, unknown and unsupported reported settings keep the saved-setting fallback',()=>{
+  for(const mutate of [state=>{state.state='unknown';},state=>{state.state='unavailable';},
+    state=>{state.state='future_mode';},state=>{state.attributes.restored=true;},
+    state=>{state.attributes.room_id=99;},state=>{state.attributes.options=['mop_only'];},
+    (_state,f)=>{delete f.hass.states[f.fields['12'].cleaning_mode];},
+    (_state,f)=>{f.hass.connected=false;}]) {
+    const f=hassMapsFixture();mutate(f.hass.states[f.fields['12'].cleaning_mode],f);
+    const room=discover(f).rooms[0];
+    assert.equal(room.settings.cleaning_mode.value,undefined);
+    assert.equal(adapter.roomPresentation(room).summary,'Uses saved room settings');
+    assert.deepEqual(f.calls,[]);
+  }
 });
 
 test('same room IDs on two maps have separate keys and starts send one explicit map with selected rooms',async()=>{
@@ -130,10 +162,10 @@ test('schedule creation stays unavailable while fallback room settings have no v
   assert.deepEqual(f.calls,[]);
 });
 
-test('only successful backend readback supplies confirmed display values while HA selects lag',async()=>{
+test('backend readback takes precedence over reported values while HA selects lag',async()=>{
   const f=hassMapsFixture(),raw=f.hass.states[f.fields['12'].cleaning_mode];
   f.hass.callService=async(domain,service,data)=>{f.calls.push({domain,service,data});};
-  assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,undefined);
+  assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,'Vacuum');
   const result=await adapter.sendRoomDraft({...request(f),draft:{'12':{cleaning_mode:'Mop'}}});
   assert.equal(result.settingsConfirmed,true);
   assert.equal(raw.state,'vacuum_only','no HA state is fabricated');
@@ -141,17 +173,18 @@ test('only successful backend readback supplies confirmed display values while H
   raw.state='mop_only';raw.last_updated='2026-11-27T01:00:00Z';
   assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,'Mop');
   raw.state='vacuum_only';raw.last_updated='2026-11-27T01:01:00Z';
-  assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,undefined,'contradictory HA publication clears the confirmed display');
+  assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,'Vacuum','a newer contradictory HA publication replaces the confirmed display');
 });
 
 test('confirmed values never cross maps reusing a room ID',async()=>{
   const f=hassMapsFixture();
+  f.hass.callService=async()=>{};
   await adapter.sendRoomDraft({...request(f),draft:{'10':{cleaning_mode:'Mop'}}});
   assert.equal(discover(f).rooms.find(room=>room.roomId==='10').settings.cleaning_mode.value,'Mop');
-  f.report(b);assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,undefined);
+  f.report(b);assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,'Vacuum');
   await adapter.sendRoomDraft({...request(f),draft:{'10':{cleaning_mode:'Vacuum and Mop'}}});
   assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,'Vacuum and Mop');
-  f.report(a);assert.equal(discover(f).rooms.find(room=>room.roomId==='10').settings.cleaning_mode.value,undefined);
+  f.report(a);assert.equal(discover(f).rooms.find(room=>room.roomId==='10').settings.cleaning_mode.value,'Vacuum');
 });
 
 test('confirmed values are cleared when the registered catalogue leaves and re-enters multi-map mode',async()=>{
@@ -160,7 +193,7 @@ test('confirmed values are cleared when the registered catalogue leaves and re-e
   const index=f.registry.findIndex(row=>row.entity_id===f.bButton),[entry]=f.registry.splice(index,1);
   assert.equal(discover(f).multiMap,undefined);
   f.registry.push(entry);
-  assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,undefined);
+  assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,'Vacuum');
 });
 
 test('missing, ambiguous or unavailable setting capabilities reject overrides without blocking stored-setting starts',async()=>{
@@ -183,7 +216,7 @@ test('map changes, removal and configuration replacement during Save withhold St
     await assert.rejects(adapter.sendRoomDraft({...r,start,selected:[r.model.rooms[0].key],draft:{'12':{cleaning_mode:'Mop'}},
       getCurrent:()=>({hass:f.hass,registry:f.registry,config:changed&&change==='config'?{...f.config}:f.config,active:!(changed&&change==='removed')})}));
     assert.deepEqual(f.calls.map(call=>call.service),['set_room_cleaning_modes']);
-    assert.ok(discover(f).rooms.every(room=>Object.values(room.settings).every(field=>field.value===undefined)));
+    assert.ok(discover(f).rooms.every(room=>room.settings.cleaning_mode.value==='Vacuum'));
   }
 });
 
@@ -193,7 +226,7 @@ test('override Save failure prevents Start and a Start failure retains only conf
     f.hass.callService=async(domain,service,data)=>{f.calls.push({domain,service,data});if(service===failService)throw new Error('Rejected');};
     await assert.rejects(adapter.sendRoomDraft({...r,start:true,selected:[r.model.rooms[0].key],draft:{'12':{cleaning_mode:'Mop'}}}),/Rejected/);
     assert.equal(f.calls.length,failService==='set_room_cleaning_modes'?1:2);
-    assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,failService==='set_room_cleaning_modes'?undefined:'Mop');
+    assert.equal(discover(f).rooms[0].settings.cleaning_mode.value,failService==='set_room_cleaning_modes'?'Vacuum':'Mop');
   }
 });
 

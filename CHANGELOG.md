@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show hass-dyson's reported room-select values in multi-map summaries and settings controls. Retain the saved-setting fallback for missing values, explicit-only writes and backend readback precedence; document independent map/settings refresh delays.
 - Add experimental hass-dyson rectangle cleaning against v0.41.0-beta.5 using the existing zone editor, single calibrated floor plan, all quarter-turn image/card orientations and the new target-clean action.
 - Extend YAML export, saved zones and HA zone schedules to hass-dyson with adapter/device/map isolation, runtime checks and the existing edit/conflict behavior. Keep the two-panel coverage image for sessions.
 - Explain unavailable beta calibration and cover coordinate transforms, start guards, locking, storage and mobile/desktop UI flows with offline fixtures. Live hass-dyson zone acceptance is pending; the release version is unchanged.

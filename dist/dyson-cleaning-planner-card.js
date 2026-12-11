@@ -3521,8 +3521,8 @@ const fields = {
   mop_repetitions: ['wash_repetitions', 'wash repetitions', { '1x':'One Pass', '2x':'Two Passes' }],
 };
 const pending = new Set();
-// Only successful backend readback can seed these values. Unqualified select
-// states supply capabilities, never a multi-map preference baseline.
+// Backend readback takes precedence while HA select publication lags. The
+// selects otherwise supply the integration's latest reported room preferences.
 const confirmedPreferences = new WeakMap();
 function confirmedFields(hass, deviceId, context) {
   const connection = hass.connection && typeof hass.connection === 'object' ? hass.connection : hass;
@@ -3538,13 +3538,18 @@ function multiMapSettings(hass, group = {}, id, confirmed) {
   for (const [key,candidates] of Object.entries(group)) {
     if (candidates.length !== 1) continue;
     const entry = candidates[0], state = hass.states[entry.entity_id], values = fields[key][2];
+    const options = Array.isArray(state?.attributes?.options) ? state.attributes.options.filter(value => Object.hasOwn(values,value)).map(value => values[value]) : [];
+    const ready = hass.connected !== false && available(state) && String(state.attributes?.room_id) === id;
     const signature = settingSignature(state), savedKey = `${id}:${key}`, saved = confirmed.get(savedKey);
     if (saved && (saved.entity !== entry.entity_id || (signature !== saved.signature && values[state?.state] !== saved.value))) confirmed.delete(savedKey);
     const verified = confirmed.get(savedKey);
     if (verified) verified.signature = signature;
-    settings[key] = {entity:entry.entity_id,value:verified?.value,alwaysWrite:true,
-      options:Array.isArray(state?.attributes?.options) ? state.attributes.options.filter(value => Object.hasOwn(values,value)).map(value => values[value]) : [],
-      available:hass.connected !== false && available(state) && String(state.attributes?.room_id) === id};
+    const value = verified?.value ?? values[state?.state];
+    // The selects follow current-map preferences but carry no map ID. Display
+    // their reported values; still write every explicit override so a delayed
+    // publication cannot silently suppress a requested change on another map.
+    settings[key] = {entity:entry.entity_id,value:ready && options.includes(value) ? value : undefined,
+      alwaysWrite:true,options,available:ready};
   }
   return settings;
 }
