@@ -4071,7 +4071,6 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
   resetDraftOnContextChange:true, mapSelectionState:reportedMapState,
   scheduleState, setSchedule, deleteSchedule,
   usesDockTimer:true, supportsDryingCancellation:false,
-  planningHint:'Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.',
   vacuumEntries, cameraEntries, roomContext, discover, sendRoomDraft,
   defaultEntity:hass => vacuumEntries(Object.values(hass.entities ?? {}))[0]?.entity_id ?? '',
   roomSelectionState:() => 'off', hasRoomList:() => true,
