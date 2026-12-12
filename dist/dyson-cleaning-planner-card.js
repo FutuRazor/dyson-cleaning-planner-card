@@ -5845,9 +5845,8 @@ const haScheduleCardMethods = {
         ...(rooms?{roomIds:plan.roomIds,roomSettings:plan.roomSettings,mapId:plan.mapId,backend:plan.backend}:{zone:plan})})};
     const operation={request,config,detach,progress:dialog ? uiMessage(kind === 'delete' ? 'Deleting schedule …' : 'Saving schedule …') : null};
     const ownsOperation=()=>this.scheduleSending===operation && this.isConnected && this.config===config
-      && this._detachRevision===detach && !operation.cancelled;
-    const current=()=>ownsOperation()
-      && this.getScheduleState().context===context && writable()
+      && this._detachRevision===detach && !operation.cancelled && this.getScheduleState().context===context;
+    const current=()=>ownsOperation() && writable()
       && (!plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
     this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;
     this.message=operation.progress ?? '';this.error=false;this._dismissedNotice='';if(dialog)dialog.error='';this.render();
@@ -5871,10 +5870,11 @@ const haScheduleCardMethods = {
         this._scheduleUnconfirmed={request,config,detach,notice};this.message=notice;this.error=true;
       }
     } catch(error) {
-      if(!ownsOperation() || (dialog && this.scheduleDialog!==dialog))return;
+      if(!ownsOperation() || (this.scheduleDialog && this.scheduleDialog!==dialog))return;
       const detail=error instanceof Error ? error : new Error(error?.body?.message ?? error?.message ?? error?.error ?? 'Home Assistant rejected the request.');
       const message=uiMessage('HA schedule request failed. Check the automation before trying again. {error}',{error:detail});
-      if(dialog)dialog.error=message;this.message=message;this.error=true;
+      if(dialog && this.scheduleDialog===dialog)dialog.error=message;
+      if(this.message===(operation.progress??'')){this.message=message;this.error=true;}
     } finally {
       if(this.scheduleSending===operation){this.scheduleSending=null;if(this.isConnected && this.config===config)this.render();}
     }
@@ -6076,8 +6076,8 @@ const savedZoneCardMethods = {
     const operation={request,config,detach,progress:uiMessage(kind==='delete'?'Deleting saved zone …':'Saving zone …'),
       confirmed:()=>savedZoneRequestConfirmed(this.savedZoneState(),request)};
     const ownsOperation=()=>this.scheduleSending===operation && this.isConnected && this.config===config
-      && this._detachRevision===detach && !operation.cancelled;
-    const current=()=>ownsOperation() && this.haZoneScheduleWritable() && this.savedZoneState().context===context
+      && this._detachRevision===detach && !operation.cancelled && this.savedZoneState().context===context;
+    const current=()=>ownsOperation() && this.haZoneScheduleWritable()
       && (!plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
     this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;this.message=operation.progress;this.error=false;this._dismissedNotice='';dialog.error='';this.render();
     try{
@@ -6094,10 +6094,11 @@ const savedZoneCardMethods = {
         const notice=uiMessage('The change has not been confirmed by Home Assistant. Check the script before trying again.');
         this._scheduleUnconfirmed={request,config,detach,notice,confirmed:operation.confirmed};this.message=notice;this.error=true;
       }
-    }catch(error){if(ownsOperation() && this.scheduleDialog===dialog){
+    }catch(error){if(ownsOperation() && (!this.scheduleDialog || this.scheduleDialog===dialog)){
       const detail=error instanceof Error?error:new Error(error?.body?.message??error?.message??'Home Assistant rejected the request.');
       const message=uiMessage('Saved zone request failed. Check the script before trying again. {error}',{error:detail});
-      dialog.error=message;this.message=message;this.error=true;
+      if(this.scheduleDialog===dialog)dialog.error=message;
+      if(this.message===operation.progress){this.message=message;this.error=true;}
     }}finally{if(this.scheduleSending===operation){this.scheduleSending=null;if(this.isConnected && this.config===config)this.render();}}
   },
 };

@@ -76,12 +76,42 @@ try {
 
     await zone.locator('[data-do="settings"]').click();await zone.locator('[data-do="create-ha-schedule"]').click();
     const dialog=card.locator('.schedule-overlay .schedule-dialog'),editor=dialog.locator('[data-schedule-zone]');
+    const rejectStaleSave=async()=>{
+      const before=await page.evaluate(()=>({scripts:hd.scripts.size,automations:hd.automations.size,calls:hd.calls.length}));
+      await page.evaluate(()=>{
+        const state=window.interruptedZoneWrite={call:hd.hass.callApi,entry:hd.registry.find(row=>row.entity_id===hd.dock),renamed:'sensor.dock_during_write',changed:false};
+        hd.hass.callApi=async(method,...args)=>{
+          if(method==='GET'&&!state.changed&&args[0].endsWith(demo.card.scheduleSending?.request?.id)){
+            state.changed=true;state.entry.entity_id=state.renamed;
+            hd.hass.states[state.renamed]=hd.hass.states[hd.dock];delete hd.hass.states[hd.dock];hd.onChange();
+          }
+          return state.call(method,...args);
+        };
+        hd.onChange();
+      });
+      await dialog.locator('[data-schedule-action="confirm"]').click();
+      await page.waitForFunction(()=>window.interruptedZoneWrite.changed&&!demo.card.scheduleSending);
+      assert.equal(await dialog.isVisible(),true);
+      const feedback=await page.evaluate(()=>({error:demo.card.error,message:demo.card.t(demo.card.message),detail:demo.card.t(demo.card.scheduleDialog.error),
+        key:demo.card.message.key,kind:demo.card.scheduleDialog.zoneKind,scripts:hd.scripts.size,automations:hd.automations.size,calls:hd.calls.length}));
+      assert.equal(feedback.error,true,JSON.stringify(feedback));assert.ok(feedback.detail.length>0);assert.equal(feedback.message,feedback.detail);
+      assert.equal(feedback.key,feedback.kind==='saved'?'Saved zone request failed. Check the script before trying again. {error}':'HA schedule request failed. Check the automation before trying again. {error}');
+      assert.equal(await dialog.locator('.schedule-dialog-message').innerText(),feedback.detail,'error is visible after the busy operation clears');
+      assert.deepEqual({scripts:feedback.scripts,automations:feedback.automations,calls:feedback.calls},before,'the rejected write changes no plan and sends no robot action');
+      if(width===375)await card.screenshot({path:`artifacts/hass-zones/stale-${feedback.kind}-${theme}.png`});
+      await page.evaluate(()=>{
+        const state=window.interruptedZoneWrite;hd.hass.callApi=state.call;state.entry.entity_id=hd.dock;
+        hd.hass.states[hd.dock]=hd.hass.states[state.renamed];delete hd.hass.states[state.renamed];hd.onChange();
+      });
+      await page.waitForFunction(()=>demo.card.scheduleDialog?.zoneReady);
+    };
     await editor.locator('.area').waitFor({state:'visible'});
     await dialog.locator('[data-zone-kind="saved"]').click();
     await dialog.locator('[data-schedule-name]').fill('Unter dem Esstisch');
     await editor.locator('#zone-mode').selectOption('vacuumThenMop');
     await editor.locator('[data-passes="2"]').click();
     await page.waitForFunction(()=>demo.card.scheduleDialog?.zoneReady);
+    await rejectStaleSave();
     await dialog.locator('[data-schedule-action="confirm"]').click();await dialog.waitFor({state:'detached'});
     await page.waitForFunction(()=>!demo.card.scheduleSending);
     const library=card.locator('.saved-zones-overlay');await library.waitFor();
@@ -113,6 +143,7 @@ try {
     await dialog.locator('[data-schedule-action="time-apply"]').click();
     await page.waitForFunction(()=>demo.card.scheduleDialog?.zoneReady);
     await page.screenshot({path:`artifacts/hass-zones/schedule-${theme}-${width}.png`});
+    await rejectStaleSave();
     await dialog.locator('[data-schedule-action="confirm"]').click();await dialog.waitFor({state:'detached'});
     await page.waitForFunction(()=>!demo.card.scheduleSending);
     assert.equal(await page.evaluate(()=>hd.automations.size),1);

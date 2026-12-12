@@ -8,6 +8,7 @@ import {writeHaZoneAutomation} from '../src/ha-zone-schedules.js';
 import {writeHaZoneScript} from '../src/ha-zone-scripts.js';
 import {hassZonesFixture} from './hass-zones-fixture.mjs';
 import {addHaZoneSchedules} from './ha-zone-schedules-fixture.mjs';
+import {translate} from '../src/localize.js';
 
 const id='dyson_planner_zone_'+'6'.repeat(32);
 function fixture() {
@@ -57,6 +58,37 @@ for(const saved of [false,true])for(const kind of ['create','edit']) {
     assert.equal(card.error,true);
   });
 }
+
+for(const saved of [false,true])test(`late ${saved?'saved-zone':'HA zone'} failures preserve newer lifecycle, dialogs and header feedback`,async()=>{
+  for(const change of ['map','config','detach','cancel','dialog','operation','header']) {
+    const f=fixture(),{card}=f;await card.refreshHaZoneSchedules();await card.refreshSavedZones();
+    card.openHaZoneSchedule(undefined,f.plan,'edit',saved?'saved':'schedule');
+    Object.assign(card.scheduleDialog,{name:'Updated target',nameMode:'manual',days:['mon'],time:'10:15'});
+    const dialog=card.scheduleDialog,call=f.hass.callApi;
+    let replaced=false,newOperation;
+    f.hass.callApi=async(method,...args)=>{
+      if(method==='GET'&&!replaced){
+        replaced=true;renameDock(f);
+        if(change==='map')f.hass.states[f.mapSensor].attributes.map_id='456';
+        if(change==='config')card.config={...card.config};
+        if(change==='detach')card._detachRevision++;
+        if(change==='cancel')card.scheduleSending.cancelled=true;
+        if(change==='dialog')card.scheduleDialog={...dialog,error:'New dialog feedback'};
+        if(change==='operation'){newOperation={...card.scheduleSending};card.scheduleSending=newOperation;}
+        card.message='Newer header feedback';card.error=false;
+      }
+      return call(method,...args);
+    };
+    await (saved?card.submitSavedZone():card.submitHaZoneSchedule());
+    assert.equal(replaced,true);
+    assert.equal(f.apiCalls.filter(row=>row.method==='POST').length,0);
+    assert.equal(card.message,'Newer header feedback');assert.equal(card.error,false);
+    if(change==='header')assert.match(translate('en',dialog.error),/context changed.*Reopen/i,'the same owned dialog still receives its error');
+    else assert.equal(dialog.error,'','obsolete dialogs receive no late error');
+    if(change==='dialog')assert.equal(card.scheduleDialog.error,'New dialog feedback');
+    assert.equal(card.scheduleSending,change==='operation'?newOperation:null);
+  }
+});
 
 test('zone toggle and both deletion paths retain their plan-free guards during a sensor rename',async()=>{
   for(const kind of ['toggle','delete','saved-delete']) {
