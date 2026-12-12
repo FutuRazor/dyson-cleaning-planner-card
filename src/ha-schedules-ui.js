@@ -253,7 +253,7 @@ export const haScheduleCardMethods = {
     const operation={request,config,detach,progress:dialog ? uiMessage(kind === 'delete' ? 'Deleting schedule …' : 'Saving schedule …') : null};
     const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && !operation.cancelled
       && this.getScheduleState().context===context && writable()
-      && (!rooms || !plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
+      && (!plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
     this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;
     this.message=operation.progress ?? '';this.error=false;this._dismissedNotice='';if(dialog)dialog.error='';this.render();
     try {

@@ -79,6 +79,15 @@ try {
         await el.loadSavedPlan({mapId:'123',rectangle:[2.375,3,3.625,4.25],settings:el.adapter.zoneSettingsPayload('vacuum','auto','low',1)});
       });
       near(await zone.evaluate(el=>el.scheduleZonePlan().rectangle),[2.375,3,3.625,4.25],'saved target');
+      if(orientation===0&&rotation===0) {
+        // Legacy stored plans accept 50 cm, below the current 55 cm UI minimum.
+        // An outlying target must expand before its stable viewport is computed.
+        await zone.evaluate(async el=>{await el.loadSavedPlan({mapId:'123',rectangle:[6.5,8,7,8.5],settings:el.adapter.zoneSettingsPayload('vacuum','auto','low',1)});});
+        const small=await zone.evaluate(el=>({view:[...el.viewport],rect:[...el.rect],target:el.scheduleZonePlan().rectangle}));
+        assert.ok(small.view[0]<=small.rect[0]&&small.view[1]<=small.rect[1]&&small.view[2]>=small.rect[2]&&small.view[3]>=small.rect[3], 'restored minimum target fits its viewport');
+        assert.ok(Math.abs(small.target[2]-small.target[0]-.55)<1e-10&&Math.abs(small.target[3]-small.target[1]-.55)<1e-10);
+        await zone.evaluate(async el=>{await el.loadSavedPlan({mapId:'123',rectangle:[2.375,3,3.625,4.25],settings:el.adapter.zoneSettingsPayload('vacuum','auto','low',1)});});
+      }
       await zone.locator('.area').scrollIntoViewIfNeeded();
       const before=await zone.evaluate(el=>({rect:[...el.rect],view:[...el.viewport],width:el.width,height:el.height,svgWidth:el.svg.getBoundingClientRect().width}));
       const box=await zone.locator('.area').boundingBox(),scale=before.svgWidth/((before.view[2]-before.view[0])*before.width);

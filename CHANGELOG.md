@@ -9,7 +9,8 @@
 - Frame the hass-dyson zone floor plan around visible image content with a small margin. Preserve original image bytes, calibration and metric targets, retain disconnected content, expand for outlying saved zones and fall back to the full view when needed.
 - Remove the permanent hass-dyson room-order/settings footer explanation in both themes; keep editor guidance and shared header feedback.
 - Follow Home Assistant's `locale.first_weekday` throughout schedule overviews, weekday descriptions and create/edit dialogs. Support explicit weekdays and regional language defaults while preserving stored cleaning days and execution behavior.
-- Validate with 411 unit tests, the rebuilt bundle and smoke check, plus offline mobile/desktop browser coverage. Maintainer live reports confirm the exercised target/script/automation/YAML workflows, selected-order room cleaning, initial map framing and regional weekday display. Detailed live coverage and remaining edge cases are recorded in TESTING.md; hass-dyson support remains experimental.
+- Reject stale backend sensor identities during asynchronous HA zone/script saves. Offer Reload after same-map calibration changes, preserving targets for hash-only updates, and fit restored legacy targets to the current minimum size before framing the map.
+- Validate with 417 unit tests, the rebuilt bundle and smoke check, plus offline mobile/desktop browser coverage. Maintainer live reports confirm the exercised target/script/automation/YAML workflows, selected-order room cleaning, initial map framing and regional weekday display. Detailed live coverage and remaining edge cases are recorded in TESTING.md; hass-dyson support remains experimental.
 
 ## v1.10.2
 

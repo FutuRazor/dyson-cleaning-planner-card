@@ -196,7 +196,8 @@ export const savedZoneCardMethods = {
     const request={source:'ha_saved',kind,id:dialog.id??dialog.haCreateId,context,plan};
     const operation={request,config,detach,progress:uiMessage(kind==='delete'?'Deleting saved zone …':'Saving zone …'),
       confirmed:()=>savedZoneRequestConfirmed(this.savedZoneState(),request)};
-    const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && !operation.cancelled && this.haZoneScheduleWritable() && this.savedZoneState().context===context;
+    const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && !operation.cancelled && this.haZoneScheduleWritable() && this.savedZoneState().context===context
+      && (!plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
     this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;this.message=operation.progress;this.error=false;this._dismissedNotice='';dialog.error='';this.render();
     try{
       await writeHaZoneScript(this._hass,{kind,id:request.id,plan,baseline:dialog.baseline},current);

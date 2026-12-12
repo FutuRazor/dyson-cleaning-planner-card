@@ -15,16 +15,20 @@ try {
     page.on('pageerror',error=>errors.push(error.stack));page.setDefaultTimeout(15000);
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     const card=page.locator('#card');await card.locator('.room').first().waitFor();
-    const png=Buffer.from(await page.evaluate(()=>{
+    const png=await page.evaluate(()=>{
       const canvas=document.createElement('canvas');canvas.width=800;canvas.height=400;
       const ctx=canvas.getContext('2d');ctx.fillStyle='#fafafa';ctx.fillRect(0,0,800,400);
       ctx.strokeStyle='#555';ctx.lineWidth=4;ctx.strokeRect(40,40,640,280);
       ctx.beginPath();ctx.moveTo(360,40);ctx.lineTo(360,260);ctx.stroke();
-      return canvas.toDataURL('image/png').split(',')[1];
-    }),'base64'),hash=createHash('sha256').update(png).digest('hex');
+      const original=canvas.toDataURL('image/png').split(',')[1];
+      ctx.fillStyle='#2671b8';ctx.fillRect(100,100,8,8);
+      return {original,updated:canvas.toDataURL('image/png').split(',')[1]};
+    }).then(images=>({original:Buffer.from(images.original,'base64'),updated:Buffer.from(images.updated,'base64')}));
+    let servedPng=png.original;
+    const hash=createHash('sha256').update(servedPng).digest('hex'),updatedHash=createHash('sha256').update(png.updated).digest('hex');
     await page.route('**/api/image_proxy/**',route=>{
       const url=new URL(route.request().url());requests.push(url);
-      return route.fulfill({contentType:'image/png',body:png});
+      return route.fulfill({contentType:'image/png',body:servedPng});
     });
     await page.evaluate(async({theme,width,hash})=>{
       const {hassZonesFixture}=await import('/tests/hass-zones-fixture.mjs');
@@ -53,8 +57,22 @@ try {
     const before=await zone.evaluate(el=>el.scheduleZonePlan());
     await page.evaluate(()=>{hd.hass.states[hd.floor].attributes.map_calibration.image_sha256='0'.repeat(64);hd.onChange();});
     assert.equal(await zone.locator('[data-do="start"]').isDisabled(),true);
+    assert.equal(await zone.locator('[data-do="refresh"]').isVisible(),true,'a same-map calibration mismatch has a recovery action');
+    assert.equal(await zone.locator('[data-do="export-yaml"]').isDisabled(),true);
     await page.evaluate(()=>{hd.hass.states[hd.floor].attributes.map_calibration=structuredClone(hd.calibration);hd.onChange();});
     assert.deepEqual(await zone.evaluate(el=>el.scheduleZonePlan()),before);
+
+    const connectionBefore=await zone.evaluate(el=>{window.zoneConnection=el.hass.connection;return el.objectUrl;});
+    servedPng=png.updated;
+    await page.evaluate(updatedHash=>{hd.calibration.image_sha256=updatedHash;hd.hass.states[hd.floor].attributes.map_calibration=structuredClone(hd.calibration);hd.onChange();},updatedHash);
+    assert.equal(await zone.locator('[data-do="start"]').isDisabled(),true);
+    await zone.locator('[data-do="refresh"]').click();
+    await page.waitForFunction(()=>demo.card.shadowRoot.querySelector('#planning-panel-zones')?.exportReady());
+    assert.equal(await zone.evaluate(el=>el.calibration.image_sha256),updatedHash);
+    assert.notEqual(await zone.evaluate(el=>el.objectUrl),connectionBefore,'reload verifies new PNG bytes');
+    assert.equal(await zone.evaluate(el=>el.hass.connection===window.zoneConnection),true);
+    assert.deepEqual(await zone.evaluate(el=>el.scheduleZonePlan()),before,'hash-only updates preserve the selected metric target');
+    assert.equal(await zone.locator('[data-do="refresh"]').isVisible(),false);
 
     await zone.locator('[data-do="settings"]').click();await zone.locator('[data-do="create-ha-schedule"]').click();
     const dialog=card.locator('.schedule-overlay .schedule-dialog'),editor=dialog.locator('[data-schedule-zone]');
@@ -71,6 +89,7 @@ try {
     assert.equal(await page.evaluate(()=>[...hd.scripts.values()][0].sequence[1].action),'hass_dyson.start_target_clean');
     await library.locator('[data-saved-zone-start]').click();await page.waitForFunction(()=>!demo.card.savedZoneStarting);
     assert.equal(await page.evaluate(()=>hd.calls[0].domain),'script');
+    assert.deepEqual(await page.evaluate(()=>hd.calls[1]),await page.evaluate(()=>({domain:'hass_dyson',service:'start_target_clean',data:[...hd.scripts.values()][0].sequence[1].data})));
     await page.evaluate(()=>{demo.card.clearPendingStart();demo.card.zoneView=true;hd.onChange();});
     await zone.locator('[data-do="saved-zones"]').click();
     await library.locator('[data-saved-zone-menu]').click();await library.locator('[data-saved-zone-edit]').click();

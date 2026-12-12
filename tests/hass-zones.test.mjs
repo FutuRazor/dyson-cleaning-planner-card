@@ -106,6 +106,11 @@ test('HA scripts and automations round-trip the adapter identity and retain chec
   assert.match(raw.conditions[1].value_template,/sensor\.renamed_map.*map_id/);
   assert.match(script.sequence[0].value_template,/DRYING_MOP/);
   assert.equal(haSavedZoneReady(f.hass,saved,f.registry),true);
+  await writeHaZoneScript(f.hass,{kind:'start',id,baseline:script});
+  assert.deepEqual(f.calls,[{domain:'script',service:'turn_on',data:{entity_id:`script.${id}`}},
+    {domain:'hass_dyson',service:'start_target_clean',data:{device_id:'hd-device',map_id:'123',rectangle:p.rectangle,
+      cleaning_mode:'vacuumAndMop',vacuum_power:'boost',water_level:'high',mop_passes:2,dry_passes:1}}]);
+  f.calls.length=0;
   f.hass.states[f.mapSensor].attributes.map_id='456';
   assert.equal(haSavedZoneReady(f.hass,saved,f.registry),false);
   await assert.rejects(writeHaZoneScript(f.hass,{kind:'start',id,baseline:script}),/not available/);

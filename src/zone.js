@@ -205,6 +205,12 @@ class DysonPlannerZone extends HTMLElement {
       registry:this.registry ?? [],devices:this.devices ?? [],backend:this.adapter.zonePlanContext?.(this.hass,this.registry ?? [],this.vacuum),
       rect:this.rect, rotation:this.rotation, mode:this.mode, strategy:this.strategy, water:this.water, passes:this.passes };
   }
+  calibrationCurrent() {
+    const current = this.adapter.mapCalibration(this.hass,this.camera), stored = this.calibration;
+    return validZoneCalibration(current) && validZoneCalibration(stored)
+      && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y','world_to_image','image_sha256']
+        .every(key => String(current[key]) === String(stored[key]));
+  }
   exportReady() {
     const c = this.calibration;
     return !!(!this.sending && !this.controller && !this.preview && this.trusted && this.objectUrl
@@ -212,8 +218,7 @@ class DysonPlannerZone extends HTMLElement {
       && (!this.adapter.zonePlanContext || !!this.adapter.zonePlanContext(this.hass,this.registry ?? [],this.vacuum))
       && validZoneCalibration(c) && zoneHasMinimumSize(this.rect,c,this.rotation)
       && String(this.adapter.mapId(this.hass,this.vacuum,this.registry ?? [])) === String(c.map_id)
-      && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y','world_to_image','image_sha256']
-        .every(key => String(this.adapter.mapCalibration(this.hass,this.camera)?.[key]) === String(c[key])));
+      && this.calibrationCurrent());
   }
   openYaml() {
     if (!this.exportReady()) return;
@@ -456,12 +461,13 @@ class DysonPlannerZone extends HTMLElement {
               view[0]+(view[2]-view[0])*.7,view[1]+(view[3]-view[1])*.7];
             const sameTransform = previous?.calibration && previous.rect && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y','world_to_image']
               .every(key => String(previous.calibration[key]) === String(c[key]));
-            this.rect = fitZoneMinimum(sameTransform ? previous.rect : initial, this.calibration, this.rotation);
+            this.rect = sameTransform ? previous.rect : initial;
             if (this._savedEditorPlan) {
               if (this._savedEditorPlan.mapId !== this.calibration.map_id) throw new Error('The zone schedule context changed. Reopen the editor.');
               this.rect = zoneImageRectangle(this._savedEditorPlan.rectangle,this.calibration,this.rotation);
               this._savedEditorPlan = null;
             }
+            this.rect = fitZoneMinimum(this.rect,this.calibration,this.rotation);
             this.viewport = zoneViewport(this.contentBounds,this.rotation,this.rect);
             this._mapRefreshPending = false; this.note = ''; return;
           }
@@ -541,7 +547,8 @@ class DysonPlannerZone extends HTMLElement {
     create.title = this.haScheduleWritable ? '' : this.t('Administrator access is required to manage HA zone schedules.');
     const library=this.shadowRoot.querySelector('[data-do="saved-zones"]');
     library.hidden=this.editorOnly || !this.haSchedules;library.disabled=!!this.sending || !this.haScheduleWritable;
-    this.shadowRoot.querySelector('[data-do="refresh"]').hidden=!this.loadFailed || !!this.controller;
+    const staleCalibration = validZoneCalibration(c) && !this.calibrationCurrent();
+    this.shadowRoot.querySelector('[data-do="refresh"]').hidden=!(this.loadFailed || staleCalibration) || !!this.controller;
     if (this.editorOnly) {
       const plan = exportReady ? this.scheduleZonePlan() : null;
       const signature = JSON.stringify(plan);
@@ -564,6 +571,7 @@ class DysonPlannerZone extends HTMLElement {
       if (button.disabled !== disabled) button.disabled = disabled;
     }
     const message = this.t(this.note || (!this.trusted ? 'Camera must belong to the selected robot.'
+      : staleCalibration ? 'Image and calibration do not match. Reload the map.'
       : !c ? 'A calibrated map is required. Reload the map.' : !ready && !this.editorOnly ? 'Zone start unavailable: check robot readiness, map and integration action.'
       : ''));
     const editorMessage=this.shadowRoot.querySelector('.editor-message');
