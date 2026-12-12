@@ -3,6 +3,28 @@ import { uiMessage } from './localize.js';
 import { newHaRoomId } from './ha-room-schedules.js';
 
 const weekdays = ['mon','tue','wed','thu','fri','sat','sun'];
+const weekdayNames = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday'];
+
+// Match HA's first_weekday preference without changing canonical schedule data.
+export function scheduleWeekdayOrder(locale = {}, language = 'en') {
+  let first = weekdayNames.indexOf(locale?.first_weekday);
+  if (first < 0 && locale?.first_weekday === 'language') {
+    try {
+      const regionLocale = new Intl.Locale(locale.language ?? language);
+      const firstDay = (regionLocale.getWeekInfo?.() ?? regionLocale.weekInfo)?.firstDay;
+      if (Number.isInteger(firstDay) && firstDay >= 1 && firstDay <= 7) first = firstDay - 1;
+      else {
+        // CLDR regional fallback for browsers with Intl.Locale but no week info.
+        const region = regionLocale.maximize().region;
+        if (region === 'MV') first = 4;
+        else if ('AF BH DJ DZ EG IQ IR JO KW LY OM QA SD SY'.split(' ').includes(region)) first = 5;
+        else if ('AG AS BD BR BS BT BW BZ CA CO DM DO ET GT GU HK HN ID IL IN IS JM JP KE KH KR LA MH MM MO MT MX MZ NI NP PA PE PH PK PR PT PY SA SG SV TH TT TW UM US VE VI WS YE ZA ZW'.split(' ').includes(region)) first = 6;
+      }
+    } catch { /* Missing or malformed locale retains HA's Monday fallback. */ }
+  }
+  if (first < 0) first = 0;
+  return [...weekdays.slice(first),...weekdays.slice(0,first)];
+}
 
 // Treat schedule times as HA-local wall times, independently of the browser zone.
 // At clock changes use compatible disambiguation: earlier overlap, forward gap.
@@ -218,15 +240,18 @@ export const scheduleCardMethods = {
     return (state.createSupported !== false && state.writable && (state.creationUsesSelectedRooms ? state.createReady && this.selected.length > 0 : !!this.model?.mapId))
       || (!!this.haRoomScheduleWritable?.() && /^[1-9]\d*$/.test(String(this.adapter.mapId(this._hass,this.config.entity,this.registry))) && this.selected.length>0);
   },
+  scheduleWeekdays() {
+    return scheduleWeekdayOrder(this._hass?.locale, this._hass?.language ?? this.language);
+  },
   scheduleDaysText(days) {
     const format = new Intl.DateTimeFormat(this.language, { weekday:'short', timeZone:'UTC' });
-    return weekdays.filter(d => days.includes(d)).map(d => format.format(new Date(Date.UTC(2024,0,1 + weekdays.indexOf(d))))).join(', ');
+    return this.scheduleWeekdays().filter(d => days.includes(d)).map(d => format.format(new Date(Date.UTC(2024,0,1 + weekdays.indexOf(d))))).join(', ');
   },
   scheduleWeekdaysHtml(schedule) {
     const short = new Intl.DateTimeFormat(this.language,{weekday:'short',timeZone:'UTC'});
     const long = new Intl.DateTimeFormat(this.language,{weekday:'long',timeZone:'UTC'});
-    return `<span class="schedule-weekdays" role="img" aria-label="${escapeHtml(this.scheduleDaysText(schedule.days))}">${weekdays.map((day,index) => {
-      const date = new Date(Date.UTC(2024,0,1+index));
+    return `<span class="schedule-weekdays" role="img" aria-label="${escapeHtml(this.scheduleDaysText(schedule.days))}">${this.scheduleWeekdays().map(day => {
+      const date = new Date(Date.UTC(2024,0,1+weekdays.indexOf(day)));
       return `<span class="schedule-day ${schedule.days.includes(day) ? 'selected' : ''}" aria-hidden="true" title="${escapeHtml(long.format(date))}">${escapeHtml(short.format(date).replace(/\.$/,'').slice(0,2))}</span>`;
     }).join('')}</span>`;
   },
@@ -436,7 +461,7 @@ export const scheduleCardMethods = {
       ${dialog.source==='ha' && dialog.targetKind==='rooms'?`<p class="schedule-note">${this.ht('When this HA schedule runs, its saved settings update the robot’s general room preferences.')}</p><p class="schedule-note">${this.ht('This schedule runs only when its saved map is active and the robot is ready.')}</p>`:''}
       ${dialog.source !== 'ha' && dialog.id === undefined && state.creationUsesStoredRooms ? `<p class="schedule-note schedule-warning">${this.ht("The integration reuses the robot's stored room selection. This card cannot change it. Check the selected rooms in MyDyson after creating the schedule.")}</p>` : ''}
       ${dialog.source !== 'ha' && dialog.id === undefined && state.creationUsesSelectedRooms && !dialog.roomPlan ? `<p class="schedule-note">${this.ht('Selected rooms: {rooms}', {rooms:dialog.rooms.join(', ')})}</p>` : ''}
-      ${dialog.zoneKind!=='saved'?`<fieldset aria-label="${this.ht('Weekdays')}" ${this.scheduleSending ? 'disabled' : ''}><div class="schedule-days">${weekdays.map(day => `<label><span>${escapeHtml(this.scheduleDaysText([day]))}</span><input type="checkbox" data-schedule-day="${day}" data-focus="schedule-${day}" ${dialog.days.includes(day) ? 'checked' : ''}></label>`).join('')}</div></fieldset>
+      ${dialog.zoneKind!=='saved'?`<fieldset aria-label="${this.ht('Weekdays')}" ${this.scheduleSending ? 'disabled' : ''}><div class="schedule-days">${this.scheduleWeekdays().map(day => `<label><span>${escapeHtml(this.scheduleDaysText([day]))}</span><input type="checkbox" data-schedule-day="${day}" data-focus="schedule-${day}" ${dialog.days.includes(day) ? 'checked' : ''}></label>`).join('')}</div></fieldset>
       <div class="schedule-time"><span id="schedule-start-time-label">${this.ht('Start time')}</span><button data-schedule-time data-schedule-action="time-open" data-focus="schedule-time" aria-labelledby="schedule-start-time-label schedule-time-value" aria-expanded="${!!dialog.timePicker}" aria-controls="schedule-time-selection" ${this.scheduleSending ? 'disabled' : ''}><span id="schedule-time-value">${dialog.time ? escapeHtml(dialog.time) : this.ht('Choose time')}</span><ha-icon icon="mdi:clock-outline" aria-hidden="true"></ha-icon></button></div>
       <div id="schedule-time-selection">${this.scheduleTimePickerHtml()}</div>
       <p class="schedule-note">${this.ht('Times use the Home Assistant time zone: {zone}.', {zone:this._hass.config?.time_zone ?? this.t('Unavailable')})}</p>`:''}
@@ -527,7 +552,7 @@ export const scheduleCardMethods = {
     if(id===undefined && (!this.nativeScheduleState().writable || this.nativeScheduleState().createSupported===false)
       && this.haRoomScheduleWritable?.())this.scheduleDialog.source='ha';
     this.render();
-    this.shadowRoot.querySelector(mode === 'delete' ? '[data-focus="schedule-cancel"]' : '[data-focus="schedule-mon"]')?.focus({preventScroll:true});
+    this.shadowRoot.querySelector(mode === 'delete' ? '[data-focus="schedule-cancel"]' : '[data-schedule-day]')?.focus({preventScroll:true});
   },
   closeSchedule() {
     if (this.scheduleSending) return;

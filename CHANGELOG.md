@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Follow Home Assistant's `locale.first_weekday` in schedule overviews, weekday descriptions and all create/edit dialogs. Support explicit weekday preferences and regional language defaults, including browsers with the older week-info API; preserve stored schedule days and execution behavior.
 - Automatically frame the hass-dyson zone floor plan around visible PNG content with a small margin. Keep original image bytes, calibration and metric targets; retain disconnected content, expand for outlying saved zones, and fall back to the full image when pixel analysis is unavailable. Leave session coverage and other adapters' framing unchanged. The maintainer reported a successful first live test.
 - Number hass-dyson room selection and HA room-schedule choices for device models `804`/`RB05` after repeated maintainer live tests confirmed execution in the selected `zones` order. Keep other/unknown models unnumbered, preserve existing payload formats, and record successful HA room-plan execution separately from native robot schedule limitations.
 - Add Home Assistant room schedules to the hass-dyson planner using the shared Dyson/HA source picker, room/settings editor and schedule overview. Persist explicit map/room/settings snapshots and execute guarded preference-write/start actions without depending on native schedule creation or floor-plan calibration. Preserve native schedule restrictions and existing zone plans; maintainer live tests confirmed room-plan execution and selected-order cleaning on the tested Spot+Scrub AI.

@@ -259,6 +259,8 @@ Zone dimensions follow Home Assistant's unit system by default, using **cm** or 
 
 Choose **Schedules** beside Rooms and Zone to see your weekly **Dyson room schedules, HA room schedules and HA zone schedules** together. Each card shows its time and weekdays, with room-name chips for room plans or one zone-name chip for an HA zone. A small **Dyson** or **HA** label above the selection circle identifies the source. In cleaning-mode colour mode, the chip markers follow the saved cleaning settings, including two points for **Vacuum then Mop**.
 
+Weekday order follows the **First day of the week** preference in your Home Assistant profile (`hass.locale.first_weekday`) throughout the overview and all schedule dialogs. Choose an explicit day or let HA's language/region determine it, such as Sunday for `en-US` or Monday for `en-GB`/`de-DE`. The card's translation override changes labels independently; saved cleaning days remain unchanged.
+
 A small green badge on the tab counts enabled plans; grey means none are enabled. Four entries fit before the list becomes scrollable. Both sources use the same controls: tap the circular checkbox on the left to enable or disable a plan, or tap the rest of the card, including the **three-dot icon**, to open the **Edit/Delete menu**. Deletion asks for confirmation. The list, count and countdown follow the active map; switching maps does not change a plan's saved enabled state.
 
 <p align="center">
