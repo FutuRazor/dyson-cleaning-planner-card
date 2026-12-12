@@ -251,7 +251,9 @@ export const haScheduleCardMethods = {
       ...(kind === 'toggle' ? {enabled} : kind === 'delete' ? {} : {name:plan.name,naming:plan.naming,days:plan.days,time:plan.time,
         ...(rooms?{roomIds:plan.roomIds,roomSettings:plan.roomSettings,mapId:plan.mapId,backend:plan.backend}:{zone:plan})})};
     const operation={request,config,detach,progress:dialog ? uiMessage(kind === 'delete' ? 'Deleting schedule …' : 'Saving schedule …') : null};
-    const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && !operation.cancelled
+    const ownsOperation=()=>this.scheduleSending===operation && this.isConnected && this.config===config
+      && this._detachRevision===detach && !operation.cancelled;
+    const current=()=>ownsOperation()
       && this.getScheduleState().context===context && writable()
       && (!plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
     this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;
@@ -276,7 +278,7 @@ export const haScheduleCardMethods = {
         this._scheduleUnconfirmed={request,config,detach,notice};this.message=notice;this.error=true;
       }
     } catch(error) {
-      if(!current())return;
+      if(!ownsOperation() || (dialog && this.scheduleDialog!==dialog))return;
       const detail=error instanceof Error ? error : new Error(error?.body?.message ?? error?.message ?? error?.error ?? 'Home Assistant rejected the request.');
       const message=uiMessage('HA schedule request failed. Check the automation before trying again. {error}',{error:detail});
       if(dialog)dialog.error=message;this.message=message;this.error=true;

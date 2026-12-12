@@ -5844,7 +5844,9 @@ const haScheduleCardMethods = {
       ...(kind === 'toggle' ? {enabled} : kind === 'delete' ? {} : {name:plan.name,naming:plan.naming,days:plan.days,time:plan.time,
         ...(rooms?{roomIds:plan.roomIds,roomSettings:plan.roomSettings,mapId:plan.mapId,backend:plan.backend}:{zone:plan})})};
     const operation={request,config,detach,progress:dialog ? uiMessage(kind === 'delete' ? 'Deleting schedule …' : 'Saving schedule …') : null};
-    const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && !operation.cancelled
+    const ownsOperation=()=>this.scheduleSending===operation && this.isConnected && this.config===config
+      && this._detachRevision===detach && !operation.cancelled;
+    const current=()=>ownsOperation()
       && this.getScheduleState().context===context && writable()
       && (!plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
     this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;
@@ -5869,7 +5871,7 @@ const haScheduleCardMethods = {
         this._scheduleUnconfirmed={request,config,detach,notice};this.message=notice;this.error=true;
       }
     } catch(error) {
-      if(!current())return;
+      if(!ownsOperation() || (dialog && this.scheduleDialog!==dialog))return;
       const detail=error instanceof Error ? error : new Error(error?.body?.message ?? error?.message ?? error?.error ?? 'Home Assistant rejected the request.');
       const message=uiMessage('HA schedule request failed. Check the automation before trying again. {error}',{error:detail});
       if(dialog)dialog.error=message;this.message=message;this.error=true;
@@ -6073,7 +6075,9 @@ const savedZoneCardMethods = {
     const request={source:'ha_saved',kind,id:dialog.id??dialog.haCreateId,context,plan};
     const operation={request,config,detach,progress:uiMessage(kind==='delete'?'Deleting saved zone …':'Saving zone …'),
       confirmed:()=>savedZoneRequestConfirmed(this.savedZoneState(),request)};
-    const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && !operation.cancelled && this.haZoneScheduleWritable() && this.savedZoneState().context===context
+    const ownsOperation=()=>this.scheduleSending===operation && this.isConnected && this.config===config
+      && this._detachRevision===detach && !operation.cancelled;
+    const current=()=>ownsOperation() && this.haZoneScheduleWritable() && this.savedZoneState().context===context
       && (!plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
     this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;this.message=operation.progress;this.error=false;this._dismissedNotice='';dialog.error='';this.render();
     try{
@@ -6090,7 +6094,7 @@ const savedZoneCardMethods = {
         const notice=uiMessage('The change has not been confirmed by Home Assistant. Check the script before trying again.');
         this._scheduleUnconfirmed={request,config,detach,notice,confirmed:operation.confirmed};this.message=notice;this.error=true;
       }
-    }catch(error){if(current()){
+    }catch(error){if(ownsOperation() && this.scheduleDialog===dialog){
       const detail=error instanceof Error?error:new Error(error?.body?.message??error?.message??'Home Assistant rejected the request.');
       const message=uiMessage('Saved zone request failed. Check the script before trying again. {error}',{error:detail});
       dialog.error=message;this.message=message;this.error=true;

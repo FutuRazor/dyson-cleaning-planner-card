@@ -52,6 +52,9 @@ for(const saved of [false,true])for(const kind of ['create','edit']) {
     assert.equal(f.apiCalls.filter(row=>row.method==='POST').length,posts,'no stale backend is stored');
     assert.deepEqual([...storage(f,saved)],baseline);
     assert.equal(card.scheduleDialog,dialog);assert.equal(card.scheduleSending,null);assert.deepEqual(f.calls,[]);
+    assert.match(dialog.error?.params?.error?.message ?? '',/context changed/i);
+    assert.equal(card.message,dialog.error,'the error replaces the progress message');
+    assert.equal(card.error,true);
   });
 }
 
