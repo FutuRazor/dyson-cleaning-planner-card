@@ -104,11 +104,38 @@ export function fitZoneMinimum(rect, c, rotation = 0) {
   return [x,y,x+w,y+h];
 }
 
+// Presentation-only bounds of the original PNG. Composite transparency onto
+// white, ignore near-white margins, and keep every visible component (dock,
+// disconnected rooms and labels included). This does not infer room geometry.
+export function zoneContentBounds({data, width, height}) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+      || width*height > 16*1024*1024 || data?.length !== width*height*4) return null;
+  let left=width, top=height, right=-1, bottom=-1, count=0;
+  for (let y=0, i=0; y<height; y++) for (let x=0; x<width; x++, i+=4) {
+    const alpha=data[i+3]/255;
+    if (255-(255-Math.min(data[i],data[i+1],data[i+2]))*alpha >= 245) continue;
+    left=Math.min(left,x); top=Math.min(top,y); right=Math.max(right,x); bottom=Math.max(bottom,y); count++;
+  }
+  if (count < 16 || right-left < 2 || bottom-top < 2) return null;
+  const padding=Math.max(16,Math.ceil(Math.max(right-left+1,bottom-top+1)*.04));
+  return [Math.max(0,left-padding)/width, Math.max(0,top-padding)/height,
+    Math.min(width,right+1+padding)/width, Math.min(height,bottom+1+padding)/height];
+}
+
+// Normalised full-image coordinates remain the source of truth. Rotate only
+// the viewport and expand it to retain a restored/saved selection outside it.
+export function zoneViewport(bounds, rotation=0, rect=null) {
+  const [x,y,x2,y2]=bounds ?? [0,0,1,1];
+  const view=rotation===90 ? [1-y2,x,1-y,x2] : rotation===180 ? [1-x2,1-y2,1-x,1-y]
+    : rotation===270 ? [y,1-x2,y2,1-x] : [x,y,x2,y2];
+  return rect ? [Math.min(view[0],rect[0]),Math.min(view[1],rect[1]),Math.max(view[2],rect[2]),Math.max(view[3],rect[3])] : view;
+}
+
 // Display-space helpers keep movement separate from resizing.
-export function adjustZone(rect, dx, dy, resize, minimum) {
+export function adjustZone(rect, dx, dy, resize, minimum, bounds=[0,0,1,1]) {
   const [x,y,x2,y2]=rect, [mw,mh]=minimum;
-  if (resize) return [x,y,Math.min(1,Math.max(x+mw,x2+dx)),Math.min(1,Math.max(y+mh,y2+dy))];
-  const w=x2-x,h=y2-y,nx=Math.max(0,Math.min(1-w,x+dx)),ny=Math.max(0,Math.min(1-h,y+dy));
+  if (resize) return [x,y,Math.min(bounds[2],Math.max(x+mw,x2+dx)),Math.min(bounds[3],Math.max(y+mh,y2+dy))];
+  const w=x2-x,h=y2-y,nx=Math.max(bounds[0],Math.min(bounds[2]-w,x+dx)),ny=Math.max(bounds[1],Math.min(bounds[3]-h,y+dy));
   return [nx,ny,nx+w,ny+h];
 }
 export function zonePillPosition(rect, width, height, pillWidth, pillHeight, gap=6, horizontalOverflow=14) {

@@ -615,6 +615,7 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
   changeStationSetting:unsupported, pressStationAction:unsupported, changeRobotSetting:unsupported,
   supportsZoneDevice, zoneReady, startZone, zoneCameraEntity, zonePlanContext, zonePlanMatches, zonePlanReady, zonePlanAction, zonePlanReadinessTemplate, zoneAutomationYaml,
   zoneCalibrationNotice:'Map calibration is unavailable. Run a new clean on the current map, then try again.',
+  zoneCropContent:true,
   zoneSettingsPayload:spotScrubAdapter.zoneSettingsPayload,
   zoneDeviceOptions:spotScrubAdapter.zoneDeviceOptions,
   trustedCamera:(registry, entity, image) => cameraEntries(registry, entity).some(e => e.entity_id === image),

@@ -240,6 +240,8 @@ Loading a saved zone sends no robot commands. Moving it or changing its settings
 
 Switching the saved map in the card or MyDyson keeps **Zone** selected and automatically loads the new floor plan. The previous rectangle is discarded. Start becomes available only after the new map image and calibration have been verified and the robot reports readiness.
 
+For **hass-dyson**, the zone planner automatically frames the visible floor-plan content with a small margin to reduce empty image borders. This changes the displayed viewport while retaining the original verified image/calibration and cleaning coordinates. Saved targets outside the detected view remain visible; unavailable pixel analysis keeps the complete image. This framing also applies to the HA zone editor. The maintainer reported a successful first live test; broader floor-plan and edge-case acceptance remains separate.
+
 Zone dimensions follow Home Assistant's unit system by default, using **cm** or whole **inches**. In the editor, choose **Automatic**, **cm**, **inch**, or **Off**. Off hides only the selection badge; dimensions shown during a cleaning session still use Home Assistant's units.
 
 </details>

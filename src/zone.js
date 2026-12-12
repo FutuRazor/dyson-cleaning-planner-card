@@ -1,7 +1,7 @@
 import { getIntegrationAdapter } from './integration.js';
 import { escapeHtml } from './core.js';
 import { translate, UiError } from './localize.js';
-import { zoneDimensionText, adjustZone, zonePillPosition, zoneMinimumSize, zoneHasMinimumSize, fitZoneMinimum, validZoneCalibration, zoneSha256, zoneImageRectangle, zoneRobotRectangle } from './zone-geometry.js';
+import { zoneDimensionText, adjustZone, zonePillPosition, zoneMinimumSize, zoneHasMinimumSize, fitZoneMinimum, validZoneCalibration, zoneSha256, zoneImageRectangle, zoneRobotRectangle, zoneContentBounds, zoneViewport } from './zone-geometry.js';
 
 // Owns the frozen image and pointer interaction. HA updates never replace its DOM.
 class DysonPlannerZone extends HTMLElement {
@@ -76,7 +76,7 @@ class DysonPlannerZone extends HTMLElement {
       @media(max-width:400px){.yaml-code{font-size:16px;height:300px}}
       [hidden]{display:none!important}
     </style>
-    <div class="map-frame"><svg hidden aria-label="Zone selection"><image/><rect class="area" tabindex="0" role="button"/><g class="zone-size" pointer-events="none"><rect fill="#10252de6"/><text fill="white" dominant-baseline="central" text-anchor="middle"></text></g><circle class="handle-hit" tabindex="0" role="button"/><circle class="handle"/><path class="hint" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M-5 -5 L5 5 M0 5 H5 V0 M-5 0 V-5 H0"/></svg></div>
+    <div class="map-frame"><svg hidden aria-label="Zone selection"><defs><clipPath id="zone-map-clip"><rect/></clipPath></defs><g clip-path="url(#zone-map-clip)"><image/></g><rect class="area" tabindex="0" role="button"/><g class="zone-size" pointer-events="none"><rect fill="#10252de6"/><text fill="white" dominant-baseline="central" text-anchor="middle"></text></g><circle class="handle-hit" tabindex="0" role="button"/><circle class="handle"/><path class="hint" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M-5 -5 L5 5 M0 5 H5 V0 M-5 0 V-5 H0"/></svg></div>
     <p class="editor-message" role="status" hidden></p><button class="zone-retry" data-do="refresh" hidden></button><div class="actions"><div class="secondary-actions"><button class="library" data-do="saved-zones" aria-haspopup="dialog" hidden><ha-icon icon="mdi:folder-open-outline" aria-hidden="true"></ha-icon></button><button class="zone-settings-open" data-do="settings" aria-haspopup="dialog"><span class="zone-mode-label"></span><ha-icon icon="mdi:cog" aria-hidden="true"></ha-icon></button></div><button class="start" data-do="start"></button></div>
     <div class="settings-overlay" hidden><section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="zone-settings-title"><header><button data-do="back-settings" hidden><ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon></button><h3 id="zone-settings-title" data-i18n="Settings"></h3><button data-do="close-settings" aria-label="Close"><ha-icon icon="mdi:close" aria-hidden="true"></ha-icon></button></header><div class="settings-content"><div class="settings-fields">
       <label for="zone-mode" data-i18n="Cleaning mode"></label><select id="zone-mode"><option value="vacuum" data-i18n="Vacuum"></option><option value="vacuumAndMop" data-i18n="Vacuum and Mop"></option><option value="mop" data-i18n="Mop"></option><option value="vacuumThenMop" data-i18n="Vacuum then Mop"></option></select>
@@ -275,7 +275,7 @@ class DysonPlannerZone extends HTMLElement {
     this.controller?.abort(); this.controller = null; this.attempted = false;
     this.observer?.disconnect(); this.drag = null;
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
-    this.objectUrl = null; this.calibration = null;
+    this.objectUrl = null; this.calibration = null; this.contentBounds = null; this.viewport = null;
   }
   setOptions(options) {
     const changed = this.vacuum !== options.vacuum || this.camera !== options.camera || this.rotation !== options.rotation
@@ -394,9 +394,20 @@ class DysonPlannerZone extends HTMLElement {
   }
   clear() {
     if (this.yamlOpen) this.closeSettings(false);
-    this.calibration = null; this.rect = null; this.drag = null;
+    this.calibration = null; this.rect = null; this.drag = null; this.contentBounds = null; this.viewport = null;
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
     this.objectUrl = null; this.image.removeAttribute('href');
+  }
+  readContentBounds(img) {
+    if (!this.adapter.zoneCropContent || img.naturalWidth*img.naturalHeight > 16*1024*1024) return null;
+    const canvas=document.createElement('canvas');
+    try {
+      canvas.width=img.naturalWidth; canvas.height=img.naturalHeight;
+      const context=canvas.getContext('2d',{willReadFrequently:true});
+      context.drawImage(img,0,0);
+      return zoneContentBounds(context.getImageData(0,0,canvas.width,canvas.height));
+    } catch { return null; } // A display optimisation must not block a verified map.
+    finally { canvas.width=0; canvas.height=0; }
   }
   async load() {
     if (this.sending) return;
@@ -439,14 +450,19 @@ class DysonPlannerZone extends HTMLElement {
             if (img.naturalWidth !== c.image_width || img.naturalHeight !== c.image_height) throw new Error('Image and calibration do not match. Reload the map.');
             this.calibration = structuredClone(c); this.calibration.map_id = String(c.map_id);
             this.objectUrl = objectUrl; objectUrl = null; this.image.setAttribute('href', this.objectUrl);
+            this.contentBounds = this.readContentBounds(img);
+            const view = zoneViewport(this.contentBounds,this.rotation);
+            const initial = [view[0]+(view[2]-view[0])*.3,view[1]+(view[3]-view[1])*.3,
+              view[0]+(view[2]-view[0])*.7,view[1]+(view[3]-view[1])*.7];
             const sameTransform = previous?.calibration && previous.rect && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y','world_to_image']
               .every(key => String(previous.calibration[key]) === String(c[key]));
-            this.rect = fitZoneMinimum(sameTransform ? previous.rect : [.3,.3,.7,.7], this.calibration, this.rotation);
+            this.rect = fitZoneMinimum(sameTransform ? previous.rect : initial, this.calibration, this.rotation);
             if (this._savedEditorPlan) {
               if (this._savedEditorPlan.mapId !== this.calibration.map_id) throw new Error('The zone schedule context changed. Reopen the editor.');
               this.rect = zoneImageRectangle(this._savedEditorPlan.rectangle,this.calibration,this.rotation);
               this._savedEditorPlan = null;
             }
+            this.viewport = zoneViewport(this.contentBounds,this.rotation,this.rect);
             this._mapRefreshPending = false; this.note = ''; return;
           }
           await new Promise(resolve => setTimeout(resolve, 150));
@@ -472,14 +488,19 @@ class DysonPlannerZone extends HTMLElement {
     // Safari can scroll a focused SVG back into view when its geometry is
     // rewritten. HA telemetry must not touch the frozen selection's DOM.
     const lengthUnit = this.dimensionUnit === 'inch' ? 'in' : this.dimensionUnit === 'cm' ? 'cm' : this.hass?.config?.unit_system?.length;
-    const geometry = JSON.stringify([c, this.rotation, this.rect, this.svg.getBoundingClientRect().width, lengthUnit, this.dimensionUnit]);
+    const svgBox=this.svg.getBoundingClientRect();
+    const geometry = JSON.stringify([c, this.rotation, this.viewport, this.rect, svgBox.width, svgBox.height, lengthUnit, this.dimensionUnit]);
     const geometryChanged = geometry !== this._geometry;
     this._geometry = geometry;
     if (geometryChanged) {
       this.svg.toggleAttribute('hidden', !c);
       if (c) {
         this.width = rotated ? c.image_height : c.image_width; this.height = rotated ? c.image_width : c.image_height;
-        this.svg.setAttribute('viewBox', `0 0 ${this.width} ${this.height}`);
+        const [vx,vy,vx2,vy2]=this.viewport ?? [0,0,1,1];
+        const view={x:vx*this.width,y:vy*this.height,width:(vx2-vx)*this.width,height:(vy2-vy)*this.height};
+        this.svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.width} ${view.height}`);
+        const clip=this.svg.querySelector('clipPath rect');
+        for (const [key,value] of Object.entries(view)) clip.setAttribute(key,value);
         this.image.setAttribute('width', c.image_width); this.image.setAttribute('height', c.image_height);
         const transform = this.rotation === 90 ? `translate(${c.image_height} 0) rotate(90)`
           : this.rotation === 180 ? `translate(${c.image_width} ${c.image_height}) rotate(180)`
@@ -489,7 +510,8 @@ class DysonPlannerZone extends HTMLElement {
       for (const el of [this.area,this.handle,this.handleVisual,this.hint,this.shadowRoot.querySelector('.zone-size')]) el.toggleAttribute('hidden', !this.rect);
       if (c && this.rect) {
         const [x,y,x2,y2] = this.rect;
-        const scale=this.width/(this.svg.getBoundingClientRect().width || this.width);
+        const matrix=this.svg.getScreenCTM();
+        const scale=matrix ? 1/Math.hypot(matrix.a,matrix.b) : 1;
         for (const [key,value] of Object.entries({ x:x*this.width,y:y*this.height,width:(x2-x)*this.width,height:(y2-y)*this.height })) this.area.setAttribute(key,value);
         for (const [el,radius] of [[this.handle,20],[this.handleVisual,13]]) {
           el.setAttribute('cx',x2*this.width); el.setAttribute('cy',y2*this.height); el.setAttribute('r',radius*scale);
@@ -501,9 +523,11 @@ class DysonPlannerZone extends HTMLElement {
         const caption=zoneDimensionText(cmWidth,cmHeight,lengthUnit);
         text.textContent=caption; text.style.fontSize=`${12*scale}px`;
         const pillWidth=text.getComputedTextLength()+16*scale,pillHeight=24*scale;
-        const [left,top]=zonePillPosition(this.rect,this.width,this.height,pillWidth,pillHeight,6*scale,14*scale);
+        const [vx,vy,vx2,vy2]=this.viewport ?? [0,0,1,1];
+        const localRect=[(x-vx)/(vx2-vx),(y-vy)/(vy2-vy),(x2-vx)/(vx2-vx),(y2-vy)/(vy2-vy)];
+        const [left,top]=zonePillPosition(localRect,(vx2-vx)*this.width,(vy2-vy)*this.height,pillWidth,pillHeight,6*scale,14*scale);
         label.toggleAttribute('hidden', this.dimensionUnit === 'off');
-        label.setAttribute('transform',`translate(${left} ${top})`);
+        label.setAttribute('transform',`translate(${left+vx*this.width} ${top+vy*this.height})`);
         text.setAttribute('x',pillWidth/2); text.setAttribute('y',pillHeight/2);
         bg.setAttribute('width',pillWidth); bg.setAttribute('height',pillHeight); bg.setAttribute('rx',12*scale);
         this.area.setAttribute('aria-label',`${this.t('Move zone. Use the arrow keys.')} ${caption}`);
@@ -566,7 +590,7 @@ class DysonPlannerZone extends HTMLElement {
     this.adjust(this.drag.rect,p[0]-this.drag.start[0],p[1]-this.drag.start[1],this.drag.resize);
   }
   adjust(rect,dx,dy,resize) {
-    this.rect=adjustZone(rect,dx,dy,resize,zoneMinimumSize(this.calibration,this.rotation));
+    this.rect=adjustZone(rect,dx,dy,resize,zoneMinimumSize(this.calibration,this.rotation),this.viewport ?? undefined);
     this.draw();
   }
   settingsReady(values=this) {
