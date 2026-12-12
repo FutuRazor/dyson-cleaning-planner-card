@@ -1,6 +1,7 @@
 import { UiError } from './localize.js';
 import { validateHaScheduleNaming, effectiveHaNameMode } from './ha-schedule-names.js';
-import { haZoneConfigEqual, haZoneReadinessTemplate, newHaZoneId, writeHaManagedAutomation, readHaScheduleDescription, haScheduleDescription } from './ha-zone-schedules.js';
+import { haZoneConfigEqual, haZoneReadinessTemplate, validateHaZoneBackend, newHaZoneId, writeHaManagedAutomation, readHaScheduleDescription, haScheduleDescription } from './ha-zone-schedules.js';
+import { getIntegrationAdapter } from './integration.js';
 
 const HA_ROOM_MARKER='Dyson Cleaning Planner Card rooms v1\n';
 const HA_ROOM_NAMED_MARKER='Dyson Cleaning Planner Card rooms v2\n';
@@ -29,21 +30,24 @@ export function validateHaRoomPlan(plan) {
     settings[id]=Object.fromEntries(Object.keys(haRoomChoices).filter(key=>values[key]!==undefined).map(key=>[key,values[key]]));
   }
   const naming=validateHaScheduleNaming(plan.naming);
-  return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(naming?{naming}:{}),days:haRoomDays.filter(day=>plan.days.includes(day)),time:plan.time,
+  const backend=validateHaZoneBackend(plan.backend);
+  return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(backend?{backend}:{}),...(naming?{naming}:{}),days:haRoomDays.filter(day=>plan.days.includes(day)),time:plan.time,
     roomIds:[...plan.roomIds],rooms:[...plan.rooms],roomSettings:settings};
 }
 
 export function haRoomAutomation(id,input) {
   if(!haRoomId(id))throw new Error('Invalid managed room automation ID');
   const plan=validateHaRoomPlan(input);
-  const metadata={vacuum:plan.vacuum,mapId:plan.mapId,roomIds:plan.roomIds,rooms:plan.rooms,roomSettings:plan.roomSettings,...(plan.naming?{naming:plan.naming}:{})};
-  const guard={condition:'template',value_template:haZoneReadinessTemplate(plan)};
+  const metadata={vacuum:plan.vacuum,mapId:plan.mapId,roomIds:plan.roomIds,rooms:plan.rooms,roomSettings:plan.roomSettings,...(plan.backend?{backend:plan.backend}:{}),...(plan.naming?{naming:plan.naming}:{})};
+  const adapter=plan.backend ? getIntegrationAdapter({integration:plan.backend.integration}) : null;
+  const guard={condition:'template',value_template:adapter ? adapter.roomPlanReadinessTemplate(plan) : haZoneReadinessTemplate(plan)};
   // Repeat the guard at the action boundary, including manual automation runs
-  // that skip top-level conditions. The current room API has no map_id input;
-  // it validates readiness, room IDs and map stability during its own request.
+  // that skip top-level conditions. Spot+Scrub's combined action has no map_id
+  // input; hass-dyson adds a second guard between Save and explicit-map Start.
   return {id,alias:plan.name,description:haScheduleDescription(plan.naming?HA_ROOM_NAMED_MARKER:HA_ROOM_MARKER,metadata,input.descriptionNotes),mode:'single',
     triggers:[{trigger:'time',at:plan.time+':00'}],conditions:[{condition:'time',weekday:plan.days},{...guard}],
-    actions:[{...guard},{action:'dyson_spot_scrub.start_rooms_with_settings',data:{entity_id:plan.vacuum,room_ids:plan.roomIds,room_settings:plan.roomSettings}}]};
+    actions:[{...guard},...(adapter ? adapter.roomPlanActions(plan)
+      : [{action:'dyson_spot_scrub.start_rooms_with_settings',data:{entity_id:plan.vacuum,room_ids:plan.roomIds,room_settings:plan.roomSettings}}])]};
 }
 
 export function readHaRoomAutomation(raw) {

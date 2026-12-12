@@ -2,8 +2,20 @@
 export function validZoneCalibration(c) {
   return c?.version === 1 && c.units === 'm' && /^\d+$/.test(String(c.map_id)) && Number(c.map_id) > 0
     && ['image_width', 'image_height', 'pixels_per_metre'].every(k => Number.isFinite(c[k]) && c[k] > 0)
-    && ['padding', 'min_x', 'max_y'].every(k => Number.isFinite(c[k])) && c.padding >= 0
+    && (c.world_to_image === undefined
+      ? ['padding', 'min_x', 'max_y'].every(k => Number.isFinite(c[k])) && c.padding >= 0
+      : validZoneTransform(c.world_to_image, c.pixels_per_metre))
     && /^[a-f0-9]{64}$/.test(c.image_sha256);
+}
+
+// Quarter-turn, uniformly scaled transforms preserve the robot's axis-aligned
+// rectangles. Reject shear/arbitrary angles rather than enlarging a target.
+function validZoneTransform(matrix, scale) {
+  if (!Array.isArray(matrix) || matrix.length !== 6 || !matrix.every(Number.isFinite)) return false;
+  const [a,b,,d,e] = matrix, near = value => Math.abs(Math.abs(value)-scale) <= scale*1e-10;
+  const determinant=a*e-b*d;
+  return Number.isFinite(determinant) && determinant !== 0
+    && ((b === 0 && d === 0 && near(a) && near(e)) || (a === 0 && e === 0 && near(b) && near(d)));
 }
 
 export function zoneRobotRectangle(rect, calibration, rotation = 0) {
@@ -12,6 +24,11 @@ export function zoneRobotRectangle(rect, calibration, rotation = 0) {
       || rect[0] >= rect[2] || rect[1] >= rect[3]) throw new Error('Invalid zone geometry');
   const points = [[rect[0], rect[1]], [rect[2], rect[1]], [rect[2], rect[3]], [rect[0], rect[3]]].map(([u, v]) => {
     const [x, y] = rotation === 90 ? [v, 1-u] : rotation === 180 ? [1-u, 1-v] : rotation === 270 ? [1-v, u] : [u, v];
+    if (calibration.world_to_image) {
+      const [a,b,tx,d,e,ty] = calibration.world_to_image, determinant = a*e-b*d;
+      const px=x*calibration.image_width-tx, py=y*calibration.image_height-ty;
+      return [(e*px-b*py)/determinant, (a*py-d*px)/determinant];
+    }
     return [calibration.min_x + (x * calibration.image_width - calibration.padding) / calibration.pixels_per_metre,
       calibration.max_y - (y * calibration.image_height - calibration.padding) / calibration.pixels_per_metre];
   });
@@ -27,8 +44,9 @@ export function zoneImageRectangle(rectangle, c, rotation = 0) {
       || rectangle[0] >= rectangle[2] || rectangle[1] >= rectangle[3]) throw new Error('Invalid zone geometry');
   const points = [[rectangle[0],rectangle[1]],[rectangle[0],rectangle[3]],
     [rectangle[2],rectangle[1]],[rectangle[2],rectangle[3]]].map(([x,y]) => {
-    const u = ((x-c.min_x)*c.pixels_per_metre+c.padding)/c.image_width;
-    const v = ((c.max_y-y)*c.pixels_per_metre+c.padding)/c.image_height;
+    const [a,b,tx,d,e,ty] = c.world_to_image ?? [c.pixels_per_metre,0,c.padding-c.min_x*c.pixels_per_metre,0,-c.pixels_per_metre,c.padding+c.max_y*c.pixels_per_metre];
+    const u = (a*x+b*y+tx)/c.image_width;
+    const v = (d*x+e*y+ty)/c.image_height;
     return rotation === 90 ? [1-v,u] : rotation === 180 ? [1-u,1-v] : rotation === 270 ? [v,1-u] : [u,v];
   });
   const rect = [Math.min(...points.map(p => p[0])),Math.min(...points.map(p => p[1])),
@@ -86,11 +104,38 @@ export function fitZoneMinimum(rect, c, rotation = 0) {
   return [x,y,x+w,y+h];
 }
 
+// Presentation-only bounds of the original PNG. Composite transparency onto
+// white, ignore near-white margins, and keep every visible component (dock,
+// disconnected rooms and labels included). This does not infer room geometry.
+export function zoneContentBounds({data, width, height}) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+      || width*height > 16*1024*1024 || data?.length !== width*height*4) return null;
+  let left=width, top=height, right=-1, bottom=-1, count=0;
+  for (let y=0, i=0; y<height; y++) for (let x=0; x<width; x++, i+=4) {
+    const alpha=data[i+3]/255;
+    if (255-(255-Math.min(data[i],data[i+1],data[i+2]))*alpha >= 245) continue;
+    left=Math.min(left,x); top=Math.min(top,y); right=Math.max(right,x); bottom=Math.max(bottom,y); count++;
+  }
+  if (count < 16 || right-left < 2 || bottom-top < 2) return null;
+  const padding=Math.max(16,Math.ceil(Math.max(right-left+1,bottom-top+1)*.04));
+  return [Math.max(0,left-padding)/width, Math.max(0,top-padding)/height,
+    Math.min(width,right+1+padding)/width, Math.min(height,bottom+1+padding)/height];
+}
+
+// Normalised full-image coordinates remain the source of truth. Rotate only
+// the viewport and expand it to retain a restored/saved selection outside it.
+export function zoneViewport(bounds, rotation=0, rect=null) {
+  const [x,y,x2,y2]=bounds ?? [0,0,1,1];
+  const view=rotation===90 ? [1-y2,x,1-y,x2] : rotation===180 ? [1-x2,1-y2,1-x,1-y]
+    : rotation===270 ? [y,1-x2,y2,1-x] : [x,y,x2,y2];
+  return rect ? [Math.min(view[0],rect[0]),Math.min(view[1],rect[1]),Math.max(view[2],rect[2]),Math.max(view[3],rect[3])] : view;
+}
+
 // Display-space helpers keep movement separate from resizing.
-export function adjustZone(rect, dx, dy, resize, minimum) {
+export function adjustZone(rect, dx, dy, resize, minimum, bounds=[0,0,1,1]) {
   const [x,y,x2,y2]=rect, [mw,mh]=minimum;
-  if (resize) return [x,y,Math.min(1,Math.max(x+mw,x2+dx)),Math.min(1,Math.max(y+mh,y2+dy))];
-  const w=x2-x,h=y2-y,nx=Math.max(0,Math.min(1-w,x+dx)),ny=Math.max(0,Math.min(1-h,y+dy));
+  if (resize) return [x,y,Math.min(bounds[2],Math.max(x+mw,x2+dx)),Math.min(bounds[3],Math.max(y+mh,y2+dy))];
+  const w=x2-x,h=y2-y,nx=Math.max(bounds[0],Math.min(bounds[2]-w,x+dx)),ny=Math.max(bounds[1],Math.min(bounds[3]-h,y+dy));
   return [nx,ny,nx+w,ny+h];
 }
 export function zonePillPosition(rect, width, height, pillWidth, pillHeight, gap=6, horizontalOverflow=14) {

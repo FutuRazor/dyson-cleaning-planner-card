@@ -58,7 +58,7 @@ test('new hass-dyson metadata reports selection per schedule without changing wr
   assert.equal(state.schedules[1].roomSelectionKnown,false,'legacy rows stay unknown in mixed lists');
   assert.equal(state.roomSelectionKnown,false,'display metadata does not enable room editing');
   assert.equal(state.creationUsesStoredRooms,true);
-  assert.equal(adapter.scheduleRoomOptions,undefined);
+  assert.equal(typeof adapter.scheduleRoomOptions,'function','the HA room editor is separate from native write capabilities');
   Object.assign(raw[1],{rooms:['Hall'],room_ids:[10],room_selection_complete:false});
   state=adapter.scheduleState(f.hass,f.registry,f.entity);
   assert.equal(state.schedules[1].roomSelectionKnown,true);

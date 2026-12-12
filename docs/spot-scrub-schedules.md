@@ -2,6 +2,12 @@
 
 The current card requires [UNsync3D Dyson Spot+Scrub v2.3.0 or newer](https://github.com/UNsync3D/ha-dyson-spot-scrub), including map-scoped schedule synchronization. The original schedule interface was introduced in integration v2.2.0 on 24 November 2026. Schedule writes are supported for Spot+Scrub AI / RB05; R1/R2 currently expose a read-only list. The card detects entities, services and model capabilities at runtime instead of relying on the version label alone.
 
+## Regional week start
+
+The shared schedule overview, weekday descriptions and all schedule creation/edit dialogs follow `hass.locale.first_weekday`. This applies to native Spot+Scrub and hass-dyson plans and Home Assistant room/zone automations. An explicit weekday preference takes precedence. With `language`, the week starts according to `hass.locale.language` (for example, Sunday for `en-US` and Monday for `en-GB` or `de-DE`), independently of the card's translation override. Missing or invalid preferences retain Monday. Changes to the HA preference update open views and dialogs while preserving selected days and local edits.
+
+Modern and legacy browser week-info APIs are supported, with a CLDR region fallback where week data is unavailable. These are display preferences: native weekday IDs, stored automation conditions, automatic names and cleaning execution retain their existing formats. Initial focus in a native schedule form follows the first displayed weekday. No extra card option is required. See the [HA frontend preference](https://github.com/home-assistant/frontend/blob/dev/src/common/datetime/first_weekday.ts) and [CLDR week data](https://github.com/unicode-org/cldr/blob/main/common/supplemental/supplementalData.xml).
+
 ## Interface and capability detection
 
 - Sensor: enabled `sensor.*` on the configured vacuum's device and `dyson_spot_scrub` platform, unique ID `<serial>_schedules`.

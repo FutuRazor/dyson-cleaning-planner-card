@@ -2,8 +2,9 @@ import { UiError } from '../localize.js';
 import { available, roomKey, isSavedMapId } from '../shared.js';
 import { dysonRoomPresentation } from './dyson-planning.js';
 import { spotScrubAdapter } from './spot-scrub.js';
+import { validZoneCalibration, zoneRobotRectangle, zoneHasMinimumSize } from '../zone-geometry.js';
 
-// Experimental RB05 room adapter. No protocol commands or fabricated HA entities.
+// Experimental RB05 adapter. No protocol commands or fabricated HA entities.
 export const hassDysonAdapter = (() => {
 const DOMAIN = 'hass_dyson';
 const fields = {
@@ -13,8 +14,8 @@ const fields = {
   mop_repetitions: ['wash_repetitions', 'wash repetitions', { '1x':'One Pass', '2x':'Two Passes' }],
 };
 const pending = new Set();
-// Only successful backend readback can seed these values. Unqualified select
-// states supply capabilities, never a multi-map preference baseline.
+// Backend readback takes precedence while HA select publication lags. The
+// selects otherwise supply the integration's latest reported room preferences.
 const confirmedPreferences = new WeakMap();
 function confirmedFields(hass, deviceId, context) {
   const connection = hass.connection && typeof hass.connection === 'object' ? hass.connection : hass;
@@ -30,13 +31,18 @@ function multiMapSettings(hass, group = {}, id, confirmed) {
   for (const [key,candidates] of Object.entries(group)) {
     if (candidates.length !== 1) continue;
     const entry = candidates[0], state = hass.states[entry.entity_id], values = fields[key][2];
+    const options = Array.isArray(state?.attributes?.options) ? state.attributes.options.filter(value => Object.hasOwn(values,value)).map(value => values[value]) : [];
+    const ready = hass.connected !== false && available(state) && String(state.attributes?.room_id) === id;
     const signature = settingSignature(state), savedKey = `${id}:${key}`, saved = confirmed.get(savedKey);
     if (saved && (saved.entity !== entry.entity_id || (signature !== saved.signature && values[state?.state] !== saved.value))) confirmed.delete(savedKey);
     const verified = confirmed.get(savedKey);
     if (verified) verified.signature = signature;
-    settings[key] = {entity:entry.entity_id,value:verified?.value,alwaysWrite:true,
-      options:Array.isArray(state?.attributes?.options) ? state.attributes.options.filter(value => Object.hasOwn(values,value)).map(value => values[value]) : [],
-      available:hass.connected !== false && available(state) && String(state.attributes?.room_id) === id};
+    const value = verified?.value ?? values[state?.state];
+    // The selects follow current-map preferences but carry no map ID. Display
+    // their reported values; still write every explicit override so a delayed
+    // publication cannot silently suppress a requested change on another map.
+    settings[key] = {entity:entry.entity_id,value:ready && options.includes(value) ? value : undefined,
+      alwaysWrite:true,options,available:ready};
   }
   return settings;
 }
@@ -242,7 +248,7 @@ function startBlockReason(hass, entity, registry = []) {
   const raw = state.attributes?.raw_state;
   // FULL_CLEAN_FINISHED means the job ended, not that the return trip ended.
   // Require resting/charging telemetry and a compatible HA state together.
-  if (!['INACTIVE_CHARGED','INACTIVE_CHARGING'].includes(raw)) return 'Waiting for the robot to be ready';
+  if (!['INACTIVE_CHARGED','INACTIVE_CHARGING','INACTIVE_DISCHARGING'].includes(raw)) return 'Waiting for the robot to be ready';
   return ['docked','idle'].includes(state.state) ? null : 'Waiting for the robot to be ready';
 }
 function cleaningView(hass, entity, pendingStart = false, registry = []) {
@@ -337,6 +343,108 @@ async function sendRoomDraft({ hass, model, config, selected = [], draft = {}, s
   } finally { pending.delete(lockKey); }
   return { rooms:rooms.map(r => ({ entity_id:r.entity, room_id:r.roomId, name:r.name })), settings, sent:true,
     settingsConfirmed:!!(live.multiMap && saved) };
+}
+function supportsZoneDevice(registry, devices, entity, hass) {
+  const {deviceId} = deviceEntries(registry,entity);
+  return !!deviceId && !!hass?.services?.[DOMAIN]?.start_target_clean
+    && /^(804[A-Z]?|RB05)$/i.test(String(devices.find(device => device.id === deviceId)?.model ?? ''));
+}
+function zoneCameraEntity(registry, entity) {
+  const {entries,serial} = deviceEntries(registry,entity);
+  return pick(entries,serial,'image','floor_plan');
+}
+function mapCalibration(hass, image) {
+  const attributes = hass?.states?.[image]?.attributes;
+  const c = attributes?.map_calibration ?? attributes?.map_transform;
+  if (!c) return undefined;
+  const normalized = {...c,map_id:String(c.map_id)};
+  if (c.world_to_image) normalized.pixels_per_metre = Math.hypot(c.world_to_image[0],c.world_to_image[3]);
+  return validZoneCalibration(normalized) ? normalized : undefined;
+}
+function zoneStartReady(hass, registry, entity) {
+  const state=hass?.states?.[entity];
+  return !!(hass?.connected !== false && available(state) && state.attributes?.ready_to_start !== false
+    && ['docked','idle'].includes(state.state)
+    && ['INACTIVE_CHARGED','INACTIVE_CHARGING','INACTIVE_DISCHARGING'].includes(state.attributes?.raw_state)
+    && ['IDLE','DOCKED','DRYING_MOP'].includes(dockState(hass,entity,registry))
+    && hass.services?.[DOMAIN]?.start_target_clean);
+}
+function zoneReady(hass, vacuum, camera, calibration, trusted, preview, registry = []) {
+  return !!(!preview && trusted && zoneStartReady(hass,registry,vacuum)
+    && zonePlanContext(hass,registry,vacuum)
+    && camera && camera === zoneCameraEntity(registry,vacuum) && available(hass?.states?.[camera])
+    && validZoneCalibration(calibration) && roomMap(hass,registry,vacuum) === String(calibration.map_id)
+    && JSON.stringify(mapCalibration(hass,camera)) === JSON.stringify(calibration));
+}
+function zonePlanContext(hass, registry, entity) {
+  const {entries,serial,deviceId} = deviceEntries(registry,entity);
+  const mapEntity=pick(entries,serial,'sensor','current_map'), dockEntity=pick(entries,serial,'sensor','robot_dock_state');
+  return deviceId && mapEntity && dockEntity ? {integration:DOMAIN,deviceId,mapEntity,dockEntity} : null;
+}
+function zonePlanMatches(hass, registry, plan) {
+  return !!plan.backend && JSON.stringify(zonePlanContext(hass,registry,plan.vacuum)) === JSON.stringify(plan.backend);
+}
+function zonePlanReady(hass, registry, plan) {
+  return zonePlanMatches(hass,registry,plan) && zoneStartReady(hass,registry,plan.vacuum)
+    && roomMap(hass,registry,plan.vacuum) === plan.mapId;
+}
+function zonePlanAction(plan) {
+  const s=plan.settings;
+  return {action:`${DOMAIN}.start_target_clean`,data:{device_id:plan.backend.deviceId,map_id:plan.mapId,rectangle:plan.rectangle,
+    cleaning_mode:s.clean_type,vacuum_power:s.cleaning_strategy,water_level:s.water_level,mop_passes:s.mop_passes,dry_passes:s.dry_passes}};
+}
+function planReadinessTemplate(plan, rooms = false) {
+  const {deviceId,mapEntity,dockEntity}=plan.backend, vacuum=plan.vacuum;
+  // Current hass-dyson also reports a fully charged docked robot as discharging.
+  const raw="['INACTIVE_CHARGED', 'INACTIVE_CHARGING', 'INACTIVE_DISCHARGING']";
+  const dock=rooms ? "['IDLE', 'DRYING_MOP']" : "['IDLE', 'DOCKED', 'DRYING_MOP']";
+  return `{{ device_id('${vacuum}') == '${deviceId}' and device_id('${mapEntity}') == '${deviceId}' and device_id('${dockEntity}') == '${deviceId}' and states('${vacuum}') in ['docked', 'idle'] and state_attr('${vacuum}', 'raw_state') in ${raw} and state_attr('${vacuum}', 'ready_to_start') != false and states('${mapEntity}') not in ['unknown', 'unavailable'] and state_attr('${mapEntity}', 'map_id') | string == '${plan.mapId}' and states('${dockEntity}') in ${dock} }}`;
+}
+function zonePlanReadinessTemplate(plan) { return planReadinessTemplate(plan); }
+function roomPlanReadinessTemplate(plan) { return planReadinessTemplate(plan,true); }
+function supportsHaRoomSchedules(hass, registry, entity) {
+  return !!zonePlanContext(hass,registry,entity) && !!hass?.services?.[DOMAIN]?.set_room_cleaning_modes
+    && !!hass?.services?.[DOMAIN]?.start_zone_clean;
+}
+function scheduleRoomOptions(hass, registry, config, schedule) {
+  if (!schedule?.mapId || schedule.mapId !== roomMap(hass,registry,config.entity)) return null;
+  const model=discover(hass,registry,config);
+  return model.rooms.filter(room=>room.available && !room.excluded && room.roomId
+    && model.rooms.filter(other=>other.roomId===room.roomId).length===1);
+}
+function roomPlanActions(plan) {
+  const room_modes=Object.fromEntries(plan.roomIds.map(id=>[id,Object.fromEntries(Object.entries(plan.roomSettings[id]).map(([key,value])=>{
+    const field=fields[key], option=field && Object.keys(field[2]).find(native=>field[2][native]===value);
+    if (option === undefined) throw new UiError('Choose a name, weekdays, time and valid rooms with cleaning settings.');
+    return [field[0],key==='mop_repetitions'?Number(option.slice(0,-1)):option];
+  }))]));
+  return [
+    {action:`${DOMAIN}.set_room_cleaning_modes`,data:{device_id:plan.backend.deviceId,room_modes}},
+    {condition:'template',value_template:roomPlanReadinessTemplate(plan)},
+    {action:`${DOMAIN}.start_zone_clean`,data:{device_id:plan.backend.deviceId,map:plan.mapId,zones:plan.roomIds}},
+  ];
+}
+function zoneActionData(request) {
+  const backend=request.backend;
+  if (backend?.integration !== DOMAIN || !backend.deviceId) throw new UiError('The Dyson device was not found in the entity registry.');
+  return zonePlanAction({backend,mapId:String(request.calibration.map_id),rectangle:zoneRobotRectangle(request.rect,request.calibration,request.rotation),
+    settings:spotScrubAdapter.zoneSettingsPayload(request.mode,request.strategy,request.water,request.passes)});
+}
+function zoneAutomationYaml(request) {
+  const action=zoneActionData(request);
+  return [`action: ${action.action}`,'data:',...Object.entries(action.data).map(([key,value]) => `  ${key}: ${JSON.stringify(value)}`)].join('\n');
+}
+async function startZone(hass, request) {
+  const {vacuum,camera,calibration,trusted,preview,registry=[],devices=[]}=request;
+  if (!supportsZoneDevice(registry,devices,vacuum,hass) || !zoneReady(hass,vacuum,camera,calibration,trusted,preview,registry)
+      || !zoneHasMinimumSize(request.rect,calibration,request.rotation)) throw new UiError('This action is not available for the current robot state.');
+  const backend=zonePlanContext(hass,registry,vacuum);
+  if (!backend) throw new UiError('The room map is unavailable or ambiguous. Refresh rooms and check the integration.');
+  const action=zoneActionData({...request,backend}), key=backend.deviceId;
+  if (pending.has(key)) throw new UiError('An action for this Dyson is already running in this browser.');
+  pending.add(key);
+  try { return await hass.callService(DOMAIN,'start_target_clean',action.data); }
+  finally { pending.delete(key); }
 }
 function canControl(hass, entity, action, registry = []) {
   if (!vacuumEntries(registry).some(entry => entry.entity_id === entity)) return false;
@@ -458,13 +566,17 @@ async function deleteSchedule({ hass, registry, config, id }) {
   try { await hass.callService(DOMAIN, 'delete_robot_schedule', {device_id:state.deviceId, schedule_id:id}); }
   finally { pending.delete(state.deviceId); }
 }
-function roomPlanningState(hass, registry, config, model, draft = {}) {
+function roomPlanningState(hass, registry, config, model, draft = {}, planningDraft = {}, devices = []) {
   const saveAvailable = !!hass?.services?.[DOMAIN]?.set_room_cleaning_modes;
   const startAvailable = !!hass?.services?.[DOMAIN]?.start_zone_clean;
   const ready = hass?.connected !== false && available(hass?.states?.[config.entity])
     && vacuumEntries(registry).some(entry => entry.entity_id === config.entity);
   const blocked = model.startBlockReason || startBlockReason(hass, config.entity, registry);
-  return { supportsSave:true, supportsStart:true, ordered:false,
+  // Repeated maintainer runs confirmed both forward and reverse zones order on
+  // Spot+Scrub AI (804/RB05). Other models retain unnumbered selection.
+  const {deviceId}=deviceEntries(registry,config.entity);
+  const ordered=!!deviceId && /^(804|RB05)$/i.test(String(devices.find(device=>device.id===deviceId)?.model ?? ''));
+  return { supportsSave:true, supportsStart:true, ordered,
     canSave:ready && saveAvailable && (!model.multiMap || !blocked),
     canStart:ready && startAvailable && !blocked && (!Object.keys(draft).length || saveAvailable),
     notice:model.startBlockReason || (((!model.multiMap || Object.keys(draft).length > 0) && !saveAvailable) || !startAvailable
@@ -473,7 +585,7 @@ function roomPlanningState(hass, registry, config, model, draft = {}) {
 
 return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map image',
   label:'hass-dyson (experimental)', shortLabel:'hass-dyson', deviceLabel:'Dyson device',
-  editorHint:'Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.',
+  editorHint:'Rooms are sent in the selected order. Changed settings are saved before cleaning starts.',
   roomStartMessage:'Sending room settings and start request …',
   roomPlanningState, roomPresentation:(room,draft,config) => {
     const presentation = dysonRoomPresentation(room,draft,config);
@@ -481,9 +593,8 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
     return presentation;
   },
   resetDraftOnContextChange:true, mapSelectionState:reportedMapState,
-  scheduleState, setSchedule, deleteSchedule,
+  scheduleState, setSchedule, deleteSchedule, supportsHaRoomSchedules, scheduleRoomOptions, roomPlanActions, roomPlanReadinessTemplate,
   usesDockTimer:true, supportsDryingCancellation:false,
-  planningHint:'Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.',
   vacuumEntries, cameraEntries, roomContext, discover, sendRoomDraft,
   defaultEntity:hass => vacuumEntries(Object.values(hass.entities ?? {}))[0]?.entity_id ?? '',
   roomSelectionState:() => 'off', hasRoomList:() => true,
@@ -502,10 +613,13 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
   dryingRemainingTime, dryingRemainingPercent:() => null,
   stationSettings:() => [], stationActions:() => [], robotSettings:() => [],
   changeStationSetting:unsupported, pressStationAction:unsupported, changeRobotSetting:unsupported,
-  supportsZoneDevice:() => false, zoneReady:() => false, startZone:unsupported,
-  zoneDeviceOptions:() => spotScrubAdapter.zoneDeviceOptions([]),
+  supportsZoneDevice, zoneReady, startZone, zoneCameraEntity, zonePlanContext, zonePlanMatches, zonePlanReady, zonePlanAction, zonePlanReadinessTemplate, zoneAutomationYaml,
+  zoneCalibrationNotice:'Map calibration is unavailable. Run a new clean on the current map, then try again.',
+  zoneCropContent:true,
+  zoneSettingsPayload:spotScrubAdapter.zoneSettingsPayload,
+  zoneDeviceOptions:spotScrubAdapter.zoneDeviceOptions,
   trustedCamera:(registry, entity, image) => cameraEntries(registry, entity).some(e => e.entity_id === image),
-  mapId:(hass,entity,registry = []) => roomMap(hass,registry,entity), mapCalibration:() => undefined,
+  mapId:(hass,entity,registry = []) => roomMap(hass,registry,entity), mapCalibration,
   mapPicture:(hass, entity) => hass?.states?.[entity]?.attributes?.entity_picture,
   mapPictureAllowed:picture => typeof picture === 'string' && picture.startsWith('/api/image_proxy/'),
 });

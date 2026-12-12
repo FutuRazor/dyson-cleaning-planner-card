@@ -136,7 +136,7 @@ export const en = {
   "Invalid integration selection.": "Invalid integration selection.",
   "The room map is unavailable or ambiguous. Refresh rooms and check the integration.": "The room map is unavailable or ambiguous. Refresh rooms and check the integration.",
   "Settings were saved, but cleaning did not start. Review the robot status before retrying. {error}": "Settings were saved, but cleaning did not start. Review the robot status before retrying. {error}",
-  "Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.": "Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.",
+  "Rooms are sent in the selected order. Changed settings are saved before cleaning starts.": "Rooms are sent in the selected order. Changed settings are saved before cleaning starts.",
   "Integration": "Integration",
   "Invalid header icon style.": "Invalid header icon style.",
   "Header icon style": "Header icon style",
@@ -455,5 +455,6 @@ export const en = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Choose a name, weekdays, time and valid rooms with cleaning settings.",
   "Administrator access is required to manage HA schedules.": "Administrator access is required to manage HA schedules.",
   "The schedule context changed. Reopen the editor.": "The schedule context changed. Reopen the editor.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Some HA schedules could not be read. Check the automations and permissions in Home Assistant."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "Map calibration is unavailable. Run a new clean on the current map, then try again."
 };

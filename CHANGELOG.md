@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.12.0
+
+- Add experimental hass-dyson rectangle cleaning through the existing zone editor, with calibrated floor plans, all quarter-turn orientations and the target-clean action. Support hass-dyson v0.41.0-beta.5 or newer; recommend beta 7 for persistent calibration and prompt floor-plan updates after map changes.
+- Extend YAML export, saved-zone scripts and HA zone schedules to hass-dyson with explicit device/map identities and runtime readiness checks. Keep the combined vacuum/mop coverage image for cleaning sessions.
+- Add Home Assistant room schedules to the hass-dyson planner through the shared Dyson/HA source picker. Store explicit room/settings snapshots and apply them before starting on the saved map, independently of native robot schedule restrictions or floor-plan calibration.
+- Show reported room-select values in multi-map summaries and controls, retain the saved-setting fallback for missing values, and write only explicit overrides. Number room and HA room-plan selection for registry models `804`/`RB05`, following repeated live confirmation of selected-order cleaning on the tested Spot+Scrub AI.
+- Frame the hass-dyson zone floor plan around visible image content with a small margin. Preserve original image bytes, calibration and metric targets, retain disconnected content, expand for outlying saved zones and fall back to the full view when needed.
+- Remove the permanent hass-dyson room-order/settings footer explanation in both themes; keep editor guidance and shared header feedback.
+- Follow Home Assistant's `locale.first_weekday` throughout schedule overviews, weekday descriptions and create/edit dialogs. Support explicit weekdays and regional language defaults while preserving stored cleaning days and execution behavior.
+- Reject stale backend sensor identities during asynchronous HA zone/script saves and replace progress with a visible error when their preflight read invalidates the plan. Preserve newer dialogs and header feedback. Offer Reload after same-map calibration changes, preserving targets for hash-only updates, and fit restored legacy targets to the current minimum size before framing the map.
+- Validate with 419 unit tests, the rebuilt bundle and smoke check, plus offline mobile/desktop browser coverage. Maintainer live reports confirm the exercised target/script/automation/YAML workflows, selected-order room cleaning, initial map framing and regional weekday display. Detailed live coverage and remaining edge cases are recorded in TESTING.md; hass-dyson support remains experimental.
+
 ## v1.10.2
 
 - Add Czech (`cs`) to the card and visual editor, including automatic selection for Czech Home Assistant locales, translated controls, messages and validation guidance. Thanks to @Digisolcze for the translation.

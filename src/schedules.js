@@ -3,6 +3,28 @@ import { uiMessage } from './localize.js';
 import { newHaRoomId } from './ha-room-schedules.js';
 
 const weekdays = ['mon','tue','wed','thu','fri','sat','sun'];
+const weekdayNames = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday'];
+
+// Match HA's first_weekday preference without changing canonical schedule data.
+export function scheduleWeekdayOrder(locale = {}, language = 'en') {
+  let first = weekdayNames.indexOf(locale?.first_weekday);
+  if (first < 0 && locale?.first_weekday === 'language') {
+    try {
+      const regionLocale = new Intl.Locale(locale.language ?? language);
+      const firstDay = (regionLocale.getWeekInfo?.() ?? regionLocale.weekInfo)?.firstDay;
+      if (Number.isInteger(firstDay) && firstDay >= 1 && firstDay <= 7) first = firstDay - 1;
+      else {
+        // CLDR regional fallback for browsers with Intl.Locale but no week info.
+        const region = regionLocale.maximize().region;
+        if (region === 'MV') first = 4;
+        else if ('AF BH DJ DZ EG IQ IR JO KW LY OM QA SD SY'.split(' ').includes(region)) first = 5;
+        else if ('AG AS BD BR BS BT BW BZ CA CO DM DO ET GT GU HK HN ID IL IN IS JM JP KE KH KR LA MH MM MO MT MX MZ NI NP PA PE PH PK PR PT PY SA SG SV TH TT TW UM US VE VI WS YE ZA ZW'.split(' ').includes(region)) first = 6;
+      }
+    } catch { /* Missing or malformed locale retains HA's Monday fallback. */ }
+  }
+  if (first < 0) first = 0;
+  return [...weekdays.slice(first),...weekdays.slice(0,first)];
+}
 
 // Treat schedule times as HA-local wall times, independently of the browser zone.
 // At clock changes use compatible disambiguation: earlier overlap, forward gap.
@@ -69,12 +91,14 @@ export function scheduleRequestConfirmed(state, request) {
       && (!request.naming || JSON.stringify(schedule.naming)===JSON.stringify(request.naming))
       && (!request.roomIds || (schedule.targetKind==='rooms' && schedule.name===request.name && schedule.time===request.time
         && JSON.stringify(schedule.days)===JSON.stringify(request.days) && schedule.mapId===request.mapId
+        && JSON.stringify(schedule.backend)===JSON.stringify(request.backend)
         && JSON.stringify(schedule.roomIds)===JSON.stringify(request.roomIds)
         && Object.entries(request.roomSettings).every(([id,settings])=>Object.entries(settings).every(([key,value])=>schedule.roomSettings?.[id]?.[key]===value))))
       && (!request.zone || (schedule.name===request.name && schedule.time===request.time
         && JSON.stringify(schedule.days)===JSON.stringify(request.days)
         && JSON.stringify(schedule.rectangle)===JSON.stringify(request.zone.rectangle)
-        && JSON.stringify(schedule.settings)===JSON.stringify(request.zone.settings)));
+        && JSON.stringify(schedule.settings)===JSON.stringify(request.zone.settings)
+        && JSON.stringify(schedule.backend)===JSON.stringify(request.zone.backend)));
   }
   if (!state.available) return false;
   if (request.kind === 'delete') return (state.nativeInSync ?? state.inSync) !== false && !state.schedules.some(schedule => schedule.id === request.id);
@@ -176,7 +200,7 @@ export const scheduleCardMethods = {
     const haCount=ha.available ? ha.schedules.filter(row=>row.enabled).length : 0;
     return {...native,supported:native.supported || ha.supported,available:native.available || ha.available,
       writable:native.writable || ha.writable,context:this.adapter.roomContext(this._hass,this.config.entity,this.registry),
-      mapId:String(this.adapter.mapId(this._hass,this.config.entity) ?? ''),
+      mapId:String(this.adapter.mapId(this._hass,this.config.entity,this.registry) ?? ''),
       inSync:nativeKnown && ha.complete ? true : false,
       nativeAvailable:native.available,nativeInSync:native.inSync,haAvailable:ha.available,haComplete:ha.complete,
       haEntities:ha.entities,haFailedIds:ha.failedIds,
@@ -214,17 +238,20 @@ export const scheduleCardMethods = {
   scheduleCreationReady() {
     const state = this.nativeScheduleState();
     return (state.createSupported !== false && state.writable && (state.creationUsesSelectedRooms ? state.createReady && this.selected.length > 0 : !!this.model?.mapId))
-      || (!!this.haRoomScheduleWritable?.() && /^[1-9]\d*$/.test(String(this.adapter.mapId(this._hass,this.config.entity))) && this.selected.length>0);
+      || (!!this.haRoomScheduleWritable?.() && /^[1-9]\d*$/.test(String(this.adapter.mapId(this._hass,this.config.entity,this.registry))) && this.selected.length>0);
+  },
+  scheduleWeekdays() {
+    return scheduleWeekdayOrder(this._hass?.locale, this._hass?.language ?? this.language);
   },
   scheduleDaysText(days) {
     const format = new Intl.DateTimeFormat(this.language, { weekday:'short', timeZone:'UTC' });
-    return weekdays.filter(d => days.includes(d)).map(d => format.format(new Date(Date.UTC(2024,0,1 + weekdays.indexOf(d))))).join(', ');
+    return this.scheduleWeekdays().filter(d => days.includes(d)).map(d => format.format(new Date(Date.UTC(2024,0,1 + weekdays.indexOf(d))))).join(', ');
   },
   scheduleWeekdaysHtml(schedule) {
     const short = new Intl.DateTimeFormat(this.language,{weekday:'short',timeZone:'UTC'});
     const long = new Intl.DateTimeFormat(this.language,{weekday:'long',timeZone:'UTC'});
-    return `<span class="schedule-weekdays" role="img" aria-label="${escapeHtml(this.scheduleDaysText(schedule.days))}">${weekdays.map((day,index) => {
-      const date = new Date(Date.UTC(2024,0,1+index));
+    return `<span class="schedule-weekdays" role="img" aria-label="${escapeHtml(this.scheduleDaysText(schedule.days))}">${this.scheduleWeekdays().map(day => {
+      const date = new Date(Date.UTC(2024,0,1+weekdays.indexOf(day)));
       return `<span class="schedule-day ${schedule.days.includes(day) ? 'selected' : ''}" aria-hidden="true" title="${escapeHtml(long.format(date))}">${escapeHtml(short.format(date).replace(/\.$/,'').slice(0,2))}</span>`;
     }).join('')}</span>`;
   },
@@ -358,12 +385,16 @@ export const scheduleCardMethods = {
     }
     return {options,rooms};
   },
+  scheduleRoomPlanEditable(dialog=this.scheduleDialog) {
+    return !!dialog?.roomPlan && (dialog.source==='ha' || !!this.nativeScheduleState().roomSelectionKnown);
+  },
   scheduleRoomsHtml() {
     const dialog = this.scheduleDialog;
-    if (!dialog.roomPlan) return '';
+    if (!this.scheduleRoomPlanEditable(dialog)) return '';
     const {options,rooms} = this.scheduleEditorRooms();
     const disabled = !!this.scheduleSending || !this.scheduleDialogWritable() || !options;
     const modern = this.config.theme === 'modern';
+    const ordered=this.getRoomPlanningState?.()?.ordered !== false;
     const rows = rooms.map((room,index) => {
       const id = room.roomId, selected = dialog.roomPlan.roomIds.includes(id);
       const values = {...dialog.schedule.roomSettings?.[id],...dialog.roomPlan.settings[id]};
@@ -381,7 +412,7 @@ export const scheduleCardMethods = {
       }).join('');
       const appearance = this.colorsForRoom(room, index, dialog.schedule.mapId ?? this.roomColorMapId, values.cleaning_mode ?? null);
       return `<section class="room ${selected ? 'selected' : ''} ${open ? 'open' : ''}" role="listitem" ${appearance.colors.length === 2 ? 'data-room-split' : ''} data-schedule-plan-room="${id}" style="${this.roomColorStyle(appearance)};--room-row:${index+1}"><div class="room-head">
-        <label class="pick"><input type="checkbox" data-schedule-room-toggle="${id}" data-focus="schedule-room-select-${id}" aria-label="${this.ht('Select {name}',{name:room.name})}" ${selected ? 'checked' : ''} ${disabled || (!room.editable && !selected) ? 'disabled' : ''}><span class="selection-circle" aria-hidden="true">${selected ? dialog.roomPlan.roomIds.indexOf(id)+1 : ''}</span></label>
+        <label class="pick"><input type="checkbox" data-schedule-room-toggle="${id}" data-focus="schedule-room-select-${id}" aria-label="${this.ht('Select {name}',{name:room.name})}" ${selected ? 'checked' : ''} ${disabled || (!room.editable && !selected) ? 'disabled' : ''}><span class="selection-circle" aria-hidden="true">${selected ? ordered ? dialog.roomPlan.roomIds.indexOf(id)+1 : '&#10003;' : ''}</span></label>
         <button class="room-settings-toggle schedule-room-summary" data-schedule-room="${id}" data-schedule-room-action="expand" data-focus="schedule-room-${id}" aria-expanded="${open}" aria-controls="schedule-room-fields-${id}" ${disabled || !room.editable ? 'disabled' : ''}><span class="room-settings-copy"><strong class="name">${escapeHtml(room.name)}</strong><small class="summary">${this.ht(values.cleaning_mode || 'Stored settings not reported')}</small></span><span aria-hidden="true">${open ? '&#8963;' : '&#8250;'}</span></button>
         </div><div class="fields schedule-room-fields" id="schedule-room-fields-${id}" ${open ? '' : 'hidden'}>${fields}</div></section>`;
     }).join('');
@@ -430,7 +461,7 @@ export const scheduleCardMethods = {
       ${dialog.source==='ha' && dialog.targetKind==='rooms'?`<p class="schedule-note">${this.ht('When this HA schedule runs, its saved settings update the robot’s general room preferences.')}</p><p class="schedule-note">${this.ht('This schedule runs only when its saved map is active and the robot is ready.')}</p>`:''}
       ${dialog.source !== 'ha' && dialog.id === undefined && state.creationUsesStoredRooms ? `<p class="schedule-note schedule-warning">${this.ht("The integration reuses the robot's stored room selection. This card cannot change it. Check the selected rooms in MyDyson after creating the schedule.")}</p>` : ''}
       ${dialog.source !== 'ha' && dialog.id === undefined && state.creationUsesSelectedRooms && !dialog.roomPlan ? `<p class="schedule-note">${this.ht('Selected rooms: {rooms}', {rooms:dialog.rooms.join(', ')})}</p>` : ''}
-      ${dialog.zoneKind!=='saved'?`<fieldset aria-label="${this.ht('Weekdays')}" ${this.scheduleSending ? 'disabled' : ''}><div class="schedule-days">${weekdays.map(day => `<label><span>${escapeHtml(this.scheduleDaysText([day]))}</span><input type="checkbox" data-schedule-day="${day}" data-focus="schedule-${day}" ${dialog.days.includes(day) ? 'checked' : ''}></label>`).join('')}</div></fieldset>
+      ${dialog.zoneKind!=='saved'?`<fieldset aria-label="${this.ht('Weekdays')}" ${this.scheduleSending ? 'disabled' : ''}><div class="schedule-days">${this.scheduleWeekdays().map(day => `<label><span>${escapeHtml(this.scheduleDaysText([day]))}</span><input type="checkbox" data-schedule-day="${day}" data-focus="schedule-${day}" ${dialog.days.includes(day) ? 'checked' : ''}></label>`).join('')}</div></fieldset>
       <div class="schedule-time"><span id="schedule-start-time-label">${this.ht('Start time')}</span><button data-schedule-time data-schedule-action="time-open" data-focus="schedule-time" aria-labelledby="schedule-start-time-label schedule-time-value" aria-expanded="${!!dialog.timePicker}" aria-controls="schedule-time-selection" ${this.scheduleSending ? 'disabled' : ''}><span id="schedule-time-value">${dialog.time ? escapeHtml(dialog.time) : this.ht('Choose time')}</span><ha-icon icon="mdi:clock-outline" aria-hidden="true"></ha-icon></button></div>
       <div id="schedule-time-selection">${this.scheduleTimePickerHtml()}</div>
       <p class="schedule-note">${this.ht('Times use the Home Assistant time zone: {zone}.', {zone:this._hass.config?.time_zone ?? this.t('Unavailable')})}</p>`:''}
@@ -449,8 +480,8 @@ export const scheduleCardMethods = {
         : (this.scheduleDialog.zoneKind!=='saved' && (!!this.scheduleDialog.timePicker || !this.scheduleDialog.days.length || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(this.scheduleDialog.time)))
           || (this.scheduleDialog.source === 'ha' && (this.scheduleDialog.targetKind==='rooms'? !this.haRoomDialogReady():!this.scheduleDialog.name.trim() || !this.scheduleDialog.zoneReady
             || (this.scheduleDialog.zoneKind!=='saved' && !this.scheduleDialog.zoneLabel?.trim())))
-          || (this.scheduleDialog.roomPlan && !this.scheduleDialog.roomPlan.roomIds.length)
-          || ((this.scheduleDialog.roomsChanged || this.scheduleDialog.id === undefined) && this.scheduleDialog.roomPlan && !this.adapter.scheduleRoomOptions?.(this._hass,this.registry,this.config,this.scheduleDialog.schedule)));
+          || (this.scheduleRoomPlanEditable() && !this.scheduleDialog.roomPlan.roomIds.length)
+          || ((this.scheduleDialog.roomsChanged || this.scheduleDialog.id === undefined) && this.scheduleRoomPlanEditable() && !this.adapter.scheduleRoomOptions?.(this._hass,this.registry,this.config,this.scheduleDialog.schedule)));
     this.updateScheduleTimePicker();
     if (this.scheduleDialog?.roomPlan) this.positionModernPointer();
     const panel = this.shadowRoot.querySelector('.schedule-dialog');
@@ -507,20 +538,21 @@ export const scheduleCardMethods = {
       ...(id===undefined && this.haRoomScheduleSupport?.()?{haCreateId:newHaRoomId()}:{}),
       selected:[...this.selected], rooms:this.selected.map(entity => this.model.rooms.find(room => roomKey(room) === entity)?.name ?? entity),
       draft:structuredClone(this.settingDraft), context:id === undefined ? this.draftContext : context, config:this.config };
-    if (schedule?.roomIds && this.adapter.scheduleRoomOptions) {
+    if (schedule?.roomIds && this.adapter.scheduleRoomOptions && this.nativeScheduleState().roomSelectionKnown) {
       Object.assign(this.scheduleDialog, {schedule:structuredClone(schedule), roomPlan:{roomIds:[...schedule.roomIds],settings:{}},
         roomNames:Object.fromEntries(schedule.roomIds.map((roomId,index) => [roomId,schedule.rooms[index]])), roomsChanged:false});
     } else if (id === undefined && (state.creationUsesSelectedRooms || this.haRoomScheduleSupport?.()) && this.adapter.scheduleRoomOptions) {
       const rooms = this.model.rooms.filter(room => room.roomId);
       const roomIds = this.selected.map(entity => rooms.find(room => roomKey(room) === entity)?.roomId).filter(Boolean);
-      Object.assign(this.scheduleDialog, {schedule:{roomIds:[...roomIds],mapId:String(this.adapter.mapId(this._hass,this.config.entity)),
+      Object.assign(this.scheduleDialog, {schedule:{roomIds:[...roomIds],mapId:String(this.adapter.mapId(this._hass,this.config.entity,this.registry)),
         roomSettings:Object.fromEntries(rooms.map(room => [room.roomId,Object.fromEntries(Object.entries(room.settings).flatMap(([key,field]) => field.options.includes(field.value) ? [[key,field.value]] : []))]))},
         roomPlan:{roomIds,settings:structuredClone(this.settingDraft)},roomNames:Object.fromEntries(rooms.map(room => [room.roomId,room.name])),
         roomEntities:Object.fromEntries(rooms.map(room => [room.roomId,roomKey(room)])),roomsChanged:false});
     }
-    if(id===undefined && !this.nativeScheduleState().writable && this.haRoomScheduleWritable?.())this.scheduleDialog.source='ha';
+    if(id===undefined && (!this.nativeScheduleState().writable || this.nativeScheduleState().createSupported===false)
+      && this.haRoomScheduleWritable?.())this.scheduleDialog.source='ha';
     this.render();
-    this.shadowRoot.querySelector(mode === 'delete' ? '[data-focus="schedule-cancel"]' : '[data-focus="schedule-mon"]')?.focus({preventScroll:true});
+    this.shadowRoot.querySelector(mode === 'delete' ? '[data-focus="schedule-cancel"]' : '[data-schedule-day]')?.focus({preventScroll:true});
   },
   closeSchedule() {
     if (this.scheduleSending) return;
@@ -701,7 +733,8 @@ export const scheduleCardMethods = {
     if (this._previewDialog || this.busy || this._mapRequest || this.scheduleSending || this.view.active || !this.isConnected) return;
     const dialog = enabled === undefined ? this.scheduleDialog : null;
     if (!dialog && enabled === undefined) return;
-    if (dialog?.mode !== 'delete' && (dialog?.timePicker || (dialog?.roomPlan && !dialog.roomPlan.roomIds.length))) return;
+    const useRoomPlan=this.scheduleRoomPlanEditable(dialog);
+    if (dialog?.mode !== 'delete' && (dialog?.timePicker || (useRoomPlan && !dialog.roomPlan.roomIds.length))) return;
     if (dialog && dialog.config !== this.config) return;
     const config = this.config, detach = this._detachRevision, state = this.getScheduleState();
     const request = {kind:!dialog ? 'toggle' : dialog.mode === 'delete' ? 'delete' : dialog.id === undefined ? 'create' : 'edit',id:dialog?.id ?? id,
@@ -727,9 +760,9 @@ export const scheduleCardMethods = {
       if (dialog?.mode === 'delete') await this.adapter.deleteSchedule({hass:this._hass, registry:this.registry, config, id:dialog.id});
       else await this.adapter.setSchedule({hass:this._hass, registry:this.registry, config,
         ...(dialog ? {id:dialog.id, days:[...dialog.days], time:dialog.time,
-          selected:dialog.id === undefined && dialog.roomPlan ? dialog.roomPlan.roomIds.map(roomId => dialog.roomEntities[roomId]) : dialog.selected,
-          draft:dialog.id === undefined && dialog.roomPlan ? this.scheduleRoomPlanPayload().settings : dialog.draft, context:dialog.context,
-          ...(dialog.roomsChanged ? {roomPlan:this.scheduleRoomPlanPayload()} : {})} : {id, enabled})});
+          selected:dialog.id === undefined && useRoomPlan ? dialog.roomPlan.roomIds.map(roomId => dialog.roomEntities[roomId]) : dialog.selected,
+          draft:dialog.id === undefined && useRoomPlan ? this.scheduleRoomPlanPayload().settings : dialog.draft, context:dialog.context,
+          ...(useRoomPlan && dialog.roomsChanged ? {roomPlan:this.scheduleRoomPlanPayload()} : {})} : {id, enabled})});
       if (!current()) return;
       this.scheduleDialog = null;
       this.render();

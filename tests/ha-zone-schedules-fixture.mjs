@@ -1,4 +1,19 @@
 // In-memory HA config API. This fixture never talks to a real HA instance.
+function hassTargetReady(f,data) {
+  const entries=f.registry.filter(row=>row.platform==='hass_dyson'&&row.device_id===data.device_id&&!row.disabled_by);
+  const vacuums=entries.filter(row=>row.entity_id.startsWith('vacuum.'));
+  if(vacuums.length!==1 || f.hass.connected===false)return false;
+  const vacuum=f.hass.states[vacuums[0].entity_id],serial=vacuums[0].unique_id.replace(/_vacuum$/,'');
+  const sensor=suffix=>{
+    const matches=entries.filter(row=>row.entity_id.startsWith('sensor.')&&row.unique_id===`${serial}_${suffix}`);
+    return matches.length===1 ? f.hass.states[matches[0].entity_id] : null;
+  };
+  const map=sensor('current_map'),dock=sensor('robot_dock_state');
+  return ['docked','idle'].includes(vacuum?.state)&&vacuum.attributes.ready_to_start!==false&&!vacuum.attributes.restored
+    && ['INACTIVE_CHARGED','INACTIVE_CHARGING','INACTIVE_DISCHARGING'].includes(vacuum.attributes.raw_state)
+    && map&&!['unknown','unavailable'].includes(map.state)&&!map.attributes.restored&&String(map.attributes.map_id)===data.map_id
+    && ['IDLE','DOCKED','DRYING_MOP'].includes(dock?.state)&&!dock.attributes.restored;
+}
 export function addHaZoneSchedules(f) {
   f.automations=new Map();f.scripts=new Map();f.apiCalls=[];
   f.hass.user={id:'demo-admin',is_admin:true};
@@ -52,7 +67,9 @@ export function addHaZoneSchedules(f) {
       state.state='on';state.attributes.current=1;state.last_updated=String(++sequence);notify();
       try{
         const action=raw.sequence[1],vacuum=f.hass.states[action.data.entity_id];
-        if(['docked','idle','error'].includes(vacuum?.state)&&vacuum.attributes.ready_to_start===true&&String(vacuum.attributes.map_id)===action.data.map_id){
+        if(action.action==='hass_dyson.start_target_clean'&&hassTargetReady(f,action.data)) {
+          await call('hass_dyson','start_target_clean',structuredClone(action.data));
+        }else if(action.action==='dyson_spot_scrub.clean_zone'&&['docked','idle','error'].includes(vacuum?.state)&&vacuum.attributes.ready_to_start===true&&String(vacuum.attributes.map_id)===action.data.map_id){
           await call('dyson_spot_scrub','clean_zone',structuredClone(action.data));
         }
       }finally{state.state='off';state.attributes.current=0;state.last_updated=String(++sequence);notify();}

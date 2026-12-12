@@ -30,7 +30,7 @@ try {
   assert.equal(await card.locator('.room').count(),2);
   assert.equal(await card.locator('[data-action="zones"]').count(),0);
   assert.equal(await card.locator('.battery-value').textContent(),'87%');
-  assert.match(await card.locator('.integration-hint').innerText(), /Room order is controlled by hass-dyson/);
+  assert.equal(await card.locator('.integration-hint').count(),0,'the planner has no permanent adapter explanation');
   await card.locator('input[data-room]').first().check();
   await page.evaluate(()=>{hd.hass.states[hd.dock].state='WASHING_MOP';demo.card.hass={...hd.hass};});
   assert.equal(await card.locator('[data-action="start"]').isDisabled(),true);
@@ -96,6 +96,7 @@ try {
   assert.equal(await editor.locator('[data-key="camera_entity"] option').count(),2);
   await editor.locator('[data-key="theme"]').selectOption('classic');
   assert.equal(await card.locator('.room').count(),2);
+  assert.equal(await card.locator('.integration-hint').count(),0,'Classic uses the same compact planner footer');
   await card.locator('[data-expand]').first().click();
   assert.equal(await card.locator('select[data-setting="water_level"]').first().inputValue(),'Very Low');
   const callsBeforeDock = await page.evaluate(()=>hd.calls.length);

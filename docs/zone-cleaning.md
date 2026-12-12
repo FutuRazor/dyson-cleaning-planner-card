@@ -5,6 +5,8 @@ Available through the Spot+Scrub adapter with
 which provides `dyson_spot_scrub.clean_zone`, the vacuum's `map_id` and
 `ready_to_start`, and the camera's `map_calibration` attributes.
 
+The experimental [hass-dyson adapter](hass-dyson.md#rectangular-target-cleaning) also supplies this workflow against **v0.41.0-beta.5**, including YAML, saved zones and HA schedules. It uses `hass_dyson.start_target_clean` and the separate `image.*` floor plan, accepts both `map_calibration` and quarter-turn `map_transform`, and checks its own registry/map/dock contract. The two-panel coverage image remains a session view. Calibration availability and live validation limitations are documented in the adapter guide; the Spot+Scrub action examples below retain their original contract.
+
 ## Use
 
 1. Choose the **Zone** tab below the header and status messages. The existing room draft is kept.

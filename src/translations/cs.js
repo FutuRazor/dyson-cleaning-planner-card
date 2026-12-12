@@ -136,7 +136,7 @@ export const cs = {
   "Invalid integration selection.": "Neplatný výběr integrace.",
   "The room map is unavailable or ambiguous. Refresh rooms and check the integration.": "Mapa místností není dostupná nebo je nejednoznačná. Obnovte místnosti a zkontrolujte integraci.",
   "Settings were saved, but cleaning did not start. Review the robot status before retrying. {error}": "Nastavení bylo uloženo, ale úklid se nespustil. Před dalším pokusem zkontrolujte stav robota. {error}",
-  "Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.": "Pořadí místností řídí hass-dyson. Změněná nastavení se uloží před spuštěním úklidu.",
+  "Rooms are sent in the selected order. Changed settings are saved before cleaning starts.": "Místnosti se předávají ve zvoleném pořadí. Změněná nastavení se uloží před spuštěním úklidu.",
   "Integration": "Integrace",
   "Invalid header icon style.": "Neplatný styl ikony v záhlaví.",
   "Header icon style": "Styl ikony v záhlaví",
@@ -455,5 +455,6 @@ export const cs = {
   "Choose a name, weekdays, time and valid rooms with cleaning settings.": "Vyberte název, dny v týdnu, čas a platné místnosti s nastavením úklidu.",
   "Administrator access is required to manage HA schedules.": "Ke správě plánů HA je potřeba přístup správce.",
   "The schedule context changed. Reopen the editor.": "Kontext plánu se změnil. Otevřete editor znovu.",
-  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Některé plány HA se nepodařilo načíst. Zkontrolujte automatizace a oprávnění v Home Assistantu."
+  "Some HA schedules could not be read. Check the automations and permissions in Home Assistant.": "Některé plány HA se nepodařilo načíst. Zkontrolujte automatizace a oprávnění v Home Assistantu.",
+  "Map calibration is unavailable. Run a new clean on the current map, then try again.": "Kalibrace mapy není dostupná. Spusťte nový úklid na aktuální mapě a zkuste to znovu."
 };
