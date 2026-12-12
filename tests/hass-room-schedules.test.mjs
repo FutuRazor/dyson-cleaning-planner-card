@@ -21,6 +21,23 @@ function createPlan(f) {
   return card.haRoomPlanFromDialog();
 }
 
+test('confirmed 804/RB05 order is numbered and forward/reverse choices survive manual and HA starts',async()=>{
+  const f=hassRoomSchedulesFixture(),card=cardFor(f);
+  const planning=devices=>adapter.roomPlanningState(f.hass,f.registry,f.config,card.model,{}, {},devices);
+  for(const model of ['804','RB05'])assert.equal(planning([{id:'hd-device',model}]).ordered,true);
+  for(const model of ['804A','RB07','360 Vis Nav',''])assert.equal(planning([{id:'hd-device',model}]).ordered,false);
+  assert.equal(planning([]).ordered,false);assert.equal(planning([{id:'other',model:'804'}]).ordered,false);
+  for(const ids of [['12','10'],['10','12']]) {
+    card.selected=ids.map(id=>card.model.rooms.find(room=>room.roomId===id).key);
+    card.openSchedule();Object.assign(card.scheduleDialog,{source:'ha',name:'Ordered rooms',days:['mon'],time:'09:00'});
+    const raw=haRoomAutomation(id,card.haRoomPlanFromDialog());
+    assert.deepEqual(readHaRoomAutomation(raw).roomIds,ids);
+    assert.deepEqual(raw.actions.at(-1).data.zones,ids);
+    await adapter.sendRoomDraft({hass:f.hass,registry:f.registry,config:f.config,model:card.model,selected:card.selected,start:true});
+    assert.deepEqual(f.calls.at(-1).data.zones,ids);
+  }
+});
+
 test('hass-dyson HA rooms work without native schedules, zone actions or floor calibration',()=>{
   const f=hassRoomSchedulesFixture(),card=cardFor(f);
   assert.equal(card.haRoomScheduleSupport(),true);assert.equal(card.haZoneScheduleSupport(),false);

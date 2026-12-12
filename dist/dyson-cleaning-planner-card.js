@@ -137,7 +137,7 @@ const en = {
   "Invalid integration selection.": "Invalid integration selection.",
   "The room map is unavailable or ambiguous. Refresh rooms and check the integration.": "The room map is unavailable or ambiguous. Refresh rooms and check the integration.",
   "Settings were saved, but cleaning did not start. Review the robot status before retrying. {error}": "Settings were saved, but cleaning did not start. Review the robot status before retrying. {error}",
-  "Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.": "Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.",
+  "Rooms are sent in the selected order. Changed settings are saved before cleaning starts.": "Rooms are sent in the selected order. Changed settings are saved before cleaning starts.",
   "Integration": "Integration",
   "Invalid header icon style.": "Invalid header icon style.",
   "Header icon style": "Header icon style",
@@ -598,7 +598,7 @@ const de = {
   "Invalid integration selection.": "Ungültige Integrationsauswahl.",
   "The room map is unavailable or ambiguous. Refresh rooms and check the integration.": "Die Raumkarte ist nicht verfügbar oder nicht eindeutig. Räume aktualisieren und Integration prüfen.",
   "Settings were saved, but cleaning did not start. Review the robot status before retrying. {error}": "Einstellungen gespeichert, Reinigung aber nicht gestartet. Vor erneutem Versuch Roboterstatus prüfen. {error}",
-  "Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.": "hass-dyson bestimmt die Raumreihenfolge. Geänderte Einstellungen werden vor dem Reinigungsstart gespeichert.",
+  "Rooms are sent in the selected order. Changed settings are saved before cleaning starts.": "Die Räume werden in der ausgewählten Reihenfolge übermittelt. Geänderte Einstellungen werden vor dem Reinigungsstart gespeichert.",
   "Integration": "Integration",
   "Invalid header icon style.": "Ung\u00fcltiger Stil f\u00fcr das Header-Symbol.",
   "Header icon style": "Header-Symbol",
@@ -1059,7 +1059,7 @@ const nl = {
   "Invalid integration selection.": "Ongeldige integratiekeuze.",
   "The room map is unavailable or ambiguous. Refresh rooms and check the integration.": "De kamerkaart is niet beschikbaar of niet eenduidig. Vernieuw de kamers en controleer de integratie.",
   "Settings were saved, but cleaning did not start. Review the robot status before retrying. {error}": "Instellingen opgeslagen, maar de reiniging is niet gestart. Controleer de robotstatus voordat u het opnieuw probeert. {error}",
-  "Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.": "hass-dyson bepaalt de kamervolgorde. Gewijzigde instellingen worden vóór het reinigen opgeslagen.",
+  "Rooms are sent in the selected order. Changed settings are saved before cleaning starts.": "Kamers worden in de gekozen volgorde doorgegeven. Gewijzigde instellingen worden vóór het reinigen opgeslagen.",
   "Integration": "Integratie",
   "Invalid header icon style.": "Ongeldige stijl voor het koptekstpictogram.",
   "Header icon style": "Koptekstpictogram",
@@ -1520,7 +1520,7 @@ const fr = {
   "Invalid integration selection.": "Sélection d’intégration non valide.",
   "The room map is unavailable or ambiguous. Refresh rooms and check the integration.": "Le plan des pièces est indisponible ou ambigu. Actualisez les pièces et vérifiez l’intégration.",
   "Settings were saved, but cleaning did not start. Review the robot status before retrying. {error}": "Les réglages ont été enregistrés, mais le nettoyage n’a pas démarré. Vérifiez l’état du robot avant de réessayer. {error}",
-  "Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.": "hass-dyson détermine l’ordre des pièces. Les réglages modifiés sont enregistrés avant le démarrage.",
+  "Rooms are sent in the selected order. Changed settings are saved before cleaning starts.": "Les pièces sont transmises dans l’ordre sélectionné. Les réglages modifiés sont enregistrés avant le démarrage.",
   "Integration": "Intégration",
   "Invalid header icon style.": "Style d’icône d’en-tête non valide.",
   "Header icon style": "Style d’icône d’en-tête",
@@ -1981,7 +1981,7 @@ const cs = {
   "Invalid integration selection.": "Neplatný výběr integrace.",
   "The room map is unavailable or ambiguous. Refresh rooms and check the integration.": "Mapa místností není dostupná nebo je nejednoznačná. Obnovte místnosti a zkontrolujte integraci.",
   "Settings were saved, but cleaning did not start. Review the robot status before retrying. {error}": "Nastavení bylo uloženo, ale úklid se nespustil. Před dalším pokusem zkontrolujte stav robota. {error}",
-  "Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.": "Pořadí místností řídí hass-dyson. Změněná nastavení se uloží před spuštěním úklidu.",
+  "Rooms are sent in the selected order. Changed settings are saved before cleaning starts.": "Místnosti se předávají ve zvoleném pořadí. Změněná nastavení se uloží před spuštěním úklidu.",
   "Integration": "Integrace",
   "Invalid header icon style.": "Neplatný styl ikony v záhlaví.",
   "Header icon style": "Styl ikony v záhlaví",
@@ -4073,13 +4073,17 @@ async function deleteSchedule({ hass, registry, config, id }) {
   try { await hass.callService(DOMAIN, 'delete_robot_schedule', {device_id:state.deviceId, schedule_id:id}); }
   finally { pending.delete(state.deviceId); }
 }
-function roomPlanningState(hass, registry, config, model, draft = {}) {
+function roomPlanningState(hass, registry, config, model, draft = {}, planningDraft = {}, devices = []) {
   const saveAvailable = !!hass?.services?.[DOMAIN]?.set_room_cleaning_modes;
   const startAvailable = !!hass?.services?.[DOMAIN]?.start_zone_clean;
   const ready = hass?.connected !== false && available(hass?.states?.[config.entity])
     && vacuumEntries(registry).some(entry => entry.entity_id === config.entity);
   const blocked = model.startBlockReason || startBlockReason(hass, config.entity, registry);
-  return { supportsSave:true, supportsStart:true, ordered:false,
+  // Repeated maintainer runs confirmed both forward and reverse zones order on
+  // Spot+Scrub AI (804/RB05). Other models retain unnumbered selection.
+  const {deviceId}=deviceEntries(registry,config.entity);
+  const ordered=!!deviceId && /^(804|RB05)$/i.test(String(devices.find(device=>device.id===deviceId)?.model ?? ''));
+  return { supportsSave:true, supportsStart:true, ordered,
     canSave:ready && saveAvailable && (!model.multiMap || !blocked),
     canStart:ready && startAvailable && !blocked && (!Object.keys(draft).length || saveAvailable),
     notice:model.startBlockReason || (((!model.multiMap || Object.keys(draft).length > 0) && !saveAvailable) || !startAvailable
@@ -4088,7 +4092,7 @@ function roomPlanningState(hass, registry, config, model, draft = {}) {
 
 return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map image',
   label:'hass-dyson (experimental)', shortLabel:'hass-dyson', deviceLabel:'Dyson device',
-  editorHint:'Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.',
+  editorHint:'Rooms are sent in the selected order. Changed settings are saved before cleaning starts.',
   roomStartMessage:'Sending room settings and start request …',
   roomPlanningState, roomPresentation:(room,draft,config) => {
     const presentation = dysonRoomPresentation(room,draft,config);
@@ -7584,7 +7588,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   getGridOptions() { return { columns: 12, min_columns: 9, rows: 'auto', min_rows: 1 }; }
   getModel() { return this.adapter.discover(this._hass, this.registry, this.config, this.lastRooms); }
   getRoomPlanningState(model = this.model) {
-    return this.adapter.roomPlanningState(this._hass, this.registry, this.config, model, this.settingDraft, this.planningDraft);
+    return this.adapter.roomPlanningState(this._hass, this.registry, this.config, model, this.settingDraft, this.planningDraft, this.devices);
   }
   planningSettings() { return this.adapter.planningSettings?.(this._hass, this.registry, this.config) ?? []; }
   resetDraft(clearMessage = true) {

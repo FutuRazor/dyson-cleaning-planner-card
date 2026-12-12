@@ -23,6 +23,13 @@ try {
     },{theme,width});
     assert.equal(await card.locator('[data-action="zones"]').count(),0,'room schedules need neither zone actions nor calibration');
     await card.locator('input[data-room]').nth(0).check();await card.locator('input[data-room]').nth(1).check();
+    const markers=theme==='modern'?card.locator('.rooms .room-head .selection-circle'):card.locator('.rooms .room-head .name .status');
+    const orderText=theme==='modern'?['1','2']:['(1)','(2)'];
+    assert.deepEqual(await markers.allTextContents(),orderText);
+    await card.locator('input[data-room]').nth(0).uncheck();await card.locator('input[data-room]').nth(0).check();
+    assert.deepEqual(await markers.allTextContents(),[...orderText].reverse());
+    await card.locator('input[data-room]').nth(1).uncheck();await card.locator('input[data-room]').nth(1).check();
+    assert.deepEqual(await markers.allTextContents(),orderText);
     await card.locator('[data-action="schedule-create"]').click();
     const dialog=card.locator('.schedule-overlay .schedule-dialog');await dialog.waitFor();
     assert.equal(await dialog.locator('[data-schedule-source="dyson"]').getAttribute('aria-pressed'),'true');
@@ -31,7 +38,10 @@ try {
     await dialog.locator('[data-schedule-source="ha"]').click();
     assert.equal(await dialog.locator('[data-schedule-room-toggle]').count(),2);
     assert.doesNotMatch(await dialog.innerText(),/stored room selection/);
-    assert.deepEqual(await dialog.locator('.schedule-room-list .selection-circle').allTextContents(),['✓','✓'],'hass-dyson does not promise room execution order');
+    assert.deepEqual(await dialog.locator('.schedule-room-list .selection-circle').allTextContents(),['1','2'],'confirmed Spot+Scrub room order is numbered');
+    await dialog.locator('[data-schedule-room-toggle="12"]').uncheck();await dialog.locator('[data-schedule-room-toggle="12"]').check();
+    assert.deepEqual(await dialog.locator('.schedule-room-list .selection-circle').allTextContents(),['2','1']);
+    await dialog.locator('[data-schedule-room-toggle="10"]').uncheck();await dialog.locator('[data-schedule-room-toggle="10"]').check();
     await dialog.locator('[data-schedule-name]').fill('Morning rooms');
     await dialog.locator('[data-schedule-day="mon"]').check();
     await dialog.locator('[data-schedule-time]').click();

@@ -566,13 +566,17 @@ async function deleteSchedule({ hass, registry, config, id }) {
   try { await hass.callService(DOMAIN, 'delete_robot_schedule', {device_id:state.deviceId, schedule_id:id}); }
   finally { pending.delete(state.deviceId); }
 }
-function roomPlanningState(hass, registry, config, model, draft = {}) {
+function roomPlanningState(hass, registry, config, model, draft = {}, planningDraft = {}, devices = []) {
   const saveAvailable = !!hass?.services?.[DOMAIN]?.set_room_cleaning_modes;
   const startAvailable = !!hass?.services?.[DOMAIN]?.start_zone_clean;
   const ready = hass?.connected !== false && available(hass?.states?.[config.entity])
     && vacuumEntries(registry).some(entry => entry.entity_id === config.entity);
   const blocked = model.startBlockReason || startBlockReason(hass, config.entity, registry);
-  return { supportsSave:true, supportsStart:true, ordered:false,
+  // Repeated maintainer runs confirmed both forward and reverse zones order on
+  // Spot+Scrub AI (804/RB05). Other models retain unnumbered selection.
+  const {deviceId}=deviceEntries(registry,config.entity);
+  const ordered=!!deviceId && /^(804|RB05)$/i.test(String(devices.find(device=>device.id===deviceId)?.model ?? ''));
+  return { supportsSave:true, supportsStart:true, ordered,
     canSave:ready && saveAvailable && (!model.multiMap || !blocked),
     canStart:ready && startAvailable && !blocked && (!Object.keys(draft).length || saveAvailable),
     notice:model.startBlockReason || (((!model.multiMap || Object.keys(draft).length > 0) && !saveAvailable) || !startAvailable
@@ -581,7 +585,7 @@ function roomPlanningState(hass, registry, config, model, draft = {}) {
 
 return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map image',
   label:'hass-dyson (experimental)', shortLabel:'hass-dyson', deviceLabel:'Dyson device',
-  editorHint:'Room order is controlled by hass-dyson. Changed settings are saved before cleaning starts.',
+  editorHint:'Rooms are sent in the selected order. Changed settings are saved before cleaning starts.',
   roomStartMessage:'Sending room settings and start request …',
   roomPlanningState, roomPresentation:(room,draft,config) => {
     const presentation = dysonRoomPresentation(room,draft,config);
