@@ -70,16 +70,18 @@ export function validateHaZonePlan(plan, timed = true) {
     throw new UiError(timed ? 'Choose a name, weekdays, time and a valid zone.' : 'Choose a name and a valid zone.');
   }
   const naming=timed?validateHaScheduleNaming(plan.naming,true):undefined;
-  let backend;
-  if (plan.backend !== undefined) {
-    const b=plan.backend;
-    if (!b || b.integration !== 'hass_dyson' || typeof b.deviceId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(b.deviceId)
-        || ![b.mapEntity,b.dockEntity].every(entity => typeof entity === 'string' && /^sensor\.[a-z0-9_]+$/.test(entity))) throw new UiError('The Dyson device was not found in the entity registry.');
-    backend={integration:b.integration,deviceId:b.deviceId,mapEntity:b.mapEntity,dockEntity:b.dockEntity};
-  }
+  const backend=validateHaZoneBackend(plan.backend);
   return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(backend?{backend}:{}),...(naming?{naming}:{}),
     ...(timed ? {days:haZoneDays.filter(day => plan.days.includes(day)),time:plan.time} : {}),rectangle:[...plan.rectangle],
     settings:Object.fromEntries(['clean_type','cleaning_strategy','water_level','mop_passes','dry_passes'].map(key => [key,plan.settings[key]]))};
+}
+
+export function validateHaZoneBackend(backend) {
+  if (backend === undefined) return undefined;
+  const b=backend;
+  if (!b || b.integration !== 'hass_dyson' || typeof b.deviceId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(b.deviceId)
+      || ![b.mapEntity,b.dockEntity].every(entity => typeof entity === 'string' && /^sensor\.[a-z0-9_]+$/.test(entity))) throw new UiError('The Dyson device was not found in the entity registry.');
+  return {integration:b.integration,deviceId:b.deviceId,mapEntity:b.mapEntity,dockEntity:b.dockEntity};
 }
 
 export function haZoneReadinessTemplate(plan) {

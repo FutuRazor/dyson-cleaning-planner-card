@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add Home Assistant room schedules to the hass-dyson planner using the shared Dyson/HA source picker, room/settings editor and schedule overview. Persist explicit map/room/settings snapshots and execute guarded preference-write/start actions without depending on native schedule creation or floor-plan calibration. Preserve native schedule restrictions and existing zone plans; room-specific live acceptance is pending.
 - Remove the permanent hass-dyson room-order/settings explanation from the planner footer in both themes. Keep the editor explanation and contextual schedule/dialog guidance; operational feedback continues to use the shared header.
 - Show hass-dyson's reported room-select values in multi-map summaries and settings controls. Retain the saved-setting fallback for missing values, explicit-only writes and backend readback precedence; document independent map/settings refresh delays.
 - Add experimental hass-dyson rectangle cleaning against v0.41.0-beta.5 using the existing zone editor, single calibrated floor plan, all quarter-turn image/card orientations and the new target-clean action.

@@ -3755,7 +3755,7 @@ function startBlockReason(hass, entity, registry = []) {
   const raw = state.attributes?.raw_state;
   // FULL_CLEAN_FINISHED means the job ended, not that the return trip ended.
   // Require resting/charging telemetry and a compatible HA state together.
-  if (!['INACTIVE_CHARGED','INACTIVE_CHARGING'].includes(raw)) return 'Waiting for the robot to be ready';
+  if (!['INACTIVE_CHARGED','INACTIVE_CHARGING','INACTIVE_DISCHARGING'].includes(raw)) return 'Waiting for the robot to be ready';
   return ['docked','idle'].includes(state.state) ? null : 'Waiting for the robot to be ready';
 }
 function cleaningView(hass, entity, pendingStart = false, registry = []) {
@@ -3900,9 +3900,36 @@ function zonePlanAction(plan) {
   return {action:`${DOMAIN}.start_target_clean`,data:{device_id:plan.backend.deviceId,map_id:plan.mapId,rectangle:plan.rectangle,
     cleaning_mode:s.clean_type,vacuum_power:s.cleaning_strategy,water_level:s.water_level,mop_passes:s.mop_passes,dry_passes:s.dry_passes}};
 }
-function zonePlanReadinessTemplate(plan) {
+function planReadinessTemplate(plan, rooms = false) {
   const {deviceId,mapEntity,dockEntity}=plan.backend, vacuum=plan.vacuum;
-  return `{{ device_id('${vacuum}') == '${deviceId}' and device_id('${mapEntity}') == '${deviceId}' and device_id('${dockEntity}') == '${deviceId}' and states('${vacuum}') in ['docked', 'idle'] and state_attr('${vacuum}', 'raw_state') in ['INACTIVE_CHARGED', 'INACTIVE_CHARGING', 'INACTIVE_DISCHARGING'] and state_attr('${vacuum}', 'ready_to_start') != false and states('${mapEntity}') not in ['unknown', 'unavailable'] and state_attr('${mapEntity}', 'map_id') | string == '${plan.mapId}' and states('${dockEntity}') in ['IDLE', 'DOCKED', 'DRYING_MOP'] }}`;
+  // Current hass-dyson also reports a fully charged docked robot as discharging.
+  const raw="['INACTIVE_CHARGED', 'INACTIVE_CHARGING', 'INACTIVE_DISCHARGING']";
+  const dock=rooms ? "['IDLE', 'DRYING_MOP']" : "['IDLE', 'DOCKED', 'DRYING_MOP']";
+  return `{{ device_id('${vacuum}') == '${deviceId}' and device_id('${mapEntity}') == '${deviceId}' and device_id('${dockEntity}') == '${deviceId}' and states('${vacuum}') in ['docked', 'idle'] and state_attr('${vacuum}', 'raw_state') in ${raw} and state_attr('${vacuum}', 'ready_to_start') != false and states('${mapEntity}') not in ['unknown', 'unavailable'] and state_attr('${mapEntity}', 'map_id') | string == '${plan.mapId}' and states('${dockEntity}') in ${dock} }}`;
+}
+function zonePlanReadinessTemplate(plan) { return planReadinessTemplate(plan); }
+function roomPlanReadinessTemplate(plan) { return planReadinessTemplate(plan,true); }
+function supportsHaRoomSchedules(hass, registry, entity) {
+  return !!zonePlanContext(hass,registry,entity) && !!hass?.services?.[DOMAIN]?.set_room_cleaning_modes
+    && !!hass?.services?.[DOMAIN]?.start_zone_clean;
+}
+function scheduleRoomOptions(hass, registry, config, schedule) {
+  if (!schedule?.mapId || schedule.mapId !== roomMap(hass,registry,config.entity)) return null;
+  const model=discover(hass,registry,config);
+  return model.rooms.filter(room=>room.available && !room.excluded && room.roomId
+    && model.rooms.filter(other=>other.roomId===room.roomId).length===1);
+}
+function roomPlanActions(plan) {
+  const room_modes=Object.fromEntries(plan.roomIds.map(id=>[id,Object.fromEntries(Object.entries(plan.roomSettings[id]).map(([key,value])=>{
+    const field=fields[key], option=field && Object.keys(field[2]).find(native=>field[2][native]===value);
+    if (option === undefined) throw new UiError('Choose a name, weekdays, time and valid rooms with cleaning settings.');
+    return [field[0],key==='mop_repetitions'?Number(option.slice(0,-1)):option];
+  }))]));
+  return [
+    {action:`${DOMAIN}.set_room_cleaning_modes`,data:{device_id:plan.backend.deviceId,room_modes}},
+    {condition:'template',value_template:roomPlanReadinessTemplate(plan)},
+    {action:`${DOMAIN}.start_zone_clean`,data:{device_id:plan.backend.deviceId,map:plan.mapId,zones:plan.roomIds}},
+  ];
 }
 function zoneActionData(request) {
   const backend=request.backend;
@@ -4069,7 +4096,7 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
     return presentation;
   },
   resetDraftOnContextChange:true, mapSelectionState:reportedMapState,
-  scheduleState, setSchedule, deleteSchedule,
+  scheduleState, setSchedule, deleteSchedule, supportsHaRoomSchedules, scheduleRoomOptions, roomPlanActions, roomPlanReadinessTemplate,
   usesDockTimer:true, supportsDryingCancellation:false,
   vacuumEntries, cameraEntries, roomContext, discover, sendRoomDraft,
   defaultEntity:hass => vacuumEntries(Object.values(hass.entities ?? {}))[0]?.entity_id ?? '',
@@ -5194,16 +5221,18 @@ function validateHaZonePlan(plan, timed = true) {
     throw new UiError(timed ? 'Choose a name, weekdays, time and a valid zone.' : 'Choose a name and a valid zone.');
   }
   const naming=timed?validateHaScheduleNaming(plan.naming,true):undefined;
-  let backend;
-  if (plan.backend !== undefined) {
-    const b=plan.backend;
-    if (!b || b.integration !== 'hass_dyson' || typeof b.deviceId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(b.deviceId)
-        || ![b.mapEntity,b.dockEntity].every(entity => typeof entity === 'string' && /^sensor\.[a-z0-9_]+$/.test(entity))) throw new UiError('The Dyson device was not found in the entity registry.');
-    backend={integration:b.integration,deviceId:b.deviceId,mapEntity:b.mapEntity,dockEntity:b.dockEntity};
-  }
+  const backend=validateHaZoneBackend(plan.backend);
   return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(backend?{backend}:{}),...(naming?{naming}:{}),
     ...(timed ? {days:haZoneDays.filter(day => plan.days.includes(day)),time:plan.time} : {}),rectangle:[...plan.rectangle],
     settings:Object.fromEntries(['clean_type','cleaning_strategy','water_level','mop_passes','dry_passes'].map(key => [key,plan.settings[key]]))};
+}
+
+function validateHaZoneBackend(backend) {
+  if (backend === undefined) return undefined;
+  const b=backend;
+  if (!b || b.integration !== 'hass_dyson' || typeof b.deviceId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(b.deviceId)
+      || ![b.mapEntity,b.dockEntity].every(entity => typeof entity === 'string' && /^sensor\.[a-z0-9_]+$/.test(entity))) throw new UiError('The Dyson device was not found in the entity registry.');
+  return {integration:b.integration,deviceId:b.deviceId,mapEntity:b.mapEntity,dockEntity:b.dockEntity};
 }
 
 function haZoneReadinessTemplate(plan) {
@@ -5355,21 +5384,24 @@ function validateHaRoomPlan(plan) {
     settings[id]=Object.fromEntries(Object.keys(haRoomChoices).filter(key=>values[key]!==undefined).map(key=>[key,values[key]]));
   }
   const naming=validateHaScheduleNaming(plan.naming);
-  return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(naming?{naming}:{}),days:haRoomDays.filter(day=>plan.days.includes(day)),time:plan.time,
+  const backend=validateHaZoneBackend(plan.backend);
+  return {vacuum:plan.vacuum,mapId:plan.mapId,name:plan.name.trim(),...(backend?{backend}:{}),...(naming?{naming}:{}),days:haRoomDays.filter(day=>plan.days.includes(day)),time:plan.time,
     roomIds:[...plan.roomIds],rooms:[...plan.rooms],roomSettings:settings};
 }
 
 function haRoomAutomation(id,input) {
   if(!haRoomId(id))throw new Error('Invalid managed room automation ID');
   const plan=validateHaRoomPlan(input);
-  const metadata={vacuum:plan.vacuum,mapId:plan.mapId,roomIds:plan.roomIds,rooms:plan.rooms,roomSettings:plan.roomSettings,...(plan.naming?{naming:plan.naming}:{})};
-  const guard={condition:'template',value_template:haZoneReadinessTemplate(plan)};
+  const metadata={vacuum:plan.vacuum,mapId:plan.mapId,roomIds:plan.roomIds,rooms:plan.rooms,roomSettings:plan.roomSettings,...(plan.backend?{backend:plan.backend}:{}),...(plan.naming?{naming:plan.naming}:{})};
+  const adapter=plan.backend ? getIntegrationAdapter({integration:plan.backend.integration}) : null;
+  const guard={condition:'template',value_template:adapter ? adapter.roomPlanReadinessTemplate(plan) : haZoneReadinessTemplate(plan)};
   // Repeat the guard at the action boundary, including manual automation runs
-  // that skip top-level conditions. The current room API has no map_id input;
-  // it validates readiness, room IDs and map stability during its own request.
+  // that skip top-level conditions. Spot+Scrub's combined action has no map_id
+  // input; hass-dyson adds a second guard between Save and explicit-map Start.
   return {id,alias:plan.name,description:haScheduleDescription(plan.naming?HA_ROOM_NAMED_MARKER:HA_ROOM_MARKER,metadata,input.descriptionNotes),mode:'single',
     triggers:[{trigger:'time',at:plan.time+':00'}],conditions:[{condition:'time',weekday:plan.days},{...guard}],
-    actions:[{...guard},{action:'dyson_spot_scrub.start_rooms_with_settings',data:{entity_id:plan.vacuum,room_ids:plan.roomIds,room_settings:plan.roomSettings}}]};
+    actions:[{...guard},...(adapter ? adapter.roomPlanActions(plan)
+      : [{action:'dyson_spot_scrub.start_rooms_with_settings',data:{entity_id:plan.vacuum,room_ids:plan.roomIds,room_settings:plan.roomSettings}}])]};
 }
 
 function readHaRoomAutomation(raw) {
@@ -5510,8 +5542,9 @@ const haScheduleCardMethods = {
     return this.haZoneScheduleSupport() && this._hass.user?.is_admin === true && this._hass.connected !== false && !this._previewDialog;
   },
   haRoomScheduleSupport() {
-    return typeof this._hass?.callApi==='function' && this.adapter.id==='dyson_spot_scrub'
-      && !!this._hass.services?.dyson_spot_scrub?.start_rooms_with_settings && typeof this.adapter.scheduleRoomOptions==='function';
+    return typeof this._hass?.callApi==='function' && typeof this.adapter.scheduleRoomOptions==='function'
+      && (this.adapter.supportsHaRoomSchedules?.(this._hass,this.registry,this.config.entity)
+        ?? (this.adapter.id==='dyson_spot_scrub' && !!this._hass.services?.dyson_spot_scrub?.start_rooms_with_settings));
   },
   haRoomScheduleWritable() {
     return this.haRoomScheduleSupport() && this._hass.user?.is_admin===true && this._hass.connected!==false && !this._previewDialog;
@@ -5565,7 +5598,8 @@ const haScheduleCardMethods = {
       });
       roomSettings[id]=Object.fromEntries(entries);rooms.push(room.name);
     }
-    return validateHaRoomPlan({vacuum:this.config.entity,mapId:dialog.schedule.mapId,name:dialog.name,days:dialog.days,time:dialog.time,roomIds,roomSettings,rooms,naming:this.haScheduleNamingFromDialog()});
+    return validateHaRoomPlan({vacuum:this.config.entity,mapId:dialog.schedule.mapId,name:dialog.name,days:dialog.days,time:dialog.time,roomIds,roomSettings,rooms,naming:this.haScheduleNamingFromDialog(),
+      ...(this.adapter.zonePlanContext?{backend:this.adapter.zonePlanContext(this._hass,this.registry,this.config.entity)}:{})});
   },
   haRoomDialogReady(){try{this.haRoomPlanFromDialog();return true;}catch{return false;}},
   openHaRoomSchedule(id,mode='edit') {
@@ -5744,10 +5778,11 @@ const haScheduleCardMethods = {
     const config=this.config,detach=this._detachRevision,context=this.getScheduleState().context;
     const request={source:'ha',kind,id:dialog?.id ?? id ?? dialog?.haCreateId,context,...(kind==='create'?{enabled:true}:{}),
       ...(kind === 'toggle' ? {enabled} : kind === 'delete' ? {} : {name:plan.name,naming:plan.naming,days:plan.days,time:plan.time,
-        ...(rooms?{roomIds:plan.roomIds,roomSettings:plan.roomSettings,mapId:plan.mapId}:{zone:plan})})};
+        ...(rooms?{roomIds:plan.roomIds,roomSettings:plan.roomSettings,mapId:plan.mapId,backend:plan.backend}:{zone:plan})})};
     const operation={request,config,detach,progress:dialog ? uiMessage(kind === 'delete' ? 'Deleting schedule …' : 'Saving schedule …') : null};
     const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && !operation.cancelled
-      && this.getScheduleState().context===context && writable();
+      && this.getScheduleState().context===context && writable()
+      && (!rooms || !plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
     this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;
     this.message=operation.progress ?? '';this.error=false;this._dismissedNotice='';if(dialog)dialog.error='';this.render();
     try {
@@ -6066,6 +6101,7 @@ function scheduleRequestConfirmed(state, request) {
       && (!request.naming || JSON.stringify(schedule.naming)===JSON.stringify(request.naming))
       && (!request.roomIds || (schedule.targetKind==='rooms' && schedule.name===request.name && schedule.time===request.time
         && JSON.stringify(schedule.days)===JSON.stringify(request.days) && schedule.mapId===request.mapId
+        && JSON.stringify(schedule.backend)===JSON.stringify(request.backend)
         && JSON.stringify(schedule.roomIds)===JSON.stringify(request.roomIds)
         && Object.entries(request.roomSettings).every(([id,settings])=>Object.entries(settings).every(([key,value])=>schedule.roomSettings?.[id]?.[key]===value))))
       && (!request.zone || (schedule.name===request.name && schedule.time===request.time
@@ -6356,12 +6392,16 @@ const scheduleCardMethods = {
     }
     return {options,rooms};
   },
+  scheduleRoomPlanEditable(dialog=this.scheduleDialog) {
+    return !!dialog?.roomPlan && (dialog.source==='ha' || !!this.nativeScheduleState().roomSelectionKnown);
+  },
   scheduleRoomsHtml() {
     const dialog = this.scheduleDialog;
-    if (!dialog.roomPlan) return '';
+    if (!this.scheduleRoomPlanEditable(dialog)) return '';
     const {options,rooms} = this.scheduleEditorRooms();
     const disabled = !!this.scheduleSending || !this.scheduleDialogWritable() || !options;
     const modern = this.config.theme === 'modern';
+    const ordered=this.getRoomPlanningState?.()?.ordered !== false;
     const rows = rooms.map((room,index) => {
       const id = room.roomId, selected = dialog.roomPlan.roomIds.includes(id);
       const values = {...dialog.schedule.roomSettings?.[id],...dialog.roomPlan.settings[id]};
@@ -6379,7 +6419,7 @@ const scheduleCardMethods = {
       }).join('');
       const appearance = this.colorsForRoom(room, index, dialog.schedule.mapId ?? this.roomColorMapId, values.cleaning_mode ?? null);
       return `<section class="room ${selected ? 'selected' : ''} ${open ? 'open' : ''}" role="listitem" ${appearance.colors.length === 2 ? 'data-room-split' : ''} data-schedule-plan-room="${id}" style="${this.roomColorStyle(appearance)};--room-row:${index+1}"><div class="room-head">
-        <label class="pick"><input type="checkbox" data-schedule-room-toggle="${id}" data-focus="schedule-room-select-${id}" aria-label="${this.ht('Select {name}',{name:room.name})}" ${selected ? 'checked' : ''} ${disabled || (!room.editable && !selected) ? 'disabled' : ''}><span class="selection-circle" aria-hidden="true">${selected ? dialog.roomPlan.roomIds.indexOf(id)+1 : ''}</span></label>
+        <label class="pick"><input type="checkbox" data-schedule-room-toggle="${id}" data-focus="schedule-room-select-${id}" aria-label="${this.ht('Select {name}',{name:room.name})}" ${selected ? 'checked' : ''} ${disabled || (!room.editable && !selected) ? 'disabled' : ''}><span class="selection-circle" aria-hidden="true">${selected ? ordered ? dialog.roomPlan.roomIds.indexOf(id)+1 : '&#10003;' : ''}</span></label>
         <button class="room-settings-toggle schedule-room-summary" data-schedule-room="${id}" data-schedule-room-action="expand" data-focus="schedule-room-${id}" aria-expanded="${open}" aria-controls="schedule-room-fields-${id}" ${disabled || !room.editable ? 'disabled' : ''}><span class="room-settings-copy"><strong class="name">${escapeHtml(room.name)}</strong><small class="summary">${this.ht(values.cleaning_mode || 'Stored settings not reported')}</small></span><span aria-hidden="true">${open ? '&#8963;' : '&#8250;'}</span></button>
         </div><div class="fields schedule-room-fields" id="schedule-room-fields-${id}" ${open ? '' : 'hidden'}>${fields}</div></section>`;
     }).join('');
@@ -6447,8 +6487,8 @@ const scheduleCardMethods = {
         : (this.scheduleDialog.zoneKind!=='saved' && (!!this.scheduleDialog.timePicker || !this.scheduleDialog.days.length || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(this.scheduleDialog.time)))
           || (this.scheduleDialog.source === 'ha' && (this.scheduleDialog.targetKind==='rooms'? !this.haRoomDialogReady():!this.scheduleDialog.name.trim() || !this.scheduleDialog.zoneReady
             || (this.scheduleDialog.zoneKind!=='saved' && !this.scheduleDialog.zoneLabel?.trim())))
-          || (this.scheduleDialog.roomPlan && !this.scheduleDialog.roomPlan.roomIds.length)
-          || ((this.scheduleDialog.roomsChanged || this.scheduleDialog.id === undefined) && this.scheduleDialog.roomPlan && !this.adapter.scheduleRoomOptions?.(this._hass,this.registry,this.config,this.scheduleDialog.schedule)));
+          || (this.scheduleRoomPlanEditable() && !this.scheduleDialog.roomPlan.roomIds.length)
+          || ((this.scheduleDialog.roomsChanged || this.scheduleDialog.id === undefined) && this.scheduleRoomPlanEditable() && !this.adapter.scheduleRoomOptions?.(this._hass,this.registry,this.config,this.scheduleDialog.schedule)));
     this.updateScheduleTimePicker();
     if (this.scheduleDialog?.roomPlan) this.positionModernPointer();
     const panel = this.shadowRoot.querySelector('.schedule-dialog');
@@ -6505,7 +6545,7 @@ const scheduleCardMethods = {
       ...(id===undefined && this.haRoomScheduleSupport?.()?{haCreateId:newHaRoomId()}:{}),
       selected:[...this.selected], rooms:this.selected.map(entity => this.model.rooms.find(room => roomKey(room) === entity)?.name ?? entity),
       draft:structuredClone(this.settingDraft), context:id === undefined ? this.draftContext : context, config:this.config };
-    if (schedule?.roomIds && this.adapter.scheduleRoomOptions) {
+    if (schedule?.roomIds && this.adapter.scheduleRoomOptions && this.nativeScheduleState().roomSelectionKnown) {
       Object.assign(this.scheduleDialog, {schedule:structuredClone(schedule), roomPlan:{roomIds:[...schedule.roomIds],settings:{}},
         roomNames:Object.fromEntries(schedule.roomIds.map((roomId,index) => [roomId,schedule.rooms[index]])), roomsChanged:false});
     } else if (id === undefined && (state.creationUsesSelectedRooms || this.haRoomScheduleSupport?.()) && this.adapter.scheduleRoomOptions) {
@@ -6516,7 +6556,8 @@ const scheduleCardMethods = {
         roomPlan:{roomIds,settings:structuredClone(this.settingDraft)},roomNames:Object.fromEntries(rooms.map(room => [room.roomId,room.name])),
         roomEntities:Object.fromEntries(rooms.map(room => [room.roomId,roomKey(room)])),roomsChanged:false});
     }
-    if(id===undefined && !this.nativeScheduleState().writable && this.haRoomScheduleWritable?.())this.scheduleDialog.source='ha';
+    if(id===undefined && (!this.nativeScheduleState().writable || this.nativeScheduleState().createSupported===false)
+      && this.haRoomScheduleWritable?.())this.scheduleDialog.source='ha';
     this.render();
     this.shadowRoot.querySelector(mode === 'delete' ? '[data-focus="schedule-cancel"]' : '[data-focus="schedule-mon"]')?.focus({preventScroll:true});
   },
@@ -6699,7 +6740,8 @@ const scheduleCardMethods = {
     if (this._previewDialog || this.busy || this._mapRequest || this.scheduleSending || this.view.active || !this.isConnected) return;
     const dialog = enabled === undefined ? this.scheduleDialog : null;
     if (!dialog && enabled === undefined) return;
-    if (dialog?.mode !== 'delete' && (dialog?.timePicker || (dialog?.roomPlan && !dialog.roomPlan.roomIds.length))) return;
+    const useRoomPlan=this.scheduleRoomPlanEditable(dialog);
+    if (dialog?.mode !== 'delete' && (dialog?.timePicker || (useRoomPlan && !dialog.roomPlan.roomIds.length))) return;
     if (dialog && dialog.config !== this.config) return;
     const config = this.config, detach = this._detachRevision, state = this.getScheduleState();
     const request = {kind:!dialog ? 'toggle' : dialog.mode === 'delete' ? 'delete' : dialog.id === undefined ? 'create' : 'edit',id:dialog?.id ?? id,
@@ -6725,9 +6767,9 @@ const scheduleCardMethods = {
       if (dialog?.mode === 'delete') await this.adapter.deleteSchedule({hass:this._hass, registry:this.registry, config, id:dialog.id});
       else await this.adapter.setSchedule({hass:this._hass, registry:this.registry, config,
         ...(dialog ? {id:dialog.id, days:[...dialog.days], time:dialog.time,
-          selected:dialog.id === undefined && dialog.roomPlan ? dialog.roomPlan.roomIds.map(roomId => dialog.roomEntities[roomId]) : dialog.selected,
-          draft:dialog.id === undefined && dialog.roomPlan ? this.scheduleRoomPlanPayload().settings : dialog.draft, context:dialog.context,
-          ...(dialog.roomsChanged ? {roomPlan:this.scheduleRoomPlanPayload()} : {})} : {id, enabled})});
+          selected:dialog.id === undefined && useRoomPlan ? dialog.roomPlan.roomIds.map(roomId => dialog.roomEntities[roomId]) : dialog.selected,
+          draft:dialog.id === undefined && useRoomPlan ? this.scheduleRoomPlanPayload().settings : dialog.draft, context:dialog.context,
+          ...(useRoomPlan && dialog.roomsChanged ? {roomPlan:this.scheduleRoomPlanPayload()} : {})} : {id, enabled})});
       if (!current()) return;
       this.scheduleDialog = null;
       this.render();

@@ -248,7 +248,7 @@ function startBlockReason(hass, entity, registry = []) {
   const raw = state.attributes?.raw_state;
   // FULL_CLEAN_FINISHED means the job ended, not that the return trip ended.
   // Require resting/charging telemetry and a compatible HA state together.
-  if (!['INACTIVE_CHARGED','INACTIVE_CHARGING'].includes(raw)) return 'Waiting for the robot to be ready';
+  if (!['INACTIVE_CHARGED','INACTIVE_CHARGING','INACTIVE_DISCHARGING'].includes(raw)) return 'Waiting for the robot to be ready';
   return ['docked','idle'].includes(state.state) ? null : 'Waiting for the robot to be ready';
 }
 function cleaningView(hass, entity, pendingStart = false, registry = []) {
@@ -393,9 +393,36 @@ function zonePlanAction(plan) {
   return {action:`${DOMAIN}.start_target_clean`,data:{device_id:plan.backend.deviceId,map_id:plan.mapId,rectangle:plan.rectangle,
     cleaning_mode:s.clean_type,vacuum_power:s.cleaning_strategy,water_level:s.water_level,mop_passes:s.mop_passes,dry_passes:s.dry_passes}};
 }
-function zonePlanReadinessTemplate(plan) {
+function planReadinessTemplate(plan, rooms = false) {
   const {deviceId,mapEntity,dockEntity}=plan.backend, vacuum=plan.vacuum;
-  return `{{ device_id('${vacuum}') == '${deviceId}' and device_id('${mapEntity}') == '${deviceId}' and device_id('${dockEntity}') == '${deviceId}' and states('${vacuum}') in ['docked', 'idle'] and state_attr('${vacuum}', 'raw_state') in ['INACTIVE_CHARGED', 'INACTIVE_CHARGING', 'INACTIVE_DISCHARGING'] and state_attr('${vacuum}', 'ready_to_start') != false and states('${mapEntity}') not in ['unknown', 'unavailable'] and state_attr('${mapEntity}', 'map_id') | string == '${plan.mapId}' and states('${dockEntity}') in ['IDLE', 'DOCKED', 'DRYING_MOP'] }}`;
+  // Current hass-dyson also reports a fully charged docked robot as discharging.
+  const raw="['INACTIVE_CHARGED', 'INACTIVE_CHARGING', 'INACTIVE_DISCHARGING']";
+  const dock=rooms ? "['IDLE', 'DRYING_MOP']" : "['IDLE', 'DOCKED', 'DRYING_MOP']";
+  return `{{ device_id('${vacuum}') == '${deviceId}' and device_id('${mapEntity}') == '${deviceId}' and device_id('${dockEntity}') == '${deviceId}' and states('${vacuum}') in ['docked', 'idle'] and state_attr('${vacuum}', 'raw_state') in ${raw} and state_attr('${vacuum}', 'ready_to_start') != false and states('${mapEntity}') not in ['unknown', 'unavailable'] and state_attr('${mapEntity}', 'map_id') | string == '${plan.mapId}' and states('${dockEntity}') in ${dock} }}`;
+}
+function zonePlanReadinessTemplate(plan) { return planReadinessTemplate(plan); }
+function roomPlanReadinessTemplate(plan) { return planReadinessTemplate(plan,true); }
+function supportsHaRoomSchedules(hass, registry, entity) {
+  return !!zonePlanContext(hass,registry,entity) && !!hass?.services?.[DOMAIN]?.set_room_cleaning_modes
+    && !!hass?.services?.[DOMAIN]?.start_zone_clean;
+}
+function scheduleRoomOptions(hass, registry, config, schedule) {
+  if (!schedule?.mapId || schedule.mapId !== roomMap(hass,registry,config.entity)) return null;
+  const model=discover(hass,registry,config);
+  return model.rooms.filter(room=>room.available && !room.excluded && room.roomId
+    && model.rooms.filter(other=>other.roomId===room.roomId).length===1);
+}
+function roomPlanActions(plan) {
+  const room_modes=Object.fromEntries(plan.roomIds.map(id=>[id,Object.fromEntries(Object.entries(plan.roomSettings[id]).map(([key,value])=>{
+    const field=fields[key], option=field && Object.keys(field[2]).find(native=>field[2][native]===value);
+    if (option === undefined) throw new UiError('Choose a name, weekdays, time and valid rooms with cleaning settings.');
+    return [field[0],key==='mop_repetitions'?Number(option.slice(0,-1)):option];
+  }))]));
+  return [
+    {action:`${DOMAIN}.set_room_cleaning_modes`,data:{device_id:plan.backend.deviceId,room_modes}},
+    {condition:'template',value_template:roomPlanReadinessTemplate(plan)},
+    {action:`${DOMAIN}.start_zone_clean`,data:{device_id:plan.backend.deviceId,map:plan.mapId,zones:plan.roomIds}},
+  ];
 }
 function zoneActionData(request) {
   const backend=request.backend;
@@ -562,7 +589,7 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
     return presentation;
   },
   resetDraftOnContextChange:true, mapSelectionState:reportedMapState,
-  scheduleState, setSchedule, deleteSchedule,
+  scheduleState, setSchedule, deleteSchedule, supportsHaRoomSchedules, scheduleRoomOptions, roomPlanActions, roomPlanReadinessTemplate,
   usesDockTimer:true, supportsDryingCancellation:false,
   vacuumEntries, cameraEntries, roomContext, discover, sendRoomDraft,
   defaultEntity:hass => vacuumEntries(Object.values(hass.entities ?? {}))[0]?.entity_id ?? '',

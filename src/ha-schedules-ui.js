@@ -13,8 +13,9 @@ export const haScheduleCardMethods = {
     return this.haZoneScheduleSupport() && this._hass.user?.is_admin === true && this._hass.connected !== false && !this._previewDialog;
   },
   haRoomScheduleSupport() {
-    return typeof this._hass?.callApi==='function' && this.adapter.id==='dyson_spot_scrub'
-      && !!this._hass.services?.dyson_spot_scrub?.start_rooms_with_settings && typeof this.adapter.scheduleRoomOptions==='function';
+    return typeof this._hass?.callApi==='function' && typeof this.adapter.scheduleRoomOptions==='function'
+      && (this.adapter.supportsHaRoomSchedules?.(this._hass,this.registry,this.config.entity)
+        ?? (this.adapter.id==='dyson_spot_scrub' && !!this._hass.services?.dyson_spot_scrub?.start_rooms_with_settings));
   },
   haRoomScheduleWritable() {
     return this.haRoomScheduleSupport() && this._hass.user?.is_admin===true && this._hass.connected!==false && !this._previewDialog;
@@ -68,7 +69,8 @@ export const haScheduleCardMethods = {
       });
       roomSettings[id]=Object.fromEntries(entries);rooms.push(room.name);
     }
-    return validateHaRoomPlan({vacuum:this.config.entity,mapId:dialog.schedule.mapId,name:dialog.name,days:dialog.days,time:dialog.time,roomIds,roomSettings,rooms,naming:this.haScheduleNamingFromDialog()});
+    return validateHaRoomPlan({vacuum:this.config.entity,mapId:dialog.schedule.mapId,name:dialog.name,days:dialog.days,time:dialog.time,roomIds,roomSettings,rooms,naming:this.haScheduleNamingFromDialog(),
+      ...(this.adapter.zonePlanContext?{backend:this.adapter.zonePlanContext(this._hass,this.registry,this.config.entity)}:{})});
   },
   haRoomDialogReady(){try{this.haRoomPlanFromDialog();return true;}catch{return false;}},
   openHaRoomSchedule(id,mode='edit') {
@@ -247,10 +249,11 @@ export const haScheduleCardMethods = {
     const config=this.config,detach=this._detachRevision,context=this.getScheduleState().context;
     const request={source:'ha',kind,id:dialog?.id ?? id ?? dialog?.haCreateId,context,...(kind==='create'?{enabled:true}:{}),
       ...(kind === 'toggle' ? {enabled} : kind === 'delete' ? {} : {name:plan.name,naming:plan.naming,days:plan.days,time:plan.time,
-        ...(rooms?{roomIds:plan.roomIds,roomSettings:plan.roomSettings,mapId:plan.mapId}:{zone:plan})})};
+        ...(rooms?{roomIds:plan.roomIds,roomSettings:plan.roomSettings,mapId:plan.mapId,backend:plan.backend}:{zone:plan})})};
     const operation={request,config,detach,progress:dialog ? uiMessage(kind === 'delete' ? 'Deleting schedule …' : 'Saving schedule …') : null};
     const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && !operation.cancelled
-      && this.getScheduleState().context===context && writable();
+      && this.getScheduleState().context===context && writable()
+      && (!rooms || !plan?.backend || this.adapter.zonePlanMatches(this._hass,this.registry,plan));
     this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;
     this.message=operation.progress ?? '';this.error=false;this._dismissedNotice='';if(dialog)dialog.error='';this.render();
     try {
