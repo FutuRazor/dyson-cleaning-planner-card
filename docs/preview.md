@@ -25,7 +25,7 @@ or reloading the page.
   there also selects its matching simulated device.
 - **Simulation details:** shows local action requests. It is collapsed by default.
 
-### Try room colours in v1.10.2
+### Try room colours in v1.12.0
 
 Open **Configure card → Rooms in this card → Room colours**. Standard keeps the
 original palette. Custom room colours adds the actual per-room pickers and reset
