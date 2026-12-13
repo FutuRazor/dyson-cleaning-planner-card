@@ -1,5 +1,9 @@
 # Testing v1.11.1
 
+## Upstream R1 compatibility review - 14 December 2026
+
+Source compatibility review on 14 December: integration [PR #80](https://github.com/UNsync3D/ha-dyson-spot-scrub/pull/80), merged for v2.3.2, extends the existing saved-map select and MQTT map capability from RB05 to RB07. Upstream reports a successful R1 Nurovi integration test with v2.3.2b1 based on the owner's capture in [#79](https://github.com/UNsync3D/ha-dyson-spot-scrub/issues/79). The card's map selection uses the same `<serial>_active_map` identity, attributes and standard select action without a model gate, so the existing runtime contract is compatible. The new integration-supplied fault descriptions for 4205, 4206 and 5007 likewise flow through the existing `fault` text display. A direct R1 card hardware test remains pending; R2 remains unconfirmed upstream. README/current map guides now distinguish RB05's v2.3.0 minimum from R1's v2.3.2 minimum. Historical RB05 evidence and the independent rectangle/native-schedule restrictions retain their original scope. Card version remains v1.11.1; the checks recorded below belong to their original application validation runs.
+
 ## Current validation status - 13 December 2026
 
 Release **v1.11.1** adds native hass-dyson schedule room selection against **v0.41.0-beta.8**. Eight unit cases in `tests/hass-native-schedules.test.mjs` cover advertised-field capability detection, independent HA support, creation payload/order/settings isolation, setting-preserving edits and toggles, multi-map creation with unknown public schedule maps, incomplete/legacy summaries, rejected stale/invalid writes, capability loss and readback limited to published fields. A separate robot-map fixture reproduces both unknown-ID rejection and the unresolved shared-ID stale-map gap without claiming that the frontend can prevent it.

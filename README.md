@@ -52,7 +52,7 @@ The [experimental hass-dyson adapter](docs/hass-dyson.md) supports rooms/setting
 
 For integration developers, the [complete integration contract](docs/integration-contract.md) documents required and optional entities, registry identities, attributes, action payloads and validation. 
 
-Spot+Scrub offers a saved-map selector when the matching integration provides its Map select. The header menu is the default; map chips and per-card visibility are optional, as described [below](#saved-maps). With only one visible map that is already active, the selector is hidden. This requires **Spot+Scrub integration v2.3.0 or newer**, which includes the Map select. The [map lifecycle notes](docs/spot-scrub-maps.md) describe the interface, captured commands and live findings. Map creation, deletion and editing remain in MyDyson. Deleted maps leave the selector; cleanup of their old room entities is a separate follow-up.
+The Spot+Scrub adapter offers a saved-map selector when the integration provides its Map select: **integration v2.3.0 or newer for Spot+Scrub AI / RB05**, or **v2.3.2 or newer for R1 Nurovi / RB07**. R1 support is confirmed upstream in [PR #80](https://github.com/UNsync3D/ha-dyson-spot-scrub/pull/80); R2 support remains unconfirmed. The card detects the shared map-selection interface automatically. The header menu is the default; map chips and per-card visibility are optional, as described [below](#saved-maps). With only one visible map that is already active, the selector is hidden. The [map lifecycle notes](docs/spot-scrub-maps.md) describe the interface, captured commands and live findings. Map creation, deletion and editing remain in MyDyson. Deleted maps leave the selector; cleanup of their old room entities is a separate follow-up.
 
 Spot+Scrub integration v2.3.0 also supplies the camera-bounds correction, new-room discovery after mapping and descriptions/readiness handling for placement warnings 2509/2510. These companion fixes require updating the integration, not just this card. A newly selected map may briefly have an empty room list until its data arrives; cleaning settings remain unavailable until the robot reports them.
 
@@ -139,6 +139,8 @@ Update through Marketplace (or HACS on older Home Assistant versions), or replac
 ## Using the card
 
 ### Saved maps
+
+With the Spot+Scrub adapter, saved-map selection requires **integration v2.3.0 or newer for Spot+Scrub AI / RB05**, or **v2.3.2 or newer for R1 Nurovi**. R1 support is confirmed upstream; R2 support remains unconfirmed. Both supported models use the same map-selection interface already understood by the card.
 
 With a supported integration and at least two known maps, the visual editor shows **Maps in this card**. Choose **Header button** (the default) or **Map chips**, then check the maps to display. Use the up/down arrows to change their display order in both styles. Chips wrap above Rooms, Zone and Schedules and highlight the reported active map. A pending switch shows a spinner in the target chip and locks the other controls until confirmation.
 
