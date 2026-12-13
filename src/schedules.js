@@ -106,8 +106,10 @@ export function scheduleRequestConfirmed(state, request) {
     if (request.enabled !== undefined && schedule.enabled !== request.enabled) return false;
     if (request.time !== undefined && schedule.time !== request.time) return false;
     if (request.days && weekdays.some(day => schedule.days.includes(day) !== request.days.includes(day))) return false;
-    if (request.roomIds && (JSON.stringify(schedule.roomIds) !== JSON.stringify(request.roomIds) || schedule.mapId !== request.mapId)) return false;
-    return Object.entries(request.roomSettings ?? {}).every(([id,settings]) =>
+    if (request.roomIds && (schedule.roomSelectionKnown === false || schedule.roomSelectionComplete === false
+      || JSON.stringify(schedule.roomIds) !== JSON.stringify(request.roomIds)
+      || (schedule.roomMapKnown !== false && schedule.mapId !== request.mapId))) return false;
+    return state.roomSettingsKnown === false || Object.entries(request.roomSettings ?? {}).every(([id,settings]) =>
       Object.entries(settings).every(([key,value]) => schedule.roomSettings?.[id]?.[key] === value));
   };
   if (request.kind === 'create') return state.schedules.filter(schedule => (schedule.source??'dyson')==='dyson'
@@ -394,7 +396,7 @@ export const scheduleCardMethods = {
     const {options,rooms} = this.scheduleEditorRooms();
     const disabled = !!this.scheduleSending || !this.scheduleDialogWritable() || !options;
     const modern = this.config.theme === 'modern';
-    const ordered=this.getRoomPlanningState?.()?.ordered !== false;
+    const ordered=(dialog.source==='ha' || this.nativeScheduleState().roomSelectionOrdered!==false) && this.getRoomPlanningState?.()?.ordered !== false;
     const rows = rooms.map((room,index) => {
       const id = room.roomId, selected = dialog.roomPlan.roomIds.includes(id);
       const values = {...dialog.schedule.roomSettings?.[id],...dialog.roomPlan.settings[id]};
@@ -535,10 +537,11 @@ export const scheduleCardMethods = {
     }
     this.closeScheduleMenu();
     this.scheduleDialog = { id, source:'dyson',targetKind:'rooms',name:'',nameMode:'auto',mode, days:schedule ? [...schedule.days] : [], time:schedule?.time ?? '',
+      requiresNativeRoomSelection:!!state.creationUsesSelectedRooms && mode!=='delete' && (id===undefined || schedule?.roomPlanEditable!==false),
       ...(id===undefined && this.haRoomScheduleSupport?.()?{haCreateId:newHaRoomId()}:{}),
       selected:[...this.selected], rooms:this.selected.map(entity => this.model.rooms.find(room => roomKey(room) === entity)?.name ?? entity),
       draft:structuredClone(this.settingDraft), context:id === undefined ? this.draftContext : context, config:this.config };
-    if (schedule?.roomIds && this.adapter.scheduleRoomOptions && this.nativeScheduleState().roomSelectionKnown) {
+    if (schedule?.roomIds && schedule.roomPlanEditable !== false && this.adapter.scheduleRoomOptions && this.nativeScheduleState().roomSelectionKnown) {
       Object.assign(this.scheduleDialog, {schedule:structuredClone(schedule), roomPlan:{roomIds:[...schedule.roomIds],settings:{}},
         roomNames:Object.fromEntries(schedule.roomIds.map((roomId,index) => [roomId,schedule.rooms[index]])), roomsChanged:false});
     } else if (id === undefined && (state.creationUsesSelectedRooms || this.haRoomScheduleSupport?.()) && this.adapter.scheduleRoomOptions) {
@@ -733,6 +736,7 @@ export const scheduleCardMethods = {
     if (this._previewDialog || this.busy || this._mapRequest || this.scheduleSending || this.view.active || !this.isConnected) return;
     const dialog = enabled === undefined ? this.scheduleDialog : null;
     if (!dialog && enabled === undefined) return;
+    if (dialog && !this.scheduleDialogWritable()) return;
     const useRoomPlan=this.scheduleRoomPlanEditable(dialog);
     if (dialog?.mode !== 'delete' && (dialog?.timePicker || (useRoomPlan && !dialog.roomPlan.roomIds.length))) return;
     if (dialog && dialog.config !== this.config) return;

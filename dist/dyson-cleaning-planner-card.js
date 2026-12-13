@@ -1,4 +1,4 @@
-/* Dyson Cleaning Planner Card v1.11.0 | MIT */
+/* Dyson Cleaning Planner Card v1.11.1 | MIT */
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 const en = {
   "Some HA schedules need attention in Home Assistant.": "Some HA schedules need attention in Home Assistant.",
@@ -4018,6 +4018,7 @@ function scheduleState(hass, registry, entity) {
   const sensor = pick(entries, serial, 'sensor', 'jdm_schedules');
   const state = hass?.states?.[sensor];
   const supported = !!sensor && !!hass?.services?.[DOMAIN]?.set_robot_schedule;
+  const explicitRooms = Object.hasOwn(hass?.services?.[DOMAIN]?.set_robot_schedule?.fields ?? {}, 'rooms');
   const raw = state?.attributes?.schedules;
   const valid = Array.isArray(raw) && raw.every(s => s && Number.isSafeInteger(s.schedule_id) && s.schedule_id >= 0
     && typeof s.enabled === 'boolean' && Array.isArray(s.days) && s.days.length > 0
@@ -4030,7 +4031,9 @@ function scheduleState(hass, registry, entity) {
   // safe colour identity; the robot's current map cannot identify old orders.
   const scheduleMapId = catalogue.multiMap ? null : roomMap(hass,registry,entity);
   return { supported, available:readable, writable:readable && !!deviceId && available(hass?.states?.[entity]),
-    createSupported:!catalogue.multiMap,
+    createSupported:explicitRooms || !catalogue.multiMap,
+    createReady:readable && !!deviceId && available(hass?.states?.[entity]) && !!roomMap(hass,registry,entity)
+      && state.attributes.in_sync !== false,
     deleteSupported:supported && !!hass?.services?.[DOMAIN]?.delete_robot_schedule,
     schedules:readable ? raw.map(s => {
       // Older versions list every preference row. Trust selected-room names
@@ -4040,15 +4043,17 @@ function scheduleState(hass, registry, entity) {
         && new Set(s.room_ids).size === s.room_ids.length && s.rooms.every(name => name.trim());
       return { id:s.schedule_id, enabled:s.enabled, days:[...s.days], time:s.time, rooms:[...s.rooms], repeat:s.repeat,
         roomSelectionKnown:known, roomSelectionComplete:known ? s.room_selection_complete : undefined,
-        roomIds:known ? s.room_ids.map(String) : undefined, mapId:scheduleMapId, roomMapKnown:!!scheduleMapId };
+        roomIds:known ? s.room_ids.map(String) : undefined, mapId:scheduleMapId, roomMapKnown:!!scheduleMapId,
+        roomPlanEditable:explicitRooms && known && s.room_selection_complete && !!scheduleMapId };
     }) : [],
     inSync:state?.attributes?.in_sync, robotTotal:state?.attributes?.robot_total,
     enabledCount:readable && state.attributes.in_sync === true ? raw.filter(schedule => schedule.enabled).length : null,
-    // Per-order metadata enables display without enabling room-plan editing.
-    // Creation still inherits the robot's stored selection, even on new builds.
-    roomSelectionKnown:false, creationUsesStoredRooms:true, deviceId };
+    // Detect the action contract, not the integration's version or read metadata.
+    // Upstream still omits schedule map IDs and saved per-room settings.
+    roomSelectionKnown:explicitRooms, creationUsesSelectedRooms:explicitRooms, creationUsesStoredRooms:!explicitRooms,
+    roomSettingsKnown:false, roomSelectionOrdered:false, context:roomContext(hass,entity,registry), deviceId };
 }
-async function setSchedule({ hass, registry, config, id, days, time, enabled, draft = {}, context }) {
+async function setSchedule({ hass, registry, config, id, days, time, enabled, selected = [], draft = {}, context, roomPlan }) {
   const state = scheduleState(hass, registry, config.entity);
   if (!state.writable) throw new UiError('Schedules are unavailable. Check the robot connection and integration.');
   const data = { device_id:state.deviceId };
@@ -4065,16 +4070,36 @@ async function setSchedule({ hass, registry, config, id, days, time, enabled, dr
     if (typeof enabled !== 'boolean') throw new UiError('Invalid schedule state.');
     data.enabled = enabled;
   }
-  if (id === undefined) {
+  if (id === undefined || roomPlan !== undefined) {
     if (!state.createSupported) throw new UiError('Schedule creation is unavailable with multiple maps. Use MyDyson.');
+    if (roomPlan !== undefined && !state.roomSelectionKnown) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
     if (context !== roomContext(hass, config.entity, registry)) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
+    const schedule = state.schedules.find(s => s.id === id);
+    if (id !== undefined && (!schedule.roomPlanEditable || !scheduleRoomOptions(hass,registry,config,schedule))) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
     const model = discover(hass, registry, config);
     if (!model.mapId || !model.rooms.length) throw new UiError('The room map is unavailable or ambiguous. Refresh rooms and check the integration.');
-    const native = {};
-    for (const [roomId, values] of Object.entries(draft)) {
+    const resolve = roomId => {
       const matches = model.rooms.filter(r => r.roomId === roomId);
       const room = matches.length === 1 && matches[0];
       if (!room?.available || room.excluded) throw new UiError('A room in your draft is unavailable or ambiguous. Review or discard the draft.');
+      return room;
+    };
+    let roomIds;
+    if (state.roomSelectionKnown) {
+      if (state.inSync === false) throw new UiError('The schedule list may be incomplete. Turn each schedule off and on in MyDyson while the integration is connected.');
+      roomIds = id !== undefined ? roomPlan?.roomIds : selected.map(key => {
+        const room = model.rooms.find(room => roomKey(room) === key);
+        return room?.roomId;
+      });
+      if (!Array.isArray(roomIds) || !roomIds.length || roomIds.some(roomId => typeof roomId !== 'string' || !/^\d+$/.test(roomId))
+          || new Set(roomIds).size !== roomIds.length) throw new UiError('Select at least one room without duplicates.');
+      for (const roomId of roomIds) if (id === undefined || !schedule.roomIds.includes(roomId)) resolve(roomId);
+      data.rooms = [...roomIds];
+    }
+    const native = {};
+    for (const [roomId, values] of Object.entries(id === undefined ? draft : roomPlan.settings ?? {})) {
+      if (roomIds && !roomIds.includes(roomId)) throw new UiError('A room in your draft is unavailable or ambiguous. Review or discard the draft.');
+      const room = resolve(roomId);
       for (const [key, value] of Object.entries(values)) {
         const field = room.settings[key], mapping = fields[key];
         if (!mapping || !field?.available || !field.options.includes(value)) throw new UiError('A room in your draft is unavailable or ambiguous. Review or discard the draft.');
@@ -5784,7 +5809,8 @@ const haScheduleCardMethods = {
   scheduleCanEdit(schedule) { return schedule?.source === 'ha' ? !!schedule.editable : !!this.nativeScheduleState().writable; },
   scheduleCanDelete(schedule) { return schedule?.source === 'ha' ? !!schedule.deleteSupported : !!this.nativeScheduleState().deleteSupported && !!this.nativeScheduleState().writable; },
   scheduleDialogWritable() {
-    return this.scheduleDialog?.source === 'ha' ? this.scheduleDialog.targetKind==='rooms'?this.haRoomScheduleWritable():this.haZoneScheduleWritable() : !!this.nativeScheduleState().writable;
+    return this.scheduleDialog?.source === 'ha' ? this.scheduleDialog.targetKind==='rooms'?this.haRoomScheduleWritable():this.haZoneScheduleWritable()
+      : !!this.nativeScheduleState().writable && (!this.scheduleDialog?.requiresNativeRoomSelection || !!this.nativeScheduleState().roomSelectionKnown);
   },
   openHaZoneSchedule(id, zonePlan, mode = 'edit', zoneKind = 'schedule') {
     if (!this.haZoneScheduleWritable() || this.busy || this._mapRequest || this.scheduleSending || this.view.active || !this.isConnected) return;
@@ -6208,8 +6234,10 @@ function scheduleRequestConfirmed(state, request) {
     if (request.enabled !== undefined && schedule.enabled !== request.enabled) return false;
     if (request.time !== undefined && schedule.time !== request.time) return false;
     if (request.days && weekdays.some(day => schedule.days.includes(day) !== request.days.includes(day))) return false;
-    if (request.roomIds && (JSON.stringify(schedule.roomIds) !== JSON.stringify(request.roomIds) || schedule.mapId !== request.mapId)) return false;
-    return Object.entries(request.roomSettings ?? {}).every(([id,settings]) =>
+    if (request.roomIds && (schedule.roomSelectionKnown === false || schedule.roomSelectionComplete === false
+      || JSON.stringify(schedule.roomIds) !== JSON.stringify(request.roomIds)
+      || (schedule.roomMapKnown !== false && schedule.mapId !== request.mapId))) return false;
+    return state.roomSettingsKnown === false || Object.entries(request.roomSettings ?? {}).every(([id,settings]) =>
       Object.entries(settings).every(([key,value]) => schedule.roomSettings?.[id]?.[key] === value));
   };
   if (request.kind === 'create') return state.schedules.filter(schedule => (schedule.source??'dyson')==='dyson'
@@ -6496,7 +6524,7 @@ const scheduleCardMethods = {
     const {options,rooms} = this.scheduleEditorRooms();
     const disabled = !!this.scheduleSending || !this.scheduleDialogWritable() || !options;
     const modern = this.config.theme === 'modern';
-    const ordered=this.getRoomPlanningState?.()?.ordered !== false;
+    const ordered=(dialog.source==='ha' || this.nativeScheduleState().roomSelectionOrdered!==false) && this.getRoomPlanningState?.()?.ordered !== false;
     const rows = rooms.map((room,index) => {
       const id = room.roomId, selected = dialog.roomPlan.roomIds.includes(id);
       const values = {...dialog.schedule.roomSettings?.[id],...dialog.roomPlan.settings[id]};
@@ -6637,10 +6665,11 @@ const scheduleCardMethods = {
     }
     this.closeScheduleMenu();
     this.scheduleDialog = { id, source:'dyson',targetKind:'rooms',name:'',nameMode:'auto',mode, days:schedule ? [...schedule.days] : [], time:schedule?.time ?? '',
+      requiresNativeRoomSelection:!!state.creationUsesSelectedRooms && mode!=='delete' && (id===undefined || schedule?.roomPlanEditable!==false),
       ...(id===undefined && this.haRoomScheduleSupport?.()?{haCreateId:newHaRoomId()}:{}),
       selected:[...this.selected], rooms:this.selected.map(entity => this.model.rooms.find(room => roomKey(room) === entity)?.name ?? entity),
       draft:structuredClone(this.settingDraft), context:id === undefined ? this.draftContext : context, config:this.config };
-    if (schedule?.roomIds && this.adapter.scheduleRoomOptions && this.nativeScheduleState().roomSelectionKnown) {
+    if (schedule?.roomIds && schedule.roomPlanEditable !== false && this.adapter.scheduleRoomOptions && this.nativeScheduleState().roomSelectionKnown) {
       Object.assign(this.scheduleDialog, {schedule:structuredClone(schedule), roomPlan:{roomIds:[...schedule.roomIds],settings:{}},
         roomNames:Object.fromEntries(schedule.roomIds.map((roomId,index) => [roomId,schedule.rooms[index]])), roomsChanged:false});
     } else if (id === undefined && (state.creationUsesSelectedRooms || this.haRoomScheduleSupport?.()) && this.adapter.scheduleRoomOptions) {
@@ -6835,6 +6864,7 @@ const scheduleCardMethods = {
     if (this._previewDialog || this.busy || this._mapRequest || this.scheduleSending || this.view.active || !this.isConnected) return;
     const dialog = enabled === undefined ? this.scheduleDialog : null;
     if (!dialog && enabled === undefined) return;
+    if (dialog && !this.scheduleDialogWritable()) return;
     const useRoomPlan=this.scheduleRoomPlanEditable(dialog);
     if (dialog?.mode !== 'delete' && (dialog?.timePicker || (useRoomPlan && !dialog.roomPlan.roomIds.length))) return;
     if (dialog && dialog.config !== this.config) return;

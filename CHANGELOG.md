@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.11.1
+
+- Add explicit native Dyson schedule room selection for hass-dyson v0.41.0-beta.8 through the existing room/settings editor. Detect the action's `rooms` field, send selected native IDs and translated settings in one schedule-only call, and preserve the legacy stored-selection path on older versions.
+- Permit native creation with multiple reported maps. Keep room editing limited to complete selections with one unambiguous known map; preserve time/day editing, toggles, enabled state and unlisted settings elsewhere. Use checkmarks until physical native schedule order is verified.
+- Confirm complete selected-room readback without inventing unpublished map IDs or saved settings. Reject changed frontend map/context and capability loss; document the unresolved stale-map/shared-room-ID backend gap and pending live map-assignment tests.
+- Align current release metadata and documentation to v1.11.1. Validate with 427 unit tests, the rebuilt bundle and smoke check, a dedicated Modern/Classic 320/900 px browser flow and four existing schedule browser regressions. Maintainer live testing confirms upstream room-selection support, creation/MyDyson visibility when schedules exist only on the active map, a subsequent native schedule edit and functional toggles during drift. MQTT evidence establishes map-specific robot summaries conflicting with beta 8's device-wide synchronization check: plans on both maps, or only on another inactive map, block further creation and cannot be resynchronized by toggling. Physical execution and the detailed native room/settings matrix are pending.
+
 ## v1.11.0
 
 - Add experimental hass-dyson rectangle cleaning through the existing zone editor, with calibrated floor plans, all quarter-turn orientations and the target-clean action. Support hass-dyson v0.41.0-beta.5 or newer; recommend beta 7 for persistent calibration and prompt floor-plan updates after map changes.
