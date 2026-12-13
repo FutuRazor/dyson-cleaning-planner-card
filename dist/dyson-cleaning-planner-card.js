@@ -1,4 +1,4 @@
-/* Dyson Cleaning Planner Card v1.12.0 | MIT */
+/* Dyson Cleaning Planner Card v1.11.0 | MIT */
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 const en = {
   "Some HA schedules need attention in Home Assistant.": "Some HA schedules need attention in Home Assistant.",

@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.12.0
+## v1.11.0
 
 - Add experimental hass-dyson rectangle cleaning through the existing zone editor, with calibrated floor plans, all quarter-turn orientations and the target-clean action. Support hass-dyson v0.41.0-beta.5 or newer; recommend beta 7 for persistent calibration and prompt floor-plan updates after map changes.
 - Extend YAML export, saved-zone scripts and HA zone schedules to hass-dyson with explicit device/map identities and runtime readiness checks. Keep the combined vacuum/mop coverage image for cleaning sessions.
