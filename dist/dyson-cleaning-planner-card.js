@@ -4018,6 +4018,10 @@ function robotTelemetry(hass, entity, camera, registry = []) {
 const unsupported = () => { throw new UiError('This action is not available for the current robot state.'); };
 // Robot schedules are discovered by registry identity, never by translated names.
 const scheduleDays = ['mon','tue','wed','thu','fri','sat','sun'];
+const scheduleMapIdentity = value => {
+  const id = typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value)) ? String(value) : '';
+  return isSavedMapId(id) ? id : null;
+};
 function scheduleState(hass, registry, entity) {
   const { entries, serial, deviceId } = deviceEntries(registry, entity);
   const sensor = pick(entries, serial, 'sensor', 'jdm_schedules');
@@ -4030,31 +4034,40 @@ function scheduleState(hass, registry, entity) {
     && s.days.every(d => scheduleDays.includes(d)) && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s.time)
     && Array.isArray(s.rooms) && s.rooms.every(name => typeof name === 'string'))
     && new Set(raw.map(s => s.schedule_id)).size === raw.length;
-  const readable = supported && hass?.connected !== false && available(state) && valid;
   const catalogue = mapCatalogue(hass,registry,entity);
-  // Schedule metadata has no map ID. Only a single known map can supply a
-  // safe colour identity; the robot's current map cannot identify old orders.
-  const scheduleMapId = catalogue.multiMap ? null : roomMap(hass,registry,entity);
+  const currentMap = roomMap(hass,registry,entity), attrs = state?.attributes ?? {};
+  // New builds publish both the map of the summary and each order's map. Wait
+  // for matching sensors; never apply another map's sync result or fall back
+  // to an inferred identity when a partially published descriptor is present.
+  const mapScoped = Object.hasOwn(attrs,'active_map_id') || (Array.isArray(raw) && raw.some(s => s && Object.hasOwn(s,'map_id')));
+  const scopeReady = !mapScoped || (currentMap && scheduleMapIdentity(attrs.active_map_id) === currentMap
+    && valid && raw.every(s => scheduleMapIdentity(s.map_id)));
+  const readable = supported && hass?.connected !== false && available(state) && valid && !!scopeReady;
+  const inSync = readable ? attrs.in_sync : undefined;
+  const scheduleMapId = catalogue.multiMap ? null : currentMap;
+  const visible = readable ? raw.filter(s => !mapScoped || scheduleMapIdentity(s.map_id) === currentMap) : [];
   return { supported, available:readable, writable:readable && !!deviceId && available(hass?.states?.[entity]),
+    ...(mapScoped ? {mapId:currentMap} : {}),
     createSupported:explicitRooms || !catalogue.multiMap,
     createReady:readable && !!deviceId && available(hass?.states?.[entity]) && !!roomMap(hass,registry,entity)
-      && state.attributes.in_sync !== false,
+      && inSync !== false,
     deleteSupported:supported && !!hass?.services?.[DOMAIN]?.delete_robot_schedule,
-    schedules:readable ? raw.map(s => {
+    schedules:visible.map(s => {
       // Older versions list every preference row. Trust selected-room names
       // only with the new, paired IDs and explicit completeness metadata.
       const known = typeof s.room_selection_complete === 'boolean' && Array.isArray(s.room_ids)
         && s.room_ids.length === s.rooms.length && s.room_ids.every(id => Number.isSafeInteger(id) && id >= 0)
         && new Set(s.room_ids).size === s.room_ids.length && s.rooms.every(name => name.trim());
+      const mapId = mapScoped ? scheduleMapIdentity(s.map_id) : scheduleMapId;
       return { id:s.schedule_id, enabled:s.enabled, days:[...s.days], time:s.time, rooms:[...s.rooms], repeat:s.repeat,
         roomSelectionKnown:known, roomSelectionComplete:known ? s.room_selection_complete : undefined,
-        roomIds:known ? s.room_ids.map(String) : undefined, mapId:scheduleMapId, roomMapKnown:!!scheduleMapId,
-        roomPlanEditable:explicitRooms && known && s.room_selection_complete && !!scheduleMapId };
-    }) : [],
-    inSync:state?.attributes?.in_sync, robotTotal:state?.attributes?.robot_total,
-    enabledCount:readable && state.attributes.in_sync === true ? raw.filter(schedule => schedule.enabled).length : null,
+        roomIds:known ? s.room_ids.map(String) : undefined, mapId, roomMapKnown:!!mapId,
+        roomPlanEditable:explicitRooms && known && s.room_selection_complete && !!mapId };
+    }),
+    inSync, robotTotal:readable ? attrs.robot_total : undefined,
+    enabledCount:readable && inSync === true ? visible.filter(schedule => schedule.enabled).length : null,
     // Detect the action contract, not the integration's version or read metadata.
-    // Upstream still omits schedule map IDs and saved per-room settings.
+    // Saved per-room settings remain unpublished in both action generations.
     roomSelectionKnown:explicitRooms, creationUsesSelectedRooms:explicitRooms, creationUsesStoredRooms:!explicitRooms,
     roomSettingsKnown:false, roomSelectionOrdered:false, context:roomContext(hass,entity,registry), deviceId };
 }
