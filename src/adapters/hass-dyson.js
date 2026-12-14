@@ -596,7 +596,10 @@ async function setSchedule({ hass, registry, config, id, days, time, enabled, se
   }
   if (pending.has(state.deviceId)) throw new UiError('An action for this Dyson is already running in this browser.');
   pending.add(state.deviceId);
-  try { await hass.callService(DOMAIN, 'set_robot_schedule', data); }
+  try {
+    await hass.callService(DOMAIN, 'set_robot_schedule', data);
+    return {roomSelectionWritten:Object.hasOwn(data,'rooms')};
+  }
   finally { pending.delete(state.deviceId); }
 }
 async function deleteSchedule({ hass, registry, config, id }) {

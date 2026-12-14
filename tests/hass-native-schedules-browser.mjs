@@ -109,6 +109,26 @@ try {
       room_modes:{'12':{cleaning_mode:'mop_only',hydration:'high'}}},'settings-only recovery sends no replacement room list');
     assert.deepEqual(await page.evaluate(()=>ns.plans.get(102).rooms),['10','12']);
     assert.equal(await page.evaluate(()=>ns.hass.states[ns.sensor].attributes.schedules.at(-1).enabled),false);
+
+    await menu(101,'edit');
+    await dialog.locator('[data-schedule-room="12"][data-schedule-room-action="expand"]').click();
+    await choose('12','cleaning_mode','Mop');await choose('12','water_level','High');
+    const beforeLateChange=await page.evaluate(()=>ns.calls.length);
+    await page.evaluate(()=>{
+      const call=ns.hass.callService;
+      ns.hass.callService=async(...args)=>{
+        ns.hass.callService=call;
+        const raw=ns.hass.states[ns.sensor].attributes.schedules.find(row=>row.schedule_id===101);
+        Object.assign(raw,{room_ids:[10,12],rooms:['Schlafzimmer','Wohnzimmer']});ns.plans.get(101).rooms=['10','12'];
+        return call(...args);
+      };
+      ns.onChange();
+    });
+    await confirm();
+    assert.equal(await page.evaluate(()=>ns.calls.length),beforeLateChange+1,'late external rooms do not cause retries');
+    assert.equal(await page.evaluate(()=>Object.hasOwn(ns.calls.at(-1).data,'rooms')),false);
+    assert.deepEqual(await page.evaluate(()=>ns.plans.get(101).rooms),['10','12'],'the externally added room survives settings-only saving');
+    assert.deepEqual(await page.evaluate(()=>ns.plans.get(101).settings['12']),{cleaning_mode:'mop_only',hydration:'high'});
     await menu(102,'delete');await confirm();assert.equal(await row.count(),0);
     assert.equal(await page.evaluate(()=>ns.plans.has(102)),false);
 

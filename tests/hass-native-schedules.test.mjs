@@ -15,6 +15,15 @@ function cardFor(f) {
     selected:model.rooms.map(room=>room.key),settingDraft:{},draftContext:adapter.roomContext(f.hass,f.entity,f.registry),
     isConnected:true,view:{active:false},render(){},shadowRoot:{querySelector(){return null;}}};
 }
+function submissionCardFor(f) {
+  const card=cardFor(f);
+  card.showScheduleSuccess=kind=>{card.lastSuccess=kind;};
+  card.waitForScheduleConfirmation=async({request})=>{
+    card.confirmation=structuredClone(request);
+    return scheduleRequestConfirmed(card.getScheduleState(),request)?'confirmed':'timeout';
+  };
+  return card;
+}
 
 test('native room selection follows the service field independently of reporting and HA automation support',()=>{
   const f=hassNativeSchedulesFixture({multiMap:true}),card=cardFor(f);
@@ -84,9 +93,11 @@ test('native room edits reject external selection additions, removals or reorder
   }
 });
 
-test('native settings-only edits omit rooms and preserve selection even if it changes after preflight',async()=>{
-  for(const lateChange of [false,true]) {
-    const f=hassNativeSchedulesFixture(),before=state(f).schedules[0],call=f.hass.callService;
+test('native settings-only submissions confirm without replacing or requiring rooms changed after preflight',async()=>{
+  for(const mapMetadata of [false,true])for(const lateChange of [false,true]) {
+    const f=hassNativeSchedulesFixture({multiMap:mapMetadata,mapMetadata}),card=submissionCardFor(f),call=f.hass.callService;
+    card.openSchedule(101);card.scheduleDialog.days=['mon','fri'];card.scheduleDialog.time='09:15';
+    card.scheduleDialog.roomPlan.settings={'12':{water_level:'High'}};card.updateSchedulePlanChanged();
     f.hass.callService=async(...args)=>{
       if(lateChange){
         const raw=f.hass.states[f.sensor].attributes.schedules[0];
@@ -94,11 +105,42 @@ test('native settings-only edits omit rooms and preserve selection even if it ch
       }
       return call(...args);
     };
-    await adapter.setSchedule({...request(f),id:101,expectedRoomIds:[...before.roomIds],
-      roomPlan:{roomIds:[...before.roomIds],settings:{'12':{water_level:'High'}}}});
+    await card.submitSchedule();
     assert.deepEqual(f.calls[0].data,{device_id:'hd-device',schedule_id:101,days:['mon','fri'],time:'09:15',room_modes:{'12':{hydration:'high'}}});
     assert.deepEqual(f.plans.get(101).rooms,lateChange?['10','12']:['12']);
     assert.deepEqual(f.plans.get(101).settings['12'],{cleaning_mode:'vacuum_and_mop',hydration:'high'});
+    assert.equal(card.lastSuccess,'edit');assert.equal(card._scheduleUnconfirmed,null);assert.equal(card.scheduleDialog,null);
+    assert.equal(Object.hasOwn(card.confirmation,'roomIds'),false);assert.equal(Object.hasOwn(card.confirmation,'mapId'),false);
+    assert.deepEqual(card.confirmation.roomSettings,{'12':{water_level:'High'}});
+    const s=state(f),confirmation=card.confirmation;
+    for(const patch of [{context:'other map'},{available:false},{schedules:[]},
+      {schedules:s.schedules.map(row=>({...row,time:'09:16'}))},{schedules:s.schedules.map(row=>({...row,days:['tue']}))}]) {
+      assert.equal(scheduleRequestConfirmed({...s,...patch},confirmation),false,'settings-only confirmation retains identity and time/day checks');
+    }
+    const reported={...s,roomSettingsKnown:true,schedules:s.schedules.map(row=>({...row,roomSettings:{'12':{water_level:'Low'}}}))};
+    assert.equal(scheduleRequestConfirmed(reported,confirmation),false,'reported settings must still match');
+    reported.schedules[0].roomSettings['12'].water_level='High';assert.equal(scheduleRequestConfirmed(reported,confirmation),true);
+    if(mapMetadata){f.reportScope(hassMapB);assert.equal(scheduleRequestConfirmed(state(f),confirmation),false,'summary/map disagreement still blocks confirmation');}
+  }
+});
+
+test('native creation and selection submissions retain exact room and map confirmation',async()=>{
+  for(const mapMetadata of [false,true])for(const kind of ['create','edit']) {
+    const f=hassNativeSchedulesFixture({multiMap:mapMetadata,mapMetadata}),card=submissionCardFor(f),call=f.hass.callService;
+    card.openSchedule(kind==='edit'?101:undefined);card.scheduleDialog.days=['mon'];card.scheduleDialog.time='09:15';
+    card.scheduleDialog.roomPlan.roomIds=['10','12'];card.updateSchedulePlanChanged();
+    f.hass.callService=async(...args)=>{
+      const result=await call(...args),id=args[2].schedule_id??102;
+      Object.assign(f.hass.states[f.sensor].attributes.schedules.find(row=>row.schedule_id===id),{room_ids:[12],rooms:['Wohnzimmer']});
+      return result;
+    };
+    await card.submitSchedule();
+    assert.deepEqual(f.calls[0].data.rooms,['10','12']);assert.equal(f.calls.length,1);
+    assert.equal(card.lastSuccess,undefined);assert.equal(card.error,true);
+    assert.deepEqual(card._scheduleUnconfirmed.request.roomIds,['10','12']);assert.equal(card._scheduleUnconfirmed.request.mapId,hassMapA);
+    const s=state(f),row=s.schedules.find(row=>row.id===(kind==='edit'?101:102));row.roomIds=['10','12'];
+    assert.equal(scheduleRequestConfirmed(s,card.confirmation),true);
+    if(mapMetadata){row.mapId=hassMapB;assert.equal(scheduleRequestConfirmed(s,card.confirmation),false,'selection writes still require the requested map');}
   }
 });
 

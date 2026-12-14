@@ -4135,7 +4135,10 @@ async function setSchedule({ hass, registry, config, id, days, time, enabled, se
   }
   if (pending.has(state.deviceId)) throw new UiError('An action for this Dyson is already running in this browser.');
   pending.add(state.deviceId);
-  try { await hass.callService(DOMAIN, 'set_robot_schedule', data); }
+  try {
+    await hass.callService(DOMAIN, 'set_robot_schedule', data);
+    return {roomSelectionWritten:Object.hasOwn(data,'rooms')};
+  }
   finally { pending.delete(state.deviceId); }
 }
 async function deleteSchedule({ hass, registry, config, id }) {
@@ -6912,14 +6915,18 @@ const scheduleCardMethods = {
     if (dialog) dialog.error = '';
     this.render();
     try {
-      if (dialog?.mode === 'delete') await this.adapter.deleteSchedule({hass:this._hass, registry:this.registry, config, id:dialog.id});
-      else await this.adapter.setSchedule({hass:this._hass, registry:this.registry, config,
+      const written = dialog?.mode === 'delete'
+        ? await this.adapter.deleteSchedule({hass:this._hass, registry:this.registry, config, id:dialog.id})
+        : await this.adapter.setSchedule({hass:this._hass, registry:this.registry, config,
         ...(dialog ? {id:dialog.id, days:[...dialog.days], time:dialog.time,
           selected:dialog.id === undefined && useRoomPlan ? dialog.roomPlan.roomIds.map(roomId => dialog.roomEntities[roomId]) : dialog.selected,
           draft:dialog.id === undefined && useRoomPlan ? this.scheduleRoomPlanPayload().settings : dialog.draft, context:dialog.context,
           ...(useRoomPlan && dialog.roomsChanged ? {roomPlan:this.scheduleRoomPlanPayload(),
             expectedRoomIds:[...dialog.schedule.roomIds]} : {})} : {id, enabled})});
       if (!current()) return;
+      // Some adapters preserve an unchanged selection rather than writing it.
+      // Confirm only that write's fields; retain context and exposed settings checks.
+      if (written?.roomSelectionWritten === false) { delete request.roomIds; delete request.mapId; }
       this.scheduleDialog = null;
       this.render();
       const result = await this.waitForScheduleConfirmation(operation);
