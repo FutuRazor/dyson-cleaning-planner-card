@@ -124,6 +124,7 @@ export const nl = {
   "Choose at least one weekday and a valid time.": "Kies minstens één weekdag en een geldige tijd.",
   "Invalid schedule state.": "Ongeldige schemastatus.",
   "The room plan changed. Close the dialog and review your room settings.": "De kamerplanning is gewijzigd. Sluit het venster en controleer je kamerinstellingen.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "De kamerselectie van dit schema is buiten de kaart gewijzigd. Open het schema opnieuw voordat je opslaat.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Schemaopdracht verzonden. De lijst wordt bijgewerkt zodra Home Assistant de wijziging meldt.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "Schemaopdracht mislukt. Controleer het schema in MyDyson voordat je het opnieuw probeert. {error}",
   "Enable schedule {time} ({days})": "Schema {time} ({days}) inschakelen",

@@ -125,6 +125,7 @@ const en = {
   "Choose at least one weekday and a valid time.": "Choose at least one weekday and a valid time.",
   "Invalid schedule state.": "Invalid schedule state.",
   "The room plan changed. Close the dialog and review your room settings.": "The room plan changed. Close the dialog and review your room settings.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "The schedule's room selection changed outside the card. Reopen the schedule before saving.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Schedule request sent. The list updates when Home Assistant reports the change.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "Schedule request failed. Check the schedule in MyDyson before trying again. {error}",
   "Enable schedule {time} ({days})": "Enable schedule {time} ({days})",
@@ -586,6 +587,7 @@ const de = {
   "Choose at least one weekday and a valid time.": "Wähle mindestens einen Wochentag und eine gültige Uhrzeit.",
   "Invalid schedule state.": "Ungültiger Zeitplanstatus.",
   "The room plan changed. Close the dialog and review your room settings.": "Die Raumplanung hat sich geändert. Schließe den Dialog und prüfe deine Raumeinstellungen.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "Die Raumauswahl des Zeitplans wurde außerhalb dieser Karte geändert. Öffne den Zeitplan vor dem Speichern erneut.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Zeitplanauftrag gesendet. Die Liste wird aktualisiert, sobald Home Assistant die Änderung meldet.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "Zeitplanauftrag fehlgeschlagen. Prüfe den Zeitplan in MyDyson, bevor du es erneut versuchst. {error}",
   "Enable schedule {time} ({days})": "Zeitplan {time} ({days}) aktivieren",
@@ -1047,6 +1049,7 @@ const nl = {
   "Choose at least one weekday and a valid time.": "Kies minstens één weekdag en een geldige tijd.",
   "Invalid schedule state.": "Ongeldige schemastatus.",
   "The room plan changed. Close the dialog and review your room settings.": "De kamerplanning is gewijzigd. Sluit het venster en controleer je kamerinstellingen.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "De kamerselectie van dit schema is buiten de kaart gewijzigd. Open het schema opnieuw voordat je opslaat.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Schemaopdracht verzonden. De lijst wordt bijgewerkt zodra Home Assistant de wijziging meldt.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "Schemaopdracht mislukt. Controleer het schema in MyDyson voordat je het opnieuw probeert. {error}",
   "Enable schedule {time} ({days})": "Schema {time} ({days}) inschakelen",
@@ -1508,6 +1511,7 @@ const fr = {
   "Choose at least one weekday and a valid time.": "Choisissez au moins un jour et une heure valide.",
   "Invalid schedule state.": "État du planning invalide.",
   "The room plan changed. Close the dialog and review your room settings.": "Le plan des pièces a changé. Fermez la fenêtre et vérifiez les réglages des pièces.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "La sélection des pièces de ce programme a été modifiée en dehors de la carte. Rouvrez le programme avant d'enregistrer.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Demande de planning envoyée. La liste sera actualisée lorsque Home Assistant signalera le changement.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "La demande de planning a échoué. Vérifiez le planning dans MyDyson avant de réessayer. {error}",
   "Enable schedule {time} ({days})": "Activer le planning {time} ({days})",
@@ -1969,6 +1973,7 @@ const cs = {
   "Choose at least one weekday and a valid time.": "Vyberte alespoň jeden den v týdnu a platný čas.",
   "Invalid schedule state.": "Neplatný stav plánu.",
   "The room plan changed. Close the dialog and review your room settings.": "Plán místností se změnil. Zavřete dialog a zkontrolujte nastavení místností.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "Výběr místností plánu se změnil mimo kartu. Před uložením plán znovu otevřete.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Požadavek na plán odeslán. Seznam se aktualizuje, jakmile Home Assistant změnu nahlásí.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "Požadavek na plán selhal. Před dalším pokusem zkontrolujte plán v MyDyson. {error}",
   "Enable schedule {time} ({days})": "Zapnout plán {time} ({days})",
@@ -4053,7 +4058,7 @@ function scheduleState(hass, registry, entity) {
     roomSelectionKnown:explicitRooms, creationUsesSelectedRooms:explicitRooms, creationUsesStoredRooms:!explicitRooms,
     roomSettingsKnown:false, roomSelectionOrdered:false, context:roomContext(hass,entity,registry), deviceId };
 }
-async function setSchedule({ hass, registry, config, id, days, time, enabled, selected = [], draft = {}, context, roomPlan }) {
+async function setSchedule({ hass, registry, config, id, days, time, enabled, selected = [], draft = {}, context, roomPlan, expectedRoomIds }) {
   const state = scheduleState(hass, registry, config.entity);
   if (!state.writable) throw new UiError('Schedules are unavailable. Check the robot connection and integration.');
   const data = { device_id:state.deviceId };
@@ -4076,6 +4081,9 @@ async function setSchedule({ hass, registry, config, id, days, time, enabled, se
     if (context !== roomContext(hass, config.entity, registry)) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
     const schedule = state.schedules.find(s => s.id === id);
     if (id !== undefined && (!schedule.roomPlanEditable || !scheduleRoomOptions(hass,registry,config,schedule))) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
+    if (id !== undefined && (!Array.isArray(expectedRoomIds) || JSON.stringify(expectedRoomIds) !== JSON.stringify(schedule.roomIds))) {
+      throw new UiError("The schedule's room selection changed outside the card. Reopen the schedule before saving.");
+    }
     const model = discover(hass, registry, config);
     if (!model.mapId || !model.rooms.length) throw new UiError('The room map is unavailable or ambiguous. Refresh rooms and check the integration.');
     const resolve = roomId => {
@@ -4094,7 +4102,9 @@ async function setSchedule({ hass, registry, config, id, days, time, enabled, se
       if (!Array.isArray(roomIds) || !roomIds.length || roomIds.some(roomId => typeof roomId !== 'string' || !/^\d+$/.test(roomId))
           || new Set(roomIds).size !== roomIds.length) throw new UiError('Select at least one room without duplicates.');
       for (const roomId of roomIds) if (id === undefined || !schedule.roomIds.includes(roomId)) resolve(roomId);
-      data.rooms = [...roomIds];
+      // Settings-only edits must preserve a selection changed by another client,
+      // including a change after the frontend snapshot check above.
+      if (id === undefined || JSON.stringify(roomIds) !== JSON.stringify(expectedRoomIds)) data.rooms = [...roomIds];
     }
     const native = {};
     for (const [roomId, values] of Object.entries(id === undefined ? draft : roomPlan.settings ?? {})) {
@@ -6894,7 +6904,8 @@ const scheduleCardMethods = {
         ...(dialog ? {id:dialog.id, days:[...dialog.days], time:dialog.time,
           selected:dialog.id === undefined && useRoomPlan ? dialog.roomPlan.roomIds.map(roomId => dialog.roomEntities[roomId]) : dialog.selected,
           draft:dialog.id === undefined && useRoomPlan ? this.scheduleRoomPlanPayload().settings : dialog.draft, context:dialog.context,
-          ...(useRoomPlan && dialog.roomsChanged ? {roomPlan:this.scheduleRoomPlanPayload()} : {})} : {id, enabled})});
+          ...(useRoomPlan && dialog.roomsChanged ? {roomPlan:this.scheduleRoomPlanPayload(),
+            expectedRoomIds:[...dialog.schedule.roomIds]} : {})} : {id, enabled})});
       if (!current()) return;
       this.scheduleDialog = null;
       this.render();

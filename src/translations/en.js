@@ -124,6 +124,7 @@ export const en = {
   "Choose at least one weekday and a valid time.": "Choose at least one weekday and a valid time.",
   "Invalid schedule state.": "Invalid schedule state.",
   "The room plan changed. Close the dialog and review your room settings.": "The room plan changed. Close the dialog and review your room settings.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "The schedule's room selection changed outside the card. Reopen the schedule before saving.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Schedule request sent. The list updates when Home Assistant reports the change.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "Schedule request failed. Check the schedule in MyDyson before trying again. {error}",
   "Enable schedule {time} ({days})": "Enable schedule {time} ({days})",

@@ -124,6 +124,7 @@ export const fr = {
   "Choose at least one weekday and a valid time.": "Choisissez au moins un jour et une heure valide.",
   "Invalid schedule state.": "État du planning invalide.",
   "The room plan changed. Close the dialog and review your room settings.": "Le plan des pièces a changé. Fermez la fenêtre et vérifiez les réglages des pièces.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "La sélection des pièces de ce programme a été modifiée en dehors de la carte. Rouvrez le programme avant d'enregistrer.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Demande de planning envoyée. La liste sera actualisée lorsque Home Assistant signalera le changement.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "La demande de planning a échoué. Vérifiez le planning dans MyDyson avant de réessayer. {error}",
   "Enable schedule {time} ({days})": "Activer le planning {time} ({days})",

@@ -47,7 +47,8 @@ test('native room edits preserve unlisted stored settings, activation and the se
   card.openSchedule(101);assert.equal(card.scheduleRoomPlanEditable(),true);
   assert.deepEqual(card.scheduleDialog.roomPlan,{roomIds:['12'],settings:{}});
   assert.equal(card.scheduleDialog.schedule.roomSettings,undefined,'general preferences are not presented as saved schedule values');
-  await adapter.setSchedule({...request(f),id:101,roomPlan:{roomIds:['10','12'],settings:{'12':{water_level:'High'},'10':{mop_repetitions:'Two Passes'}}}});
+  await adapter.setSchedule({...request(f),id:101,expectedRoomIds:[...card.scheduleDialog.schedule.roomIds],
+    roomPlan:{roomIds:['10','12'],settings:{'12':{water_level:'High'},'10':{mop_repetitions:'Two Passes'}}}});
   assert.deepEqual(f.calls[0].data,{device_id:'hd-device',schedule_id:101,days:['mon','fri'],time:'09:15',rooms:['10','12'],room_modes:{'12':{hydration:'high'},'10':{wash_repetitions:2}}});
   assert.deepEqual(f.plans.get(101).settings['12'],{cleaning_mode:'vacuum_and_mop',hydration:'high'});
   assert.equal(state(f).schedules[0].enabled,false);assert.deepEqual(card.settingDraft,{'10':{cleaning_mode:'Vacuum'}});
@@ -57,6 +58,60 @@ test('native room edits preserve unlisted stored settings, activation and the se
   assert.deepEqual(f.calls.map(row=>row.data),[
     {device_id:'hd-device',schedule_id:101,days:['mon','fri'],time:'09:15'},
     {device_id:'hd-device',schedule_id:101,enabled:true},
+  ]);
+});
+
+test('native room edits reject external selection additions, removals or reordered IDs without writing or consuming the draft',async()=>{
+  for(const [opening,external]of [[['12'],['10','12']],[['10','12'],['12']],[['10','12'],['12','10']]])for(const localChange of ['settings','rooms']) {
+    const f=hassNativeSchedulesFixture(),raw=f.hass.states[f.sensor].attributes.schedules[0];
+    const names={'10':'Schlafzimmer','12':'Wohnzimmer'};
+    Object.assign(raw,{room_ids:opening.map(Number),rooms:opening.map(id=>names[id])});f.plans.get(101).rooms=[...opening];
+    const card=cardFor(f);card.openSchedule(101);
+    const dialog=card.scheduleDialog,expectedRoomIds=[...dialog.schedule.roomIds];
+    dialog.roomPlan.settings={'12':{water_level:'High'}};
+    if(localChange==='rooms')dialog.roomPlan.roomIds=opening.length===1?['10','12']:['12'];
+    const draft=structuredClone(dialog.roomPlan);
+    Object.assign(raw,{room_ids:external.map(Number),rooms:external.map(id=>names[id])});f.plans.get(101).rooms=[...external];
+    for(let attempt=0;attempt<2;attempt++)await assert.rejects(adapter.setSchedule({...request(f),id:101,context:dialog.context,
+      expectedRoomIds,roomPlan:dialog.roomPlan}),/room selection changed outside the card/);
+    assert.equal(f.calls.length,0);assert.deepEqual(raw.room_ids,external.map(Number));assert.deepEqual(dialog.roomPlan,draft);
+    // Reopening explicitly captures the external selection and allows an override.
+    card.openSchedule(101);
+    await adapter.setSchedule({...request(f),id:101,expectedRoomIds:[...card.scheduleDialog.schedule.roomIds],
+      roomPlan:{roomIds:[...external],settings:{'12':{water_level:'High'}}}});
+    assert.equal(f.calls.length,1);assert.equal(Object.hasOwn(f.calls[0].data,'rooms'),false);
+    assert.deepEqual(f.plans.get(101).rooms,external);
+  }
+});
+
+test('native settings-only edits omit rooms and preserve selection even if it changes after preflight',async()=>{
+  for(const lateChange of [false,true]) {
+    const f=hassNativeSchedulesFixture(),before=state(f).schedules[0],call=f.hass.callService;
+    f.hass.callService=async(...args)=>{
+      if(lateChange){
+        const raw=f.hass.states[f.sensor].attributes.schedules[0];
+        Object.assign(raw,{room_ids:[10,12],rooms:['Schlafzimmer','Wohnzimmer']});f.plans.get(101).rooms=['10','12'];
+      }
+      return call(...args);
+    };
+    await adapter.setSchedule({...request(f),id:101,expectedRoomIds:[...before.roomIds],
+      roomPlan:{roomIds:[...before.roomIds],settings:{'12':{water_level:'High'}}}});
+    assert.deepEqual(f.calls[0].data,{device_id:'hd-device',schedule_id:101,days:['mon','fri'],time:'09:15',room_modes:{'12':{hydration:'high'}}});
+    assert.deepEqual(f.plans.get(101).rooms,lateChange?['10','12']:['12']);
+    assert.deepEqual(f.plans.get(101).settings['12'],{cleaning_mode:'vacuum_and_mop',hydration:'high'});
+  }
+});
+
+test('native room/settings edits require an opening selection snapshot while time edits and toggles remain independent',async()=>{
+  const f=hassNativeSchedulesFixture();
+  for(const expectedRoomIds of [undefined,null,['10'],[12]])await assert.rejects(adapter.setSchedule({...request(f),id:101,expectedRoomIds,
+    roomPlan:{roomIds:['12'],settings:{'12':{water_level:'High'}}}}),/room selection changed outside the card/);
+  assert.equal(f.calls.length,0);
+  await adapter.setSchedule({...request(f),id:101});
+  await adapter.setSchedule({hass:f.hass,registry:f.registry,config:f.config,id:101,enabled:false});
+  assert.deepEqual(f.calls.map(row=>row.data),[
+    {device_id:'hd-device',schedule_id:101,days:['mon','fri'],time:'09:15'},
+    {device_id:'hd-device',schedule_id:101,enabled:false},
   ]);
 });
 

@@ -766,7 +766,8 @@ export const scheduleCardMethods = {
         ...(dialog ? {id:dialog.id, days:[...dialog.days], time:dialog.time,
           selected:dialog.id === undefined && useRoomPlan ? dialog.roomPlan.roomIds.map(roomId => dialog.roomEntities[roomId]) : dialog.selected,
           draft:dialog.id === undefined && useRoomPlan ? this.scheduleRoomPlanPayload().settings : dialog.draft, context:dialog.context,
-          ...(useRoomPlan && dialog.roomsChanged ? {roomPlan:this.scheduleRoomPlanPayload()} : {})} : {id, enabled})});
+          ...(useRoomPlan && dialog.roomsChanged ? {roomPlan:this.scheduleRoomPlanPayload(),
+            expectedRoomIds:[...dialog.schedule.roomIds]} : {})} : {id, enabled})});
       if (!current()) return;
       this.scheduleDialog = null;
       this.render();

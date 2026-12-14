@@ -34,9 +34,15 @@ try {
       if(await select.count())await select.selectOption(value);
       else await dialog.locator(`button[data-schedule-room="${id}"][data-schedule-room-setting="${key}"][data-option="${value}"]`).click();
     };
+    const assertConfirmed=async()=>{
+      assert.equal(await page.evaluate(()=>demo.card._scheduleUnconfirmed==null),true,'the operation must be confirmed by HA');
+      assert.equal(await card.locator('.header-notice:not([hidden])').filter({hasText:'The change has not been confirmed by Home Assistant.'}).count(),0,
+        'the actual missing-confirmation notice must not be visible');
+    };
     const confirm=async()=>{
       await dialog.locator('[data-schedule-action="confirm"]').click();
       await page.waitForFunction(()=>!demo.card.scheduleSending);
+      await assertConfirmed();
       await dialog.waitFor({state:'detached'});
     };
     const menu=async(id,action)=>{
@@ -65,7 +71,7 @@ try {
     await card.locator('[data-action="schedules"]').click();
     const row=card.locator('[data-schedule-id="102"]');await row.waitFor();
     assert.deepEqual(await row.locator('.schedule-room-chip').allTextContents(),['Schlafzimmer','Wohnzimmer']);
-    assert.equal(await card.locator('.schedule-unconfirmed').count(),0);
+    await assertConfirmed();
     await menu(102,'edit');
     assert.match(await dialog.innerText(),/Some stored settings are not reported/);
     assert.equal(await page.evaluate(()=>demo.card.scheduleDialog.schedule.roomSettings),undefined);
@@ -77,6 +83,31 @@ try {
     await dialog.locator('[data-schedule-room="12"][data-schedule-room-action="expand"]').click();
     await choose('12','cleaning_mode','Mop');await choose('12','water_level','Medium');await confirm();
     assert.deepEqual(await page.evaluate(()=>ns.calls.at(-1).data.rooms),['12']);
+    assert.equal(await page.evaluate(()=>ns.hass.states[ns.sensor].attributes.schedules.at(-1).enabled),false);
+
+    await menu(102,'edit');
+    await dialog.locator('[data-schedule-room="12"][data-schedule-room-action="expand"]').click();
+    await choose('12','cleaning_mode','Mop');await choose('12','water_level','High');
+    const beforeConflict=await page.evaluate(()=>ns.calls.length);
+    await page.evaluate(()=>{
+      const raw=ns.hass.states[ns.sensor].attributes.schedules.find(row=>row.schedule_id===102);
+      Object.assign(raw,{room_ids:[10,12],rooms:['Schlafzimmer','Wohnzimmer']});ns.plans.get(102).rooms=['10','12'];ns.onChange();
+    });
+    await dialog.locator('[data-schedule-action="confirm"]').click();await page.waitForFunction(()=>!demo.card.scheduleSending);
+    assert.match(await dialog.innerText(),/room selection changed outside the card/);
+    assert.equal(await dialog.locator('[data-schedule-action="confirm"]').isEnabled(),true);
+    assert.deepEqual(await page.evaluate(()=>({calls:ns.calls.length,saved:ns.plans.get(102).rooms,
+      opening:demo.card.scheduleDialog.schedule.roomIds,draft:demo.card.scheduleDialog.roomPlan.settings['12'].water_level})),
+      {calls:beforeConflict,saved:['10','12'],opening:['12'],draft:'High'},'a conflict keeps the external rooms and local draft without dispatching');
+    await page.evaluate(()=>ns.onChange());assert.equal(await page.evaluate(()=>ns.calls.length),beforeConflict,'HA updates do not retry the failed save');
+    await card.screenshot({path:`artifacts/hass-native-schedules/conflict-${theme}-${width}.png`});
+    await dialog.locator('[data-schedule-action="close"]').first().click();await menu(102,'edit');
+    assert.deepEqual(await page.evaluate(()=>demo.card.scheduleDialog.schedule.roomIds),['10','12']);
+    await dialog.locator('[data-schedule-room="12"][data-schedule-room-action="expand"]').click();
+    await choose('12','cleaning_mode','Mop');await choose('12','water_level','High');await confirm();
+    assert.deepEqual(await page.evaluate(()=>ns.calls.at(-1).data),{device_id:'hd-device',schedule_id:102,days:['mon'],time:'10:30',
+      room_modes:{'12':{cleaning_mode:'mop_only',hydration:'high'}}},'settings-only recovery sends no replacement room list');
+    assert.deepEqual(await page.evaluate(()=>ns.plans.get(102).rooms),['10','12']);
     assert.equal(await page.evaluate(()=>ns.hass.states[ns.sensor].attributes.schedules.at(-1).enabled),false);
     await menu(102,'delete');await confirm();assert.equal(await row.count(),0);
     assert.equal(await page.evaluate(()=>ns.plans.has(102)),false);

@@ -519,7 +519,7 @@ function scheduleState(hass, registry, entity) {
     roomSelectionKnown:explicitRooms, creationUsesSelectedRooms:explicitRooms, creationUsesStoredRooms:!explicitRooms,
     roomSettingsKnown:false, roomSelectionOrdered:false, context:roomContext(hass,entity,registry), deviceId };
 }
-async function setSchedule({ hass, registry, config, id, days, time, enabled, selected = [], draft = {}, context, roomPlan }) {
+async function setSchedule({ hass, registry, config, id, days, time, enabled, selected = [], draft = {}, context, roomPlan, expectedRoomIds }) {
   const state = scheduleState(hass, registry, config.entity);
   if (!state.writable) throw new UiError('Schedules are unavailable. Check the robot connection and integration.');
   const data = { device_id:state.deviceId };
@@ -542,6 +542,9 @@ async function setSchedule({ hass, registry, config, id, days, time, enabled, se
     if (context !== roomContext(hass, config.entity, registry)) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
     const schedule = state.schedules.find(s => s.id === id);
     if (id !== undefined && (!schedule.roomPlanEditable || !scheduleRoomOptions(hass,registry,config,schedule))) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
+    if (id !== undefined && (!Array.isArray(expectedRoomIds) || JSON.stringify(expectedRoomIds) !== JSON.stringify(schedule.roomIds))) {
+      throw new UiError("The schedule's room selection changed outside the card. Reopen the schedule before saving.");
+    }
     const model = discover(hass, registry, config);
     if (!model.mapId || !model.rooms.length) throw new UiError('The room map is unavailable or ambiguous. Refresh rooms and check the integration.');
     const resolve = roomId => {
@@ -560,7 +563,9 @@ async function setSchedule({ hass, registry, config, id, days, time, enabled, se
       if (!Array.isArray(roomIds) || !roomIds.length || roomIds.some(roomId => typeof roomId !== 'string' || !/^\d+$/.test(roomId))
           || new Set(roomIds).size !== roomIds.length) throw new UiError('Select at least one room without duplicates.');
       for (const roomId of roomIds) if (id === undefined || !schedule.roomIds.includes(roomId)) resolve(roomId);
-      data.rooms = [...roomIds];
+      // Settings-only edits must preserve a selection changed by another client,
+      // including a change after the frontend snapshot check above.
+      if (id === undefined || JSON.stringify(roomIds) !== JSON.stringify(expectedRoomIds)) data.rooms = [...roomIds];
     }
     const native = {};
     for (const [roomId, values] of Object.entries(id === undefined ? draft : roomPlan.settings ?? {})) {
