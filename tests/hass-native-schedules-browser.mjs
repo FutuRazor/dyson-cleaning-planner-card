@@ -13,13 +13,13 @@ try {
     page.on('pageerror',error=>errors.push(error.stack));page.setDefaultTimeout(15000);
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     const card=page.locator('#card');await card.locator('.room').first().waitFor();
-    const install=async(multiMap=false)=>page.evaluate(async({theme,width,multiMap})=>{
+    const install=async(multiMap=false,mapMetadata=false)=>page.evaluate(async({theme,width,multiMap,mapMetadata})=>{
       const {hassNativeSchedulesFixture}=await import('/tests/hass-native-schedules-fixture.mjs');
-      window.ns=hassNativeSchedulesFixture({multiMap});
+      window.ns=hassNativeSchedulesFixture({multiMap,mapMetadata});
       ns.onChange=()=>{demo.card.hass={...ns.hass};};
       document.querySelector('.preview-stage').style.setProperty('--preview-width',`${width}px`);
       demo.card.setConfig({...ns.config,theme,language:'en'});ns.onChange();await demo.card.loadRegistry();
-    },{theme,width,multiMap});
+    },{theme,width,multiMap,mapMetadata});
     await install();
     const dialog=card.locator('.schedule-dialog');
     const time=async value=>{
@@ -59,6 +59,11 @@ try {
     assert.deepEqual(await page.evaluate(()=>demo.card.scheduleDialog.roomPlan.roomIds),['10','12']);
     await dialog.locator('[data-schedule-source="dyson"]').click();
     await dialog.locator('[data-schedule-day="mon"]').check();await time('09:15');
+    await dialog.locator('[data-schedule-room-toggle="12"]').uncheck();await dialog.locator('[data-schedule-room-toggle="10"]').uncheck();
+    assert.equal(await dialog.locator('[data-schedule-action="confirm"]').isDisabled(),true,'empty new plans remain blocked');
+    const beforeEmptyCreate=await page.evaluate(()=>ns.calls.length);await page.evaluate(()=>demo.card.submitSchedule());
+    assert.equal(await page.evaluate(()=>ns.calls.length),beforeEmptyCreate,'direct submission cannot create an empty plan');
+    await dialog.locator('[data-schedule-room-toggle="10"]').check();await dialog.locator('[data-schedule-room-toggle="12"]').check();
     await dialog.locator('[data-schedule-room="12"][data-schedule-room-action="expand"]').click();
     await choose('12','cleaning_mode','Mop');await choose('12','water_level','High');
     const overflow=await dialog.evaluate(el=>el.scrollWidth>el.clientWidth+1);assert.equal(overflow,false);
@@ -80,6 +85,11 @@ try {
     await row.locator('input[data-schedule-toggle]').uncheck();await page.waitForFunction(()=>!demo.card.scheduleSending);
     await menu(102,'edit');
     await dialog.locator('[data-schedule-room-toggle="10"]').uncheck();
+    await dialog.locator('[data-schedule-room-toggle="12"]').uncheck();
+    assert.equal(await dialog.locator('[data-schedule-action="confirm"]').isDisabled(),true,'removing every selected room remains blocked');
+    const beforeEmptyEdit=await page.evaluate(()=>ns.calls.length);await page.evaluate(()=>demo.card.submitSchedule());
+    assert.equal(await page.evaluate(()=>ns.calls.length),beforeEmptyEdit,'direct submission cannot replace a selection with no rooms');
+    await dialog.locator('[data-schedule-room-toggle="12"]').check();
     await dialog.locator('[data-schedule-room="12"][data-schedule-room-action="expand"]').click();
     await choose('12','cleaning_mode','Mop');await choose('12','water_level','Medium');await confirm();
     assert.deepEqual(await page.evaluate(()=>ns.calls.at(-1).data.rooms),['12']);
@@ -131,6 +141,22 @@ try {
     assert.deepEqual(await page.evaluate(()=>ns.plans.get(101).settings['12']),{cleaning_mode:'mop_only',hydration:'high'});
     await menu(102,'delete');await confirm();assert.equal(await row.count(),0);
     assert.equal(await page.evaluate(()=>ns.plans.has(102)),false);
+
+    for(const mapMetadata of [false,true]) {
+      await install(mapMetadata,mapMetadata);
+      await page.evaluate(()=>{
+        Object.assign(ns.hass.states[ns.sensor].attributes.schedules[0],{rooms:[],room_ids:[],room_selection_complete:true,enabled:false});
+        ns.plans.get(101).rooms=[];ns.onChange();
+      });
+      await card.locator('[data-action="schedules"]').click();await menu(101,'edit');
+      assert.equal(await dialog.locator('[data-schedule-room-toggle]:checked').count(),0);
+      await dialog.locator('[data-schedule-day="mon"]').uncheck();await dialog.locator('[data-schedule-day="wed"]').check();await time('11:40');
+      assert.equal(await dialog.locator('[data-schedule-action="confirm"]').isEnabled(),true,'an unchanged complete empty selection permits time/day editing');
+      await confirm();
+      assert.deepEqual(await page.evaluate(()=>ns.calls.map(row=>row.data)),[{device_id:'hd-device',schedule_id:101,days:['wed'],time:'11:40'}]);
+      assert.deepEqual(await page.evaluate(()=>ns.plans.get(101).rooms),[]);
+      assert.equal(await page.evaluate(()=>ns.hass.states[ns.sensor].attributes.schedules[0].enabled),false,'time/day editing preserves activation');
+    }
 
     await install(true);
     await card.locator('input[data-room]').nth(1).check();await card.locator('[data-action="schedule-create"]').click();

@@ -482,7 +482,7 @@ export const scheduleCardMethods = {
         : (this.scheduleDialog.zoneKind!=='saved' && (!!this.scheduleDialog.timePicker || !this.scheduleDialog.days.length || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(this.scheduleDialog.time)))
           || (this.scheduleDialog.source === 'ha' && (this.scheduleDialog.targetKind==='rooms'? !this.haRoomDialogReady():!this.scheduleDialog.name.trim() || !this.scheduleDialog.zoneReady
             || (this.scheduleDialog.zoneKind!=='saved' && !this.scheduleDialog.zoneLabel?.trim())))
-          || (this.scheduleRoomPlanEditable() && !this.scheduleDialog.roomPlan.roomIds.length)
+          || ((this.scheduleDialog.id === undefined || this.scheduleDialog.roomsChanged) && this.scheduleRoomPlanEditable() && !this.scheduleDialog.roomPlan.roomIds.length)
           || ((this.scheduleDialog.roomsChanged || this.scheduleDialog.id === undefined) && this.scheduleRoomPlanEditable() && !this.adapter.scheduleRoomOptions?.(this._hass,this.registry,this.config,this.scheduleDialog.schedule)));
     this.updateScheduleTimePicker();
     if (this.scheduleDialog?.roomPlan) this.positionModernPointer();
@@ -738,7 +738,7 @@ export const scheduleCardMethods = {
     if (!dialog && enabled === undefined) return;
     if (dialog && !this.scheduleDialogWritable()) return;
     const useRoomPlan=this.scheduleRoomPlanEditable(dialog);
-    if (dialog?.mode !== 'delete' && (dialog?.timePicker || (useRoomPlan && !dialog.roomPlan.roomIds.length))) return;
+    if (dialog?.mode !== 'delete' && (dialog?.timePicker || (useRoomPlan && (dialog.id === undefined || dialog.roomsChanged) && !dialog.roomPlan.roomIds.length))) return;
     if (dialog && dialog.config !== this.config) return;
     const config = this.config, detach = this._detachRevision, state = this.getScheduleState();
     const request = {kind:!dialog ? 'toggle' : dialog.mode === 'delete' ? 'delete' : dialog.id === undefined ? 'create' : 'edit',id:dialog?.id ?? id,

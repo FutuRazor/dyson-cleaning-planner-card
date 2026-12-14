@@ -157,6 +157,37 @@ test('native room/settings edits require an opening selection snapshot while tim
   ]);
 });
 
+test('native time/day-only edits preserve complete empty selections and activation',async()=>{
+  for(const mapMetadata of [false,true])for(const enabled of [false,true]) {
+    const f=hassNativeSchedulesFixture({multiMap:mapMetadata,mapMetadata});
+    Object.assign(f.hass.states[f.sensor].attributes.schedules[0],{rooms:[],room_ids:[],room_selection_complete:true,enabled});
+    f.plans.get(101).rooms=[];
+    const before=structuredClone(f.plans.get(101)),card=submissionCardFor(f);
+    card.openSchedule(101);assert.deepEqual(card.scheduleDialog.roomPlan.roomIds,[]);
+    card.scheduleDialog.days=['tue','sun'];card.scheduleDialog.time='11:40';card.updateSchedulePlanChanged();
+    assert.equal(card.scheduleDialog.roomsChanged,false);
+    await card.submitSchedule();
+    assert.deepEqual(f.calls.map(row=>row.data),[{device_id:'hd-device',schedule_id:101,days:['tue','sun'],time:'11:40'}]);
+    assert.equal(card.lastSuccess,'edit');assert.equal(card._scheduleUnconfirmed,null);
+    assert.deepEqual(f.plans.get(101),before,'time/day edits do not replace rooms or stored settings');
+    assert.equal(state(f).schedules[0].enabled,enabled);assert.deepEqual(state(f).schedules[0].roomIds,[]);
+  }
+});
+
+test('native creation and explicit room edits still reject an empty selection before dispatch',async()=>{
+  for(const mapMetadata of [false,true])for(const kind of ['create','edit']) {
+    const f=hassNativeSchedulesFixture({multiMap:mapMetadata,mapMetadata}),card=submissionCardFor(f);
+    card.openSchedule(kind==='edit'?101:undefined);const dialog=card.scheduleDialog;
+    dialog.days=['tue'];dialog.time='11:40';dialog.roomPlan.roomIds=[];card.updateSchedulePlanChanged();
+    assert.equal(dialog.roomsChanged,true);await card.submitSchedule();
+    assert.equal(f.calls.length,0);assert.equal(card.scheduleDialog,dialog);assert.equal(card.lastSuccess,undefined);
+    await assert.rejects(adapter.setSchedule({...request(f),selected:[],...(kind==='edit'?{
+      id:101,expectedRoomIds:[...dialog.schedule.roomIds],roomPlan:{roomIds:[],settings:{}},
+    }:{})}),/Select at least one room/);
+    assert.equal(f.calls.length,0,'adapter validation also rejects direct empty writes');
+  }
+});
+
 test('multi-map creation follows the reported map without fabricating schedule map identity or unlocking unknown-map edits',async()=>{
   const f=hassNativeSchedulesFixture({multiMap:true});
   for(const map of [hassMapA,hassMapB]) {
