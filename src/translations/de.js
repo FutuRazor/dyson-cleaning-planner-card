@@ -124,6 +124,7 @@ export const de = {
   "Choose at least one weekday and a valid time.": "Wähle mindestens einen Wochentag und eine gültige Uhrzeit.",
   "Invalid schedule state.": "Ungültiger Zeitplanstatus.",
   "The room plan changed. Close the dialog and review your room settings.": "Die Raumplanung hat sich geändert. Schließe den Dialog und prüfe deine Raumeinstellungen.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "Die Raumauswahl des Zeitplans wurde außerhalb dieser Karte geändert. Öffne den Zeitplan vor dem Speichern erneut.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Zeitplanauftrag gesendet. Die Liste wird aktualisiert, sobald Home Assistant die Änderung meldet.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "Zeitplanauftrag fehlgeschlagen. Prüfe den Zeitplan in MyDyson, bevor du es erneut versuchst. {error}",
   "Enable schedule {time} ({days})": "Zeitplan {time} ({days}) aktivieren",

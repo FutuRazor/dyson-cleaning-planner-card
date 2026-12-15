@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/planner-banner.svg?v=1.11.0" alt="Dyson Cleaning Planner — room and zone planning, weekly schedules, live map and dock controls for Home Assistant" width="1100">
+  <img src="docs/images/planner-banner.svg?v=1.11.1" alt="Dyson Cleaning Planner — room and zone planning, weekly schedules, live map and dock controls for Home Assistant" width="1100">
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
   Plan room or zone cleaning, manage weekly schedules, and follow your Dyson's progress in Home Assistant.
 </p>
 
-**Version 1.11.0**
+**Version 1.11.1**
 
 <p align="center">
   <a href="#installation">Installation</a> &middot;
@@ -42,7 +42,7 @@ Install and configure one of the following integrations in Home Assistant:
 
 Additional requirements:
 
-- Native robot schedule management requires **Spot+Scrub integration v2.3.0 or newer** with schedule entities enabled. Schedule writes are currently supported for Spot+Scrub AI / RB05; R1/R2 expose a read-only list. The experimental hass-dyson schedule interface was tested against **v0.40.0-beta.6** and has the limitations described [below](#robot-schedules).
+- Native robot schedule management requires **Spot+Scrub integration v2.3.0 or newer** with schedule entities enabled. Schedule writes are currently supported for Spot+Scrub AI / RB05; R1/R2 expose a read-only list. The experimental hass-dyson schedule interface supports explicit room selection with **v0.41.0-beta.8**; older versions retain the limitations described [below](#robot-schedules).
 - **Home Assistant Marketplace** for the recommended installation method on Home Assistant **2026.11 or newer**. On older versions, use [HACS](https://www.hacs.xyz/). Manual installation is also supported.
 
 <details>
@@ -52,7 +52,7 @@ The [experimental hass-dyson adapter](docs/hass-dyson.md) supports rooms/setting
 
 For integration developers, the [complete integration contract](docs/integration-contract.md) documents required and optional entities, registry identities, attributes, action payloads and validation. 
 
-Spot+Scrub offers a saved-map selector when the matching integration provides its Map select. The header menu is the default; map chips and per-card visibility are optional, as described [below](#saved-maps). With only one visible map that is already active, the selector is hidden. This requires **Spot+Scrub integration v2.3.0 or newer**, which includes the Map select. The [map lifecycle notes](docs/spot-scrub-maps.md) describe the interface, captured commands and live findings. Map creation, deletion and editing remain in MyDyson. Deleted maps leave the selector; cleanup of their old room entities is a separate follow-up.
+The Spot+Scrub adapter offers a saved-map selector when the integration provides its Map select: **integration v2.3.0 or newer for Spot+Scrub AI / RB05**, or **v2.3.2 or newer for R1 Nurovi / RB07**. R1 support is confirmed upstream in [PR #80](https://github.com/UNsync3D/ha-dyson-spot-scrub/pull/80); R2 support remains unconfirmed. The card detects the shared map-selection interface automatically. The header menu is the default; map chips and per-card visibility are optional, as described [below](#saved-maps). With only one visible map that is already active, the selector is hidden. The [map lifecycle notes](docs/spot-scrub-maps.md) describe the interface, captured commands and live findings. Map creation, deletion and editing remain in MyDyson. Deleted maps leave the selector; cleanup of their old room entities is a separate follow-up.
 
 Spot+Scrub integration v2.3.0 also supplies the camera-bounds correction, new-room discovery after mapping and descriptions/readiness handling for placement warnings 2509/2510. These companion fixes require updating the integration, not just this card. A newly selected map may briefly have an empty room list until its data arrives; cleaning settings remain unavailable until the robot reports them.
 
@@ -139,6 +139,8 @@ Update through Marketplace (or HACS on older Home Assistant versions), or replac
 ## Using the card
 
 ### Saved maps
+
+With the Spot+Scrub adapter, saved-map selection requires **integration v2.3.0 or newer for Spot+Scrub AI / RB05**, or **v2.3.2 or newer for R1 Nurovi**. R1 support is confirmed upstream; R2 support remains unconfirmed. Both supported models use the same map-selection interface already understood by the card.
 
 With a supported integration and at least two known maps, the visual editor shows **Maps in this card**. Choose **Header button** (the default) or **Map chips**, then check the maps to display. Use the up/down arrows to change their display order in both styles. Chips wrap above Rooms, Zone and Schedules and highlight the reported active map. A pending switch shows a spinner in the target chip and locks the other controls until confirmation.
 
@@ -272,7 +274,7 @@ With **Spot+Scrub integration v2.3.0 or newer** on **Spot+Scrub AI / RB05**:
 - **Room schedule:** select rooms and their settings in the planner, then click the **calendar-plus** button beside Save. At the top, choose **Dyson** (the default) or **Home Assistant**. Both keep the same room selection, cleaning controls, weekdays and start time. HA requires administrator access and prefills an editable automation name; it stores a regular HA automation with the selected rooms and a snapshot of their cleaning settings. When it runs, those settings update the robot's general room preferences. Dyson plans keep their own settings and run on the robot independently of HA.
 - **HA zone schedule:** draw a zone, open its cleaning settings and choose **Save zone**, above **YAML for automation**, then select **Schedule**. Administrator access is required. The same schedule dialog prefills an editable HA name and a separate **Zone name** for its chip, and replaces room selection with the map and editable rectangle. Set weekdays, time and cleaning options, then save. **Saved zone** instead creates an on-demand HA script, available through the Zone tab's folder icon.
 
-The experimental **hass-dyson adapter** also offers **Home Assistant room schedules** through the same calendar-plus button and dialog. This path saves explicit rooms/settings independently of native Dyson scheduling and works with multiple maps. HA is preselected when native creation is unavailable; Dyson retains its existing limitations. At execution HA writes the saved room settings, rechecks map/readiness, then starts the selected rooms on the saved map. Floor-plan calibration is not required. See [hass-dyson HA room schedules](docs/hass-dyson.md#home-assistant-room-schedules) for the two-call behavior and scoped live acceptance.
+The experimental **hass-dyson adapter** also offers **Home Assistant room schedules** through the same calendar-plus button and dialog. This path saves explicit rooms/settings independently of native Dyson scheduling and works with multiple maps. HA is preselected when native creation is unavailable. At execution HA writes the saved room settings, rechecks map/readiness, then starts the selected rooms on the saved map. Floor-plan calibration is not required. See [hass-dyson HA room schedules](docs/hass-dyson.md#home-assistant-room-schedules) for the two-call behavior and scoped live acceptance.
 
 All use **Home Assistant's time zone**. HA room and zone automations require HA to be running, work with the dashboard closed, and do not appear in MyDyson. Their enabled state synchronizes in both directions between the card and HA. Editing retains the chosen storage type; deleting an HA plan also removes its automation. Each plan stays on its original map, and an external map change closes its editor without saving. HA checks the saved map and robot readiness before starting; automatic map switching, queuing and retries are not included. See [HA room schedules](docs/spot-scrub-schedules.md#home-assistant-room-schedules) and [HA zone schedules](docs/spot-scrub-schedules.md#home-assistant-zone-schedules) for execution details and validation notes.
 
@@ -294,13 +296,15 @@ A compact line above the list counts down to the next enabled weekly plan in Hom
 
 Enabling or disabling a plan recalculates the countdown as soon as Home Assistant reports the change. This behavior has been confirmed in live Home Assistant testing.
 
-For native Dyson room schedules, review the rooms and settings before saving. The editor uses the same room tiles and cleaning controls as the planner: numbered circles select rooms and determine the submitted order. Deselect and reselect a room to move it to the end. Existing schedules open with their own saved settings; missing values are marked as unreported and unchanged settings are preserved. Schedule edits have their own draft and do not change general room preferences or start cleaning.
+For native Dyson room schedules, review the rooms and settings before saving. The editor uses the same room tiles and cleaning controls as the planner. With the Spot+Scrub integration, numbered circles select rooms and determine the submitted order; deselect and reselect a room to move it to the end. Existing schedules use their own reported saved settings; missing values are marked as unreported and unchanged settings are preserved. Schedule edits have their own draft and do not change general room preferences or start cleaning.
 
 Times use **Home Assistant's time zone**. The time picker stays inside the card and has explicit Apply/Cancel controls. The circle shows a loading spinner until Home Assistant confirms the change. Confirmed create/save/delete notices disappear after three seconds; errors and missing-confirmation warnings stay available for review.
 
 Native Dyson schedules are shown when the integration exposes the required sensor. Spot+Scrub AI / RB05 supports creation, room/settings editing, toggling and deletion. R1/R2 currently show a read-only list. The integration learns plans when they are saved or changed while connected; open and save existing schedules in MyDyson if the list is incomplete. See the [Spot+Scrub schedule guide](docs/spot-scrub-schedules.md) for capabilities and validation.
 
-The **experimental hass-dyson adapter** supports creation, weekdays/time editing, toggling and deletion when its actions are available. The base interface was tested against v0.40.0-beta.6; selected-room reporting additionally follows v0.40.1-beta.3. Room chips appear when each schedule exposes the new selection metadata; partial lists are marked and older metadata retains the MyDyson fallback. Creation still reuses the robot's stored room selection, and the card cannot choose schedule rooms through that interface. The creation dialog explains this limitation. See [hass-dyson schedules](docs/hass-dyson.md#experimental-robot-schedules). Actual scheduled execution, room execution order and behavior across daylight-saving changes still need separate live verification.
+The **experimental hass-dyson adapter** supports creation, editing, toggling and deletion when its actions are available. **v0.41.0-beta.8** adds explicit room selections and cleaning-setting overrides. Integration builds containing [commit e616960](https://github.com/cmgrayb/hass-dyson/commit/e6169607a14c3ffe11606b7b4e21bbb7cfa99b93) additionally publish each schedule's `map_id` and the summary's `active_map_id`, and correct synchronization per map. With those fields, the card filters native rows, active counts and countdowns by the reported map, matches room colours, enables room/settings editing on the active schedule map even with multiple known maps, and checks map identity during confirmation. Native controls wait for matching current-map and schedule-sensor identities. Saved per-room settings remain unreported; unchanged values are preserved. Selection uses checkmarks because physical native schedule order is unverified.
+
+Older builds retain the stored-selection warning or the unfiltered multi-map list and single-map room-edit fallback as appropriate. Beta 8 without the map-synchronization correction has a confirmed cross-map drift problem. The schedule action still accepts no expected map: a stale map report can create on another map when room IDs overlap. Published map IDs allow the card to withhold success for that mismatch, but cannot prevent the write. See [hass-dyson schedules](docs/hass-dyson.md#experimental-robot-schedules) for compatibility, scoped live acceptance and the remaining map/execution checks.
 
 </details>
 

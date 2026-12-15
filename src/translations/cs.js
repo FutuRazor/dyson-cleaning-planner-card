@@ -124,6 +124,7 @@ export const cs = {
   "Choose at least one weekday and a valid time.": "Vyberte alespoň jeden den v týdnu a platný čas.",
   "Invalid schedule state.": "Neplatný stav plánu.",
   "The room plan changed. Close the dialog and review your room settings.": "Plán místností se změnil. Zavřete dialog a zkontrolujte nastavení místností.",
+  "The schedule's room selection changed outside the card. Reopen the schedule before saving.": "Výběr místností plánu se změnil mimo kartu. Před uložením plán znovu otevřete.",
   "Schedule request sent. The list updates when Home Assistant reports the change.": "Požadavek na plán odeslán. Seznam se aktualizuje, jakmile Home Assistant změnu nahlásí.",
   "Schedule request failed. Check the schedule in MyDyson before trying again. {error}": "Požadavek na plán selhal. Před dalším pokusem zkontrolujte plán v MyDyson. {error}",
   "Enable schedule {time} ({days})": "Zapnout plán {time} ({days})",

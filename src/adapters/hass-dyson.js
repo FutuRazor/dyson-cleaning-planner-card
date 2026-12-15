@@ -479,42 +479,60 @@ function robotTelemetry(hass, entity, camera, registry = []) {
 const unsupported = () => { throw new UiError('This action is not available for the current robot state.'); };
 // Robot schedules are discovered by registry identity, never by translated names.
 const scheduleDays = ['mon','tue','wed','thu','fri','sat','sun'];
+const scheduleMapIdentity = value => {
+  const id = typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value)) ? String(value) : '';
+  return isSavedMapId(id) ? id : null;
+};
 function scheduleState(hass, registry, entity) {
   const { entries, serial, deviceId } = deviceEntries(registry, entity);
   const sensor = pick(entries, serial, 'sensor', 'jdm_schedules');
   const state = hass?.states?.[sensor];
   const supported = !!sensor && !!hass?.services?.[DOMAIN]?.set_robot_schedule;
+  const explicitRooms = Object.hasOwn(hass?.services?.[DOMAIN]?.set_robot_schedule?.fields ?? {}, 'rooms');
   const raw = state?.attributes?.schedules;
   const valid = Array.isArray(raw) && raw.every(s => s && Number.isSafeInteger(s.schedule_id) && s.schedule_id >= 0
     && typeof s.enabled === 'boolean' && Array.isArray(s.days) && s.days.length > 0
     && s.days.every(d => scheduleDays.includes(d)) && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s.time)
     && Array.isArray(s.rooms) && s.rooms.every(name => typeof name === 'string'))
     && new Set(raw.map(s => s.schedule_id)).size === raw.length;
-  const readable = supported && hass?.connected !== false && available(state) && valid;
   const catalogue = mapCatalogue(hass,registry,entity);
-  // Schedule metadata has no map ID. Only a single known map can supply a
-  // safe colour identity; the robot's current map cannot identify old orders.
-  const scheduleMapId = catalogue.multiMap ? null : roomMap(hass,registry,entity);
+  const currentMap = roomMap(hass,registry,entity), attrs = state?.attributes ?? {};
+  // New builds publish both the map of the summary and each order's map. Wait
+  // for matching sensors; never apply another map's sync result or fall back
+  // to an inferred identity when a partially published descriptor is present.
+  const mapScoped = Object.hasOwn(attrs,'active_map_id') || (Array.isArray(raw) && raw.some(s => s && Object.hasOwn(s,'map_id')));
+  const scopeReady = !mapScoped || (currentMap && scheduleMapIdentity(attrs.active_map_id) === currentMap
+    && valid && raw.every(s => scheduleMapIdentity(s.map_id)));
+  const readable = supported && hass?.connected !== false && available(state) && valid && !!scopeReady;
+  const inSync = readable ? attrs.in_sync : undefined;
+  const scheduleMapId = catalogue.multiMap ? null : currentMap;
+  const visible = readable ? raw.filter(s => !mapScoped || scheduleMapIdentity(s.map_id) === currentMap) : [];
   return { supported, available:readable, writable:readable && !!deviceId && available(hass?.states?.[entity]),
-    createSupported:!catalogue.multiMap,
+    ...(mapScoped ? {mapId:currentMap} : {}),
+    createSupported:explicitRooms || !catalogue.multiMap,
+    createReady:readable && !!deviceId && available(hass?.states?.[entity]) && !!roomMap(hass,registry,entity)
+      && inSync !== false,
     deleteSupported:supported && !!hass?.services?.[DOMAIN]?.delete_robot_schedule,
-    schedules:readable ? raw.map(s => {
+    schedules:visible.map(s => {
       // Older versions list every preference row. Trust selected-room names
       // only with the new, paired IDs and explicit completeness metadata.
       const known = typeof s.room_selection_complete === 'boolean' && Array.isArray(s.room_ids)
         && s.room_ids.length === s.rooms.length && s.room_ids.every(id => Number.isSafeInteger(id) && id >= 0)
         && new Set(s.room_ids).size === s.room_ids.length && s.rooms.every(name => name.trim());
+      const mapId = mapScoped ? scheduleMapIdentity(s.map_id) : scheduleMapId;
       return { id:s.schedule_id, enabled:s.enabled, days:[...s.days], time:s.time, rooms:[...s.rooms], repeat:s.repeat,
         roomSelectionKnown:known, roomSelectionComplete:known ? s.room_selection_complete : undefined,
-        roomIds:known ? s.room_ids.map(String) : undefined, mapId:scheduleMapId, roomMapKnown:!!scheduleMapId };
-    }) : [],
-    inSync:state?.attributes?.in_sync, robotTotal:state?.attributes?.robot_total,
-    enabledCount:readable && state.attributes.in_sync === true ? raw.filter(schedule => schedule.enabled).length : null,
-    // Per-order metadata enables display without enabling room-plan editing.
-    // Creation still inherits the robot's stored selection, even on new builds.
-    roomSelectionKnown:false, creationUsesStoredRooms:true, deviceId };
+        roomIds:known ? s.room_ids.map(String) : undefined, mapId, roomMapKnown:!!mapId,
+        roomPlanEditable:explicitRooms && known && s.room_selection_complete && !!mapId };
+    }),
+    inSync, robotTotal:readable ? attrs.robot_total : undefined,
+    enabledCount:readable && inSync === true ? visible.filter(schedule => schedule.enabled).length : null,
+    // Detect the action contract, not the integration's version or read metadata.
+    // Saved per-room settings remain unpublished in both action generations.
+    roomSelectionKnown:explicitRooms, creationUsesSelectedRooms:explicitRooms, creationUsesStoredRooms:!explicitRooms,
+    roomSettingsKnown:false, roomSelectionOrdered:false, context:roomContext(hass,entity,registry), deviceId };
 }
-async function setSchedule({ hass, registry, config, id, days, time, enabled, draft = {}, context }) {
+async function setSchedule({ hass, registry, config, id, days, time, enabled, selected = [], draft = {}, context, roomPlan, expectedRoomIds }) {
   const state = scheduleState(hass, registry, config.entity);
   if (!state.writable) throw new UiError('Schedules are unavailable. Check the robot connection and integration.');
   const data = { device_id:state.deviceId };
@@ -531,16 +549,41 @@ async function setSchedule({ hass, registry, config, id, days, time, enabled, dr
     if (typeof enabled !== 'boolean') throw new UiError('Invalid schedule state.');
     data.enabled = enabled;
   }
-  if (id === undefined) {
+  if (id === undefined || roomPlan !== undefined) {
     if (!state.createSupported) throw new UiError('Schedule creation is unavailable with multiple maps. Use MyDyson.');
+    if (roomPlan !== undefined && !state.roomSelectionKnown) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
     if (context !== roomContext(hass, config.entity, registry)) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
+    const schedule = state.schedules.find(s => s.id === id);
+    if (id !== undefined && (!schedule.roomPlanEditable || !scheduleRoomOptions(hass,registry,config,schedule))) throw new UiError('The room plan changed. Close the dialog and review your room settings.');
+    if (id !== undefined && (!Array.isArray(expectedRoomIds) || JSON.stringify(expectedRoomIds) !== JSON.stringify(schedule.roomIds))) {
+      throw new UiError("The schedule's room selection changed outside the card. Reopen the schedule before saving.");
+    }
     const model = discover(hass, registry, config);
     if (!model.mapId || !model.rooms.length) throw new UiError('The room map is unavailable or ambiguous. Refresh rooms and check the integration.');
-    const native = {};
-    for (const [roomId, values] of Object.entries(draft)) {
+    const resolve = roomId => {
       const matches = model.rooms.filter(r => r.roomId === roomId);
       const room = matches.length === 1 && matches[0];
       if (!room?.available || room.excluded) throw new UiError('A room in your draft is unavailable or ambiguous. Review or discard the draft.');
+      return room;
+    };
+    let roomIds;
+    if (state.roomSelectionKnown) {
+      if (state.inSync === false) throw new UiError('The schedule list may be incomplete. Turn each schedule off and on in MyDyson while the integration is connected.');
+      roomIds = id !== undefined ? roomPlan?.roomIds : selected.map(key => {
+        const room = model.rooms.find(room => roomKey(room) === key);
+        return room?.roomId;
+      });
+      if (!Array.isArray(roomIds) || !roomIds.length || roomIds.some(roomId => typeof roomId !== 'string' || !/^\d+$/.test(roomId))
+          || new Set(roomIds).size !== roomIds.length) throw new UiError('Select at least one room without duplicates.');
+      for (const roomId of roomIds) if (id === undefined || !schedule.roomIds.includes(roomId)) resolve(roomId);
+      // Settings-only edits must preserve a selection changed by another client,
+      // including a change after the frontend snapshot check above.
+      if (id === undefined || JSON.stringify(roomIds) !== JSON.stringify(expectedRoomIds)) data.rooms = [...roomIds];
+    }
+    const native = {};
+    for (const [roomId, values] of Object.entries(id === undefined ? draft : roomPlan.settings ?? {})) {
+      if (roomIds && !roomIds.includes(roomId)) throw new UiError('A room in your draft is unavailable or ambiguous. Review or discard the draft.');
+      const room = resolve(roomId);
       for (const [key, value] of Object.entries(values)) {
         const field = room.settings[key], mapping = fields[key];
         if (!mapping || !field?.available || !field.options.includes(value)) throw new UiError('A room in your draft is unavailable or ambiguous. Review or discard the draft.');
@@ -553,7 +596,10 @@ async function setSchedule({ hass, registry, config, id, days, time, enabled, dr
   }
   if (pending.has(state.deviceId)) throw new UiError('An action for this Dyson is already running in this browser.');
   pending.add(state.deviceId);
-  try { await hass.callService(DOMAIN, 'set_robot_schedule', data); }
+  try {
+    await hass.callService(DOMAIN, 'set_robot_schedule', data);
+    return {roomSelectionWritten:Object.hasOwn(data,'rooms')};
+  }
   finally { pending.delete(state.deviceId); }
 }
 async function deleteSchedule({ hass, registry, config, id }) {
