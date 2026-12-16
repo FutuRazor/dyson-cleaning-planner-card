@@ -344,8 +344,8 @@ class DysonRegistryElement extends HTMLElement {
     const previous = this.shadowRoot.querySelector('.planner-content');
     const keepPlanner = view === 'planner' && this._paintedView === 'planner' && previous;
     const keepSchedules = view === 'schedules' && this._paintedView === 'schedules' && previous;
-    const keepPlanningFrame = previous && ['planner','schedules'].includes(view)
-      && ['planner','schedules'].includes(this._paintedView) && this.matchesWidePlanningLayout?.();
+    const keepPlanningFrame = previous && ['planner','schedules','zone'].includes(view)
+      && ['planner','schedules','zone'].includes(this._paintedView) && this.matchesWidePlanningLayout?.();
     const keptZone = view === 'zone' && this._paintedView === 'zone' && previous?.querySelector('dyson-planner-zone');
     const roomScroll = keepPlanner ? this.captureRoomPlannerScroll?.() : null;
     this._roomPlannerScroll = roomScroll;
@@ -541,7 +541,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._previewChanged ??= () => this.update();
     this._previewDialog?.addEventListener(previewViewChanged, this._previewChanged);
     super.connectedCallback();
-    this._modernObserver ??= new ResizeObserver(() => { this.updateRoomPlannerLayout(); this.positionModernPointer(); this.updateScheduleListLayout(); });
+    this._modernObserver ??= new ResizeObserver(() => { this.updateRoomPlannerLayout(); this.positionModernPointer(); this.refreshPlanningHeightLayout(); });
     this._modernObserver.observe(this);
     this.update();
     clearInterval(this._dockTimer);
@@ -1414,7 +1414,6 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     }).join('')}</nav>`;
   }
   renderZone() {
-    this.clearPlanningHeightLayout();
     this.paint(`<style>${styles}</style><ha-card><div class="planner-content">${this.headerHtml()}${this.statusHtml()}${this.planningTabsHtml()}${this.getScheduleState().supported ? '<div id="planning-panel-schedules" role="tabpanel" aria-labelledby="planning-tab-schedules" hidden></div>' : ''}<div id="planning-panel-rooms" role="tabpanel" aria-labelledby="planning-tab-rooms" hidden></div><dyson-planner-zone id="planning-panel-zones" role="tabpanel" aria-labelledby="planning-tab-zones"></dyson-planner-zone></div>${this.consumablesHtml()}${this.savedZonesOverlayHtml()}${this.scheduleOverlayHtml()}</ha-card>`, 'zone');
     const title = this.shadowRoot.querySelector('.header-title h2');
     if (title.textContent !== this.t('Zone cleaning')) title.textContent = this.t('Zone cleaning');
@@ -1424,6 +1423,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.shadowRoot.querySelector('dyson-planner-zone').setOptions({ hass:this._hass, vacuum:this.config.entity, registry:this.registry, devices:this.devices,
       adapter:this.adapter, camera, trusted, dimensionUnit:this.config.zone_dimension_unit, supported:this.supportsZone, capabilities:this.adapter.zoneDeviceOptions(this.model.rooms), draft:this.zoneDraft, theme:this.config.theme, rotation:this.mapRotation, language:this.language, preview:!!this._previewDialog,
       haSchedules:this.haZoneScheduleSupport(),haScheduleWritable:this.haZoneScheduleWritable() });
+    this.updatePlanningHeightLayout(styles);
   }
   planningSummaryHtml(total) {
     const context = this.adapter.roomContext(this._hass, this.config.entity, this.registry);

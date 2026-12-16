@@ -112,7 +112,7 @@ export const roomLayoutCardMethods = {
         this._roomPlannerScroll = {context,top:list.scrollTop}; this.positionModernPointer();
       }, {passive:true});
       this[observerKey] ??= new ResizeObserver(() => {
-        if (reference) this.updateScheduleListLayout();
+        if (reference) this.refreshPlanningHeightLayout();
         else { this.updateRoomPlannerLayout(); this.positionModernPointer(); }
       });
       this[observerKey].observe(probe);

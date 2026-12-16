@@ -17,6 +17,12 @@ class DysonPlannerZone extends HTMLElement {
       button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:2px solid var(--dp-accent);outline-offset:2px}
       .start{background:var(--dp-accent);color:var(--text-primary-color,#fff);flex:1}.back{flex:1}
       .map-frame{padding:20px;overflow:visible}svg{display:block;width:100%;height:auto;background:var(--dp-bg);overflow:visible}
+      /* Only the regular wide planner opts in. Keep its verified viewBox and
+         let SVG's xMidYMid meet transform contain both image and zone overlay. */
+      :host([fit-height]:not([editor-only])){display:flex;flex-direction:column;min-height:0}
+      :host([fit-height])>:not(.map-frame){flex-shrink:0}
+      :host([fit-height]) .map-frame{flex:1;min-height:0;padding-block:16px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center}
+      :host([fit-height]) .map-frame svg{width:100%;height:100%;min-width:0;min-height:0}
       .area{fill:color-mix(in srgb,var(--dp-accent) 22%,transparent);stroke:var(--dp-accent);stroke-width:2;vector-effect:non-scaling-stroke;cursor:move;touch-action:none}
       .handle-hit{fill:transparent;cursor:nwse-resize;touch-action:none}.handle{pointer-events:none;filter:drop-shadow(0 1px 2px #0006);fill:var(--dp-accent);stroke:white;stroke-width:2;vector-effect:non-scaling-stroke;cursor:nwse-resize;touch-action:none}
       [tabindex]:focus{outline:none;stroke:white;stroke-width:3}.hint{fill:none;pointer-events:none;font:22px sans-serif}
@@ -274,7 +280,18 @@ class DysonPlannerZone extends HTMLElement {
       this.copyTimer = setTimeout(() => { this.copyState = ''; this.yamlLabels(); },2500);
     } else { code.focus({preventScroll:true}); code.select(); }
   }
-  connectedCallback() { this.observer = new ResizeObserver(() => this.draw()); this.observer.observe(this); }
+  connectedCallback() {
+    this.observer = new ResizeObserver(() => this.draw()); this.observer.observe(this);
+    if (this.hasAttribute('fit-height')) this.observer.observe(this.shadowRoot.querySelector('.map-frame'));
+  }
+  setFitHeight(enabled) {
+    const fit = !!enabled && !this.editorOnly;
+    if (this.hasAttribute('fit-height') === fit) return;
+    this.toggleAttribute('fit-height',fit);
+    const frame = this.shadowRoot.querySelector('.map-frame');
+    if (fit) this.observer?.observe(frame); else this.observer?.unobserve(frame);
+    this.draw();
+  }
   disconnectedCallback() {
     this.closeSettings(false);
     this.controller?.abort(); this.controller = null; this.attempted = false;
@@ -289,6 +306,7 @@ class DysonPlannerZone extends HTMLElement {
     this.integrationAdapter = adapter;
     Object.assign(this, viewOptions);
     this.toggleAttribute('editor-only',!!this.editorOnly);
+    if (this.editorOnly) this.setFitHeight(false);
     if (this.editorOnly) this.dialog.hidden = false;
     if (changed && this.editorPlan) {
       this._savedEditorPlan = structuredClone(this.editorPlan);
