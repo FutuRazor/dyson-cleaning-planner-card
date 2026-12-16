@@ -101,12 +101,17 @@ export const manualHeightCardMethods = {
         layout?.main.removeEventListener('scroll',layout.scrolled);
         layout?.content.removeEventListener('scroll',layout.scrolled);
         layout = this._manualHeightLayout = {card,content,main,view:this._paintedView,observed:[]};
-        const scrolled = () => {
-          if (this._manualHeightLayout !== layout) return;
+        const scrolled = event => {
+          if (this._manualHeightLayout !== layout || event.currentTarget !== this.manualHeightScroller()) return;
           if (layout.view === 'schedules') {
             this.scheduleScrollTop = this.manualHeightScroller().scrollTop;
             this.updateScheduleMenu();
           } else if (layout.view === 'planner') {
+            const binding = this._roomPlannerScrollBinding;
+            // Wide rooms already bind their active physical scroller. Mobile
+            // rooms use this generic handler, including the outer fallback.
+            if (binding?.scroller === event.currentTarget
+                && binding.layout === main.querySelector('.planner-rooms')?._roomLayout) return;
             this._roomPlannerScroll=this.captureRoomPlannerScroll(); this.positionModernPointer();
           }
         };

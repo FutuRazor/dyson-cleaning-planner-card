@@ -435,12 +435,17 @@ class DysonRegistryElement extends HTMLElement {
       this._paintedScheduleHtml = this.shadowRoot.querySelector('.schedule-overlay')?.outerHTML ?? null;
     }
     this.syncZoneFullscreen?.();
-    if (focused) {
+    const restoreFocus = () => {
+      if (!focused) return;
       const next = Array.from(this.shadowRoot.querySelectorAll('[data-focus]')).find(e => e.dataset.focus === focused);
       if (keepScheduleDialog || keepPlanner || keepPlanningFrame || keptZone || view === 'schedules') next?.focus({ preventScroll: true });
       else next?.focus();
       if (selection) next?.setSelectionRange(...selection);
-    }
+    };
+    // Wide rooms and manual-height wrappers move controls during assembly.
+    // Restore focus only after those moves have finished.
+    if (view === 'planner') this._restorePlannerFocus = restoreFocus;
+    else restoreFocus();
     if (keepPlanner || keptZone) {
       if (!(keepPlanner && this.matchesManualHeightLayout?.())) previous.scrollTop = scrollTop;
       this._plannerScrollFrame = requestAnimationFrame(() => {
@@ -1564,6 +1569,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.clearPlanningHeightLayout();
     if (!this.updateManualHeightLayout()) this.updateRoomPlannerLayout();
     this.positionModernPointer();
+    this._restorePlannerFocus?.(); this._restorePlannerFocus = null;
   }
 }
 
