@@ -110,9 +110,10 @@ export function normalizeConfig(config) {
   return { ...config, room_color_mode: config.room_color_mode ?? 'default', room_colors: Object.fromEntries(Object.entries(config.room_colors ?? {}).map(([key, color]) => [key, color.toLowerCase()])), header_icon_style: config.header_icon_style ?? 'integration', zone_dimension_unit: config.zone_dimension_unit ?? 'auto', language: config.language ?? 'auto', theme: config.theme ?? 'modern', show_battery_percentage: config.show_battery_percentage ?? false, show_status_bar: config.show_status_bar ?? true, hidden_status_items: config.hidden_status_items ?? [], title: config.title ?? '', always_show_all_settings: config.always_show_all_settings ?? false, unsupported_settings: 'hidden', excluded_rooms: config.excluded_rooms ?? [], room_order: config.room_order ?? [], map_selector_style: config.map_selector_style ?? 'menu', excluded_maps: [...new Set(config.excluded_maps ?? [])], map_order: [...new Set(config.map_order ?? [])], map_rotations: {...config.map_rotations}, show_camera: config.show_camera ?? true, camera_rotation: config.camera_rotation ?? 0 };
 }
 
-export function fitMap(width, height, boxWidth, rotation) {
-  if (![width, height, boxWidth].every(n => Number.isFinite(n) && n > 0)) return { width: 0, height: 0, frameHeight: 0 };
+export function fitMap(width, height, boxWidth, rotation, boxHeight = Infinity) {
+  if (![width, height, boxWidth].every(n => Number.isFinite(n) && n > 0)
+    || !(boxHeight === Infinity || Number.isFinite(boxHeight) && boxHeight > 0)) return { width: 0, height: 0, frameHeight: 0 };
   const sideways = rotation === 90 || rotation === 270;
-  const scale = boxWidth / (sideways ? height : width);
+  const scale = Math.min(boxWidth / (sideways ? height : width), boxHeight / (sideways ? width : height));
   return { width: width * scale, height: height * scale, frameHeight: (sideways ? width : height) * scale };
 }

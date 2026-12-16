@@ -8,6 +8,7 @@ class DysonPlannerMap extends HTMLElement {
     super(); this.language = 'en'; this.messageKey = 'Loading cleaning map …'; this.attachShadow({ mode: 'open' });
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;min-width:0}.viewport{position:relative;width:100%;aspect-ratio:4/3;overflow:hidden;background:var(--secondary-background-color,#f5f7f9);isolation:isolate}
+      :host([fit-height]){display:flex;flex-direction:column;min-height:0}:host([fit-height]) .viewport{flex:1;min-height:0;aspect-ratio:auto;background:transparent}
       img{position:absolute;left:50%;top:50%;max-width:none;max-height:none;transform-origin:center;visibility:hidden}.placeholder{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;color:var(--secondary-text-color,#52616e);font:13px/1.5 Arial,sans-serif}
       .caption{display:none;margin:8px 0 0;padding:0 var(--dp-padding,24px);color:var(--secondary-text-color,#52616e);font:12px/1.5 Arial,sans-serif}.caption:empty{display:none}[hidden]{display:none}
       </style><div class="viewport"><img alt="Live cleaning map"><div class="placeholder">Loading cleaning map …</div></div><p class="caption" role="status" aria-live="polite"></p>`;
@@ -33,6 +34,13 @@ class DysonPlannerMap extends HTMLElement {
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
     this.objectUrl = undefined; this.img.removeAttribute('src'); this.img.style.visibility = 'hidden';
+  }
+  setFitHeight(enabled) {
+    const fit = !!enabled;
+    if (this.hasAttribute('fit-height') === fit) return;
+    this.toggleAttribute('fit-height',fit);
+    if (fit) this.viewport.style.removeProperty('height');
+    this.resize();
   }
   setOptions(hass, entity, rotation, live, language = 'en', adapter = getIntegrationAdapter()) {
     const adapterChanged = this.adapter && this.adapter !== adapter;
@@ -114,10 +122,11 @@ class DysonPlannerMap extends HTMLElement {
     }
   }
   resize() {
-    const size = fitMap(this.imageWidth, this.imageHeight, this.viewport.getBoundingClientRect().width, this.rotation);
-    // The card sets the width; the complete rotated image determines the height.
-    // The CSS aspect ratio is only a placeholder until the first image arrives.
-    this.viewport.style.height = size.frameHeight > 0 ? `${size.frameHeight}px` : '';
+    const fit = this.hasAttribute('fit-height'), box = this.viewport.getBoundingClientRect();
+    const size = fitMap(this.imageWidth, this.imageHeight, box.width, this.rotation, fit ? box.height : undefined);
+    // Wide matched views own both bounds; other layouts retain width-based
+    // height and the initial CSS aspect-ratio placeholder.
+    if (!fit) this.viewport.style.height = size.frameHeight > 0 ? `${size.frameHeight}px` : '';
     this.img.style.width = `${size.width}px`; this.img.style.height = `${size.height}px`;
     this.img.style.transform = `translate(-50%, -50%) rotate(${this.rotation ?? 0}deg)`;
   }

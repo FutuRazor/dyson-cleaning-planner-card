@@ -2448,10 +2448,11 @@ function normalizeConfig(config) {
   return { ...config, room_color_mode: config.room_color_mode ?? 'default', room_colors: Object.fromEntries(Object.entries(config.room_colors ?? {}).map(([key, color]) => [key, color.toLowerCase()])), header_icon_style: config.header_icon_style ?? 'integration', zone_dimension_unit: config.zone_dimension_unit ?? 'auto', language: config.language ?? 'auto', theme: config.theme ?? 'modern', show_battery_percentage: config.show_battery_percentage ?? false, show_status_bar: config.show_status_bar ?? true, hidden_status_items: config.hidden_status_items ?? [], title: config.title ?? '', always_show_all_settings: config.always_show_all_settings ?? false, unsupported_settings: 'hidden', excluded_rooms: config.excluded_rooms ?? [], room_order: config.room_order ?? [], map_selector_style: config.map_selector_style ?? 'menu', excluded_maps: [...new Set(config.excluded_maps ?? [])], map_order: [...new Set(config.map_order ?? [])], map_rotations: {...config.map_rotations}, show_camera: config.show_camera ?? true, camera_rotation: config.camera_rotation ?? 0 };
 }
 
-function fitMap(width, height, boxWidth, rotation) {
-  if (![width, height, boxWidth].every(n => Number.isFinite(n) && n > 0)) return { width: 0, height: 0, frameHeight: 0 };
+function fitMap(width, height, boxWidth, rotation, boxHeight = Infinity) {
+  if (![width, height, boxWidth].every(n => Number.isFinite(n) && n > 0)
+    || !(boxHeight === Infinity || Number.isFinite(boxHeight) && boxHeight > 0)) return { width: 0, height: 0, frameHeight: 0 };
   const sideways = rotation === 90 || rotation === 270;
-  const scale = boxWidth / (sideways ? height : width);
+  const scale = Math.min(boxWidth / (sideways ? height : width), boxHeight / (sideways ? width : height));
   return { width: width * scale, height: height * scale, frameHeight: (sideways ? width : height) * scale };
 }
 
@@ -4490,6 +4491,7 @@ class DysonPlannerMap extends HTMLElement {
     super(); this.language = 'en'; this.messageKey = 'Loading cleaning map …'; this.attachShadow({ mode: 'open' });
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;min-width:0}.viewport{position:relative;width:100%;aspect-ratio:4/3;overflow:hidden;background:var(--secondary-background-color,#f5f7f9);isolation:isolate}
+      :host([fit-height]){display:flex;flex-direction:column;min-height:0}:host([fit-height]) .viewport{flex:1;min-height:0;aspect-ratio:auto;background:transparent}
       img{position:absolute;left:50%;top:50%;max-width:none;max-height:none;transform-origin:center;visibility:hidden}.placeholder{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;color:var(--secondary-text-color,#52616e);font:13px/1.5 Arial,sans-serif}
       .caption{display:none;margin:8px 0 0;padding:0 var(--dp-padding,24px);color:var(--secondary-text-color,#52616e);font:12px/1.5 Arial,sans-serif}.caption:empty{display:none}[hidden]{display:none}
       </style><div class="viewport"><img alt="Live cleaning map"><div class="placeholder">Loading cleaning map …</div></div><p class="caption" role="status" aria-live="polite"></p>`;
@@ -4515,6 +4517,13 @@ class DysonPlannerMap extends HTMLElement {
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
     this.objectUrl = undefined; this.img.removeAttribute('src'); this.img.style.visibility = 'hidden';
+  }
+  setFitHeight(enabled) {
+    const fit = !!enabled;
+    if (this.hasAttribute('fit-height') === fit) return;
+    this.toggleAttribute('fit-height',fit);
+    if (fit) this.viewport.style.removeProperty('height');
+    this.resize();
   }
   setOptions(hass, entity, rotation, live, language = 'en', adapter = getIntegrationAdapter()) {
     const adapterChanged = this.adapter && this.adapter !== adapter;
@@ -4596,10 +4605,11 @@ class DysonPlannerMap extends HTMLElement {
     }
   }
   resize() {
-    const size = fitMap(this.imageWidth, this.imageHeight, this.viewport.getBoundingClientRect().width, this.rotation);
-    // The card sets the width; the complete rotated image determines the height.
-    // The CSS aspect ratio is only a placeholder until the first image arrives.
-    this.viewport.style.height = size.frameHeight > 0 ? `${size.frameHeight}px` : '';
+    const fit = this.hasAttribute('fit-height'), box = this.viewport.getBoundingClientRect();
+    const size = fitMap(this.imageWidth, this.imageHeight, box.width, this.rotation, fit ? box.height : undefined);
+    // Wide matched views own both bounds; other layouts retain width-based
+    // height and the initial CSS aspect-ratio placeholder.
+    if (!fit) this.viewport.style.height = size.frameHeight > 0 ? `${size.frameHeight}px` : '';
     this.img.style.width = `${size.width}px`; this.img.style.height = `${size.height}px`;
     this.img.style.transform = `translate(-50%, -50%) rotate(${this.rotation ?? 0}deg)`;
   }
@@ -7335,8 +7345,11 @@ const roomLayoutCardMethods = {
 const planningHeightStyles = `
 ha-card.planning-height-matched{height:var(--planning-view-height)}
 .planning-height-matched>.planner-content{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
-.planning-height-matched>.planner-content>:not(.schedules):not(dyson-planner-zone){flex-shrink:0}
+.planning-height-matched>.planner-content>:not(.schedules):not(dyson-planner-zone):not(.map-section){flex-shrink:0}
 .planning-height-matched>.planner-content>dyson-planner-zone{flex:1;min-height:0}
+.planning-height-matched .map-section{display:flex;flex-direction:column;flex:1;min-height:0}
+.planning-height-matched .map-section>dyson-planner-map{flex:1;min-height:0}
+.planning-height-matched>.planner-content:not(:has(.map-section))>.session-footer{margin-top:auto}
 .planning-height-matched .schedules{display:flex;flex-direction:column;flex:1;min-height:0}
 .planning-height-matched .schedules>:not(.schedule-list){flex-shrink:0}
 .planning-height-matched .schedule-list{flex:1;min-height:0}
@@ -7366,19 +7379,20 @@ const planningHeightCardMethods = {
     card?.classList.remove('planning-height-matched','planning-height-overflow');
     card?.style.removeProperty('--planning-view-height');
     this.shadowRoot?.querySelector('#planning-panel-zones')?.setFitHeight?.(false);
+    this.shadowRoot?.querySelector('dyson-planner-map')?.setFitHeight?.(false);
   },
   refreshPlanningHeightLayout() {
-    if (this._paintedView === 'zone') this.updatePlanningHeightLayout();
+    if (['zone','session'].includes(this._paintedView)) this.updatePlanningHeightLayout();
     else this.updateScheduleListLayout();
   },
   updatePlanningHeightLayout(styles = this._planningStyles) {
     if (styles) this._planningStyles = styles;
-    const zoneView = this._paintedView === 'zone';
-    if ((!zoneView && this._paintedView !== 'schedules') || !this.matchesWidePlanningLayout()) {
+    const zoneView = this._paintedView === 'zone', sessionView = this._paintedView === 'session';
+    if ((!zoneView && !sessionView && this._paintedView !== 'schedules') || !this.matchesWidePlanningLayout()) {
       this.clearPlanningHeightLayout(); return false;
     }
     const card = this.shadowRoot.querySelector('ha-card'), content = card.querySelector('.planner-content');
-    const section = content.querySelector(zoneView ? '#planning-panel-zones' : '.schedules');
+    const section = content.querySelector(sessionView ? '.session-footer' : zoneView ? '#planning-panel-zones' : '.schedules');
     if (!section || !styles) return false;
     let ref = this._planningReference;
     if (!ref) {
@@ -7410,18 +7424,31 @@ const planningHeightCardMethods = {
       const value = css.getPropertyValue(key);
       if (ref.box.style.getPropertyValue(key) !== value) ref.box.style.setProperty(key,value);
     }
-    const before = [...content.children].slice(0,[...content.children].indexOf(section)).filter(node=>!node.hidden);
+    const before = sessionView ? [content.querySelector('header')]
+      : [...content.children].slice(0,[...content.children].indexOf(section)).filter(node=>!node.hidden);
+    // A session has no planning navigation. Reconstruct the configured room
+    // prefix even on a fresh dashboard, rather than adding guessed tab/chip sizes.
     const prefixHtml = before.map(node=>{
       // The reference is always the room planner, even when Zone has another
       // title whose wrapping differs from the configured room-planning title.
-      if (zoneView && node.tagName === 'HEADER') {
+      if ((zoneView || sessionView) && node.tagName === 'HEADER') {
         const copy = node.cloneNode(true);
-        copy.querySelector('.header-title h2').textContent = this.config.title || this.t('Plan a clean');
+        const title = copy.querySelector('.header-title h2');
+        title.textContent = this.config.title || this.t('Plan a clean');
+        title.classList.remove('session-title');
         return copy.outerHTML;
       }
       return node.outerHTML;
-    }).join('');
-    if (ref.prefixHtml !== prefixHtml) { ref.prefix.innerHTML = prefixHtml; ref.prefixHtml = prefixHtml; }
+    }).join('') + (sessionView ? `${this.statusHtml()}${this.planningTabsHtml()}` : '');
+    if (ref.prefixHtml !== prefixHtml) {
+      ref.prefix.innerHTML = prefixHtml; ref.prefixHtml = prefixHtml;
+      if (sessionView) {
+        // The Modern room planner has a compact status row at rest. Live
+        // status text, countdown and transient notices must not redefine it.
+        const status = ref.prefix.querySelector('.activity-status');
+        status.hidden = false; status.classList.add('compact-status');
+      }
+    }
     const bodyHtml = this.roomPlannerContent(true).html;
     if (ref.bodyHtml !== bodyHtml) {
       this._referenceRoomObserver?.disconnect();
@@ -7433,6 +7460,11 @@ const planningHeightCardMethods = {
     const target = `${height}px`;
     if (card.style.getPropertyValue('--planning-view-height') !== target) card.style.setProperty('--planning-view-height',target);
     card.classList.add('planning-height-matched');
+    if (sessionView) {
+      card.classList.remove('planning-height-overflow');
+      content.querySelector('dyson-planner-map')?.setFitHeight(true);
+      return true;
+    }
     if (zoneView) {
       card.classList.remove('planning-height-overflow');
       section.setFitHeight(true);
@@ -7784,9 +7816,12 @@ class DysonRegistryElement extends HTMLElement {
     const previous = this.shadowRoot.querySelector('.planner-content');
     const keepPlanner = view === 'planner' && this._paintedView === 'planner' && previous;
     const keepSchedules = view === 'schedules' && this._paintedView === 'schedules' && previous;
-    const keepPlanningFrame = previous && ['planner','schedules','zone'].includes(view)
-      && ['planner','schedules','zone'].includes(this._paintedView) && this.matchesWidePlanningLayout?.();
+    const keepPlanningFrame = previous && ['planner','schedules','zone','session'].includes(view)
+      && ['planner','schedules','zone','session'].includes(this._paintedView) && this.matchesWidePlanningLayout?.();
     const keptZone = view === 'zone' && this._paintedView === 'zone' && previous?.querySelector('dyson-planner-zone');
+    const keptMap = view === 'session' && this._paintedView === 'session' && keepPlanningFrame
+      && this.showSessionMap && previous.querySelector('.map-section');
+    const keptView = keptZone || keptMap;
     const roomScroll = keepPlanner ? this.captureRoomPlannerScroll?.() : null;
     this._roomPlannerScroll = roomScroll;
     const scrollTop = keepPlanner || keptZone ? previous.scrollTop : 0;
@@ -7803,14 +7838,15 @@ class DysonRegistryElement extends HTMLElement {
       const template = document.createElement('template');
       template.innerHTML = html;
       const incoming = template.content.querySelector('.planner-content');
-      if (keptZone) {
-        // Header/menu updates must not disconnect the frozen zone component.
-        // Keep it in place and replace only its surrounding siblings.
-        for (const node of [...previous.childNodes]) if (node !== keptZone) node.remove();
-        let beforeZone = true;
+      if (keptView) {
+        // Retain frozen zones and live image polling when surrounding controls
+        // change. Moving either component would invoke its disconnect cleanup.
+        const incomingView = incoming.querySelector(keptZone ? 'dyson-planner-zone' : '.map-section');
+        for (const node of [...previous.childNodes]) if (node !== keptView) node.remove();
+        let beforeView = true;
         for (const node of [...incoming.childNodes]) {
-          if (node.nodeName === 'DYSON-PLANNER-ZONE') { beforeZone = false; continue; }
-          if (beforeZone) previous.insertBefore(node,keptZone);
+          if (node === incomingView) { beforeView = false; continue; }
+          if (beforeView) previous.insertBefore(node,keptView);
           else previous.append(node);
         }
       } else previous.replaceChildren(...incoming.childNodes);
@@ -8731,7 +8767,6 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     cancel.title = this.t(supported ? 'Cancel drying' : 'Drying cancellation requires a connected robot and the integration cancel_drying action.');
   }
   renderSession(view) {
-    this.clearPlanningHeightLayout();
     // The session replaces the zone planner and its library overlay. Clear the
     // matching modal state so hidden library controls cannot lock Pause/Home.
     this.savedZonesOpen=false;this.savedZoneMenu=null;this.savedZoneError='';this.savedZoneLoading=null;
@@ -8773,6 +8808,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
         : this.t('This action is not available in the current robot state.');
     }
     root.querySelector('dyson-planner-map')?.setOptions(this._hass, this.model.cameraEntity, this.mapRotation, view.live, this.language, this.adapter);
+    this.updatePlanningHeightLayout(styles);
   }
   positionModernPointer() {
     if (this.config?.theme !== 'modern') return;

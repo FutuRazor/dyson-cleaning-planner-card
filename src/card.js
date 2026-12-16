@@ -344,9 +344,12 @@ class DysonRegistryElement extends HTMLElement {
     const previous = this.shadowRoot.querySelector('.planner-content');
     const keepPlanner = view === 'planner' && this._paintedView === 'planner' && previous;
     const keepSchedules = view === 'schedules' && this._paintedView === 'schedules' && previous;
-    const keepPlanningFrame = previous && ['planner','schedules','zone'].includes(view)
-      && ['planner','schedules','zone'].includes(this._paintedView) && this.matchesWidePlanningLayout?.();
+    const keepPlanningFrame = previous && ['planner','schedules','zone','session'].includes(view)
+      && ['planner','schedules','zone','session'].includes(this._paintedView) && this.matchesWidePlanningLayout?.();
     const keptZone = view === 'zone' && this._paintedView === 'zone' && previous?.querySelector('dyson-planner-zone');
+    const keptMap = view === 'session' && this._paintedView === 'session' && keepPlanningFrame
+      && this.showSessionMap && previous.querySelector('.map-section');
+    const keptView = keptZone || keptMap;
     const roomScroll = keepPlanner ? this.captureRoomPlannerScroll?.() : null;
     this._roomPlannerScroll = roomScroll;
     const scrollTop = keepPlanner || keptZone ? previous.scrollTop : 0;
@@ -363,14 +366,15 @@ class DysonRegistryElement extends HTMLElement {
       const template = document.createElement('template');
       template.innerHTML = html;
       const incoming = template.content.querySelector('.planner-content');
-      if (keptZone) {
-        // Header/menu updates must not disconnect the frozen zone component.
-        // Keep it in place and replace only its surrounding siblings.
-        for (const node of [...previous.childNodes]) if (node !== keptZone) node.remove();
-        let beforeZone = true;
+      if (keptView) {
+        // Retain frozen zones and live image polling when surrounding controls
+        // change. Moving either component would invoke its disconnect cleanup.
+        const incomingView = incoming.querySelector(keptZone ? 'dyson-planner-zone' : '.map-section');
+        for (const node of [...previous.childNodes]) if (node !== keptView) node.remove();
+        let beforeView = true;
         for (const node of [...incoming.childNodes]) {
-          if (node.nodeName === 'DYSON-PLANNER-ZONE') { beforeZone = false; continue; }
-          if (beforeZone) previous.insertBefore(node,keptZone);
+          if (node === incomingView) { beforeView = false; continue; }
+          if (beforeView) previous.insertBefore(node,keptView);
           else previous.append(node);
         }
       } else previous.replaceChildren(...incoming.childNodes);
@@ -1291,7 +1295,6 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     cancel.title = this.t(supported ? 'Cancel drying' : 'Drying cancellation requires a connected robot and the integration cancel_drying action.');
   }
   renderSession(view) {
-    this.clearPlanningHeightLayout();
     // The session replaces the zone planner and its library overlay. Clear the
     // matching modal state so hidden library controls cannot lock Pause/Home.
     this.savedZonesOpen=false;this.savedZoneMenu=null;this.savedZoneError='';this.savedZoneLoading=null;
@@ -1333,6 +1336,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
         : this.t('This action is not available in the current robot state.');
     }
     root.querySelector('dyson-planner-map')?.setOptions(this._hass, this.model.cameraEntity, this.mapRotation, view.live, this.language, this.adapter);
+    this.updatePlanningHeightLayout(styles);
   }
   positionModernPointer() {
     if (this.config?.theme !== 'modern') return;

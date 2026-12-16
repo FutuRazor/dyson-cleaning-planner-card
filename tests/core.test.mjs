@@ -147,6 +147,19 @@ test('camera fills the width and preserves the complete image at every rotation'
   assert.deepEqual(fitMap(undefined, 0, 100, 90), { width: 0, height: 0, frameHeight: 0 });
 });
 
+test('bounded cleaning maps contain the complete rotated image and can grow or shrink', () => {
+  for (const [image, box, upright, sideways] of [
+    [[800,400],[300,100],[200,100,100],[100,50,100]],
+    [[800,400],[100,300],[100,50,50],[200,100,200]],
+    [[400,800],[300,100],[50,100,100],[100,200,100]],
+    [[40,20],[300,100],[200,100,100],[100,50,100]],
+  ]) for (const rotation of [0,90,180,270]) {
+    const [width,height,frameHeight] = rotation % 180 ? sideways : upright;
+    assert.deepEqual(fitMap(...image,box[0],rotation,box[1]), {width,height,frameHeight});
+  }
+  for (const height of [0,-1,NaN]) assert.deepEqual(fitMap(800,400,300,90,height), {width:0,height:0,frameHeight:0});
+});
+
 test('battery discovery tolerates entity renames and never uses another device or disabled sensors', () => {
   const f = fixture();
   assert.equal(modelOf(f).batteryEntity, f.battery);

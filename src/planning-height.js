@@ -3,8 +3,11 @@
 export const planningHeightStyles = `
 ha-card.planning-height-matched{height:var(--planning-view-height)}
 .planning-height-matched>.planner-content{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
-.planning-height-matched>.planner-content>:not(.schedules):not(dyson-planner-zone){flex-shrink:0}
+.planning-height-matched>.planner-content>:not(.schedules):not(dyson-planner-zone):not(.map-section){flex-shrink:0}
 .planning-height-matched>.planner-content>dyson-planner-zone{flex:1;min-height:0}
+.planning-height-matched .map-section{display:flex;flex-direction:column;flex:1;min-height:0}
+.planning-height-matched .map-section>dyson-planner-map{flex:1;min-height:0}
+.planning-height-matched>.planner-content:not(:has(.map-section))>.session-footer{margin-top:auto}
 .planning-height-matched .schedules{display:flex;flex-direction:column;flex:1;min-height:0}
 .planning-height-matched .schedules>:not(.schedule-list){flex-shrink:0}
 .planning-height-matched .schedule-list{flex:1;min-height:0}
@@ -34,19 +37,20 @@ export const planningHeightCardMethods = {
     card?.classList.remove('planning-height-matched','planning-height-overflow');
     card?.style.removeProperty('--planning-view-height');
     this.shadowRoot?.querySelector('#planning-panel-zones')?.setFitHeight?.(false);
+    this.shadowRoot?.querySelector('dyson-planner-map')?.setFitHeight?.(false);
   },
   refreshPlanningHeightLayout() {
-    if (this._paintedView === 'zone') this.updatePlanningHeightLayout();
+    if (['zone','session'].includes(this._paintedView)) this.updatePlanningHeightLayout();
     else this.updateScheduleListLayout();
   },
   updatePlanningHeightLayout(styles = this._planningStyles) {
     if (styles) this._planningStyles = styles;
-    const zoneView = this._paintedView === 'zone';
-    if ((!zoneView && this._paintedView !== 'schedules') || !this.matchesWidePlanningLayout()) {
+    const zoneView = this._paintedView === 'zone', sessionView = this._paintedView === 'session';
+    if ((!zoneView && !sessionView && this._paintedView !== 'schedules') || !this.matchesWidePlanningLayout()) {
       this.clearPlanningHeightLayout(); return false;
     }
     const card = this.shadowRoot.querySelector('ha-card'), content = card.querySelector('.planner-content');
-    const section = content.querySelector(zoneView ? '#planning-panel-zones' : '.schedules');
+    const section = content.querySelector(sessionView ? '.session-footer' : zoneView ? '#planning-panel-zones' : '.schedules');
     if (!section || !styles) return false;
     let ref = this._planningReference;
     if (!ref) {
@@ -78,18 +82,31 @@ export const planningHeightCardMethods = {
       const value = css.getPropertyValue(key);
       if (ref.box.style.getPropertyValue(key) !== value) ref.box.style.setProperty(key,value);
     }
-    const before = [...content.children].slice(0,[...content.children].indexOf(section)).filter(node=>!node.hidden);
+    const before = sessionView ? [content.querySelector('header')]
+      : [...content.children].slice(0,[...content.children].indexOf(section)).filter(node=>!node.hidden);
+    // A session has no planning navigation. Reconstruct the configured room
+    // prefix even on a fresh dashboard, rather than adding guessed tab/chip sizes.
     const prefixHtml = before.map(node=>{
       // The reference is always the room planner, even when Zone has another
       // title whose wrapping differs from the configured room-planning title.
-      if (zoneView && node.tagName === 'HEADER') {
+      if ((zoneView || sessionView) && node.tagName === 'HEADER') {
         const copy = node.cloneNode(true);
-        copy.querySelector('.header-title h2').textContent = this.config.title || this.t('Plan a clean');
+        const title = copy.querySelector('.header-title h2');
+        title.textContent = this.config.title || this.t('Plan a clean');
+        title.classList.remove('session-title');
         return copy.outerHTML;
       }
       return node.outerHTML;
-    }).join('');
-    if (ref.prefixHtml !== prefixHtml) { ref.prefix.innerHTML = prefixHtml; ref.prefixHtml = prefixHtml; }
+    }).join('') + (sessionView ? `${this.statusHtml()}${this.planningTabsHtml()}` : '');
+    if (ref.prefixHtml !== prefixHtml) {
+      ref.prefix.innerHTML = prefixHtml; ref.prefixHtml = prefixHtml;
+      if (sessionView) {
+        // The Modern room planner has a compact status row at rest. Live
+        // status text, countdown and transient notices must not redefine it.
+        const status = ref.prefix.querySelector('.activity-status');
+        status.hidden = false; status.classList.add('compact-status');
+      }
+    }
     const bodyHtml = this.roomPlannerContent(true).html;
     if (ref.bodyHtml !== bodyHtml) {
       this._referenceRoomObserver?.disconnect();
@@ -101,6 +118,11 @@ export const planningHeightCardMethods = {
     const target = `${height}px`;
     if (card.style.getPropertyValue('--planning-view-height') !== target) card.style.setProperty('--planning-view-height',target);
     card.classList.add('planning-height-matched');
+    if (sessionView) {
+      card.classList.remove('planning-height-overflow');
+      content.querySelector('dyson-planner-map')?.setFitHeight(true);
+      return true;
+    }
     if (zoneView) {
       card.classList.remove('planning-height-overflow');
       section.setFitHeight(true);
