@@ -219,7 +219,7 @@ try {
   await dialog.locator('[data-schedule-action="confirm"]').click();await dialog.waitFor({state:'detached'});await page.waitForFunction(()=>!demo.card.scheduleSending);
   assert.equal(await page.evaluate(()=>demo.automations.size),1);assert.ok(await isOpen(),'schedule save returns to fullscreen');
   sameTarget(plan,await snapshot(),'schedule saving preserves active target');
-  // Service rejection keeps the local draft/fullscreen; accepted start uses existing transition.
+  // Service rejection keeps the draft; a confirmed local start shares the Live modal.
   await page.evaluate(()=>{window.originalZoneService=demo.hass.callService;demo.hass.callService=async(domain,service,...args)=>{if(service==='clean_zone')throw new Error('Simulated zone rejection');return originalZoneService(domain,service,...args);};demo.card.hass={...demo.hass};});
   await zone.locator('[data-do="start"]').click();await page.waitForFunction(()=>!demo.card.shadowRoot.querySelector('#planning-panel-zones').sending);
   assert.ok(await modal.evaluate(d=>d.open));assert.match(await zone.locator('.fullscreen-message').innerText(),/Simulated zone rejection/);
@@ -230,8 +230,9 @@ try {
   assert.ok(await zone.locator('.zone-fullscreen-open').evaluate(button=>button===button.getRootNode().activeElement),'focus returns to opener');
   await page.evaluate(()=>{demo.hass.callService=originalZoneService;demo.card.hass={...demo.hass};});await open();
   await zone.locator('[data-do="start"]').click();await card.locator('.session').waitFor();
-  assert.equal(await isOpen(),false,'accepted start closes fullscreen');
+  await modal.locator('dyson-planner-map').waitFor();assert.equal(await isOpen(),true,'confirmed start enters shared Live fullscreen');
   assert.equal(await page.evaluate(()=>demo.calls.filter(c=>c.service==='clean_zone').length),1,'exactly one successful start');
+  await modal.locator('.session-fullscreen-exit').click();await page.waitForFunction(()=>!demo.card.shadowRoot.querySelector('.zone-fullscreen-dialog')?.open);
   // A fresh editor without a rectangle can still enter/leave fullscreen.
   await page.evaluate(()=>{demo.setScenario('ready');demo.card.zoneView=true;demo.card.render();});await ready();
   const rectangle=await zone.evaluate(z=>{const rect=z.rect;z.rect=null;z.draw();return rect;});

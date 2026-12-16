@@ -11,17 +11,29 @@ class DysonPlannerMap extends HTMLElement {
       :host{display:block;min-width:0}.viewport{position:relative;width:100%;aspect-ratio:4/3;overflow:hidden;background:var(--secondary-background-color,#f5f7f9);isolation:isolate}
       :host([fit-height]),:host([manual-height]){display:flex;flex-direction:column;min-height:0}:host([fit-height]) .viewport,:host([manual-height]) .viewport{flex:1;min-height:0;aspect-ratio:auto;background:transparent}
       :host([manual-height]) .viewport{min-height:var(--manual-map-min-height,0px)}:host([manual-height]) .caption{flex-shrink:0}
+      :host([fullscreen]){display:flex;flex-direction:column;width:100%;height:100%;min-height:0;overflow:hidden}
+      :host([fullscreen]) .viewport{flex:1;min-height:0;aspect-ratio:auto;background:transparent}
       img{position:absolute;left:50%;top:50%;max-width:none;max-height:none;transform-origin:center;visibility:hidden}.placeholder{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;color:var(--secondary-text-color,#52616e);font:13px/1.5 Arial,sans-serif}
+      .session-fullscreen-open{position:absolute;z-index:3;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;box-sizing:border-box;padding:8px;border:1px solid var(--dp-line);border-radius:12px;background:var(--dp-modern-surface,var(--dp-bg));color:inherit;font:inherit;box-shadow:0 2px 8px #0003;cursor:pointer}
+      .session-fullscreen-open:focus-visible{outline:2px solid var(--dp-accent);outline-offset:2px}.session-fullscreen-open ha-icon{width:24px;height:24px;--mdc-icon-size:24px}
       .caption{display:none;margin:8px 0 0;padding:0 var(--dp-padding,24px);color:var(--secondary-text-color,#52616e);font:12px/1.5 Arial,sans-serif}.caption:empty{display:none}[hidden]{display:none}
-      </style><div class="viewport"><img alt="Live cleaning map"><div class="placeholder">Loading cleaning map …</div></div><p class="caption" role="status" aria-live="polite"></p>`;
+      </style><div class="viewport"><img alt="Live cleaning map"><div class="placeholder">Loading cleaning map …</div><button class="session-fullscreen-open" type="button" aria-haspopup="dialog" hidden><ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon></button></div><p class="caption" role="status" aria-live="polite"></p>`;
     this.img = this.shadowRoot.querySelector('img');
     this.viewport = this.shadowRoot.querySelector('.viewport');
     this.placeholder = this.shadowRoot.querySelector('.placeholder');
     this.caption = this.shadowRoot.querySelector('.caption');
+    this.fullscreenButton = this.shadowRoot.querySelector('.session-fullscreen-open');
+    this.fullscreenButton.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      if (this._fullscreenAvailable && !this.hasAttribute('fullscreen')) {
+        this.dispatchEvent(new CustomEvent('session-fullscreen',{detail:{open:true},bubbles:true,composed:true}));
+      }
+    });
     this.inView = false;
     this.visibilityChanged = () => this.schedule();
   }
   connectedCallback() {
+    if (this._presentationMove) return;
     this.resizeObserver = new ResizeObserver(() => {
       if (!this.hasAttribute('manual-height')) { this.resize(); return; }
       // Width can change the required minimum height. Commit outside observer
@@ -39,11 +51,40 @@ class DysonPlannerMap extends HTMLElement {
     document.addEventListener('visibilitychange', this.visibilityChanged);
   }
   disconnectedCallback() {
+    if (this._presentationMove) return;
     cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
     this.cancel(); this.resizeObserver?.disconnect(); this.intersectionObserver?.disconnect();
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
     this.objectUrl = undefined; this.img.removeAttribute('src'); this.img.style.visibility = 'hidden';
+  }
+  // Synchronous presentation changes retain this polling owner, its decoded
+  // current image and any in-flight request. Ordinary removal still cleans up.
+  movePresentation(callback) {
+    this._presentationMove = (this._presentationMove || 0) + 1;
+    try { return callback(); }
+    finally {
+      this._presentationMove--;
+      if (!this._presentationMove && this.isConnected) this.resize();
+    }
+  }
+  setFullscreen(enabled) {
+    const fullscreen = !!enabled;
+    if (this.hasAttribute('fullscreen') === fullscreen) return;
+    this.toggleAttribute('fullscreen',fullscreen);
+    if (fullscreen) this.viewport.style.removeProperty('height');
+    this.fullscreenLabels(); this.resize();
+  }
+  setFullscreenAvailable(enabled) {
+    const available = !!enabled;
+    if (this._fullscreenAvailable === available) return;
+    this._fullscreenAvailable = available;
+    this.fullscreenLabels();
+  }
+  fullscreenLabels() {
+    const label = translate(this.language,'Open fullscreen cleaning view');
+    this.fullscreenButton.hidden = !this._fullscreenAvailable || this.hasAttribute('fullscreen');
+    this.fullscreenButton.title = label; this.fullscreenButton.setAttribute('aria-label',label);
   }
   setFitHeight(enabled) {
     const fit = !!enabled;
@@ -69,6 +110,7 @@ class DysonPlannerMap extends HTMLElement {
   }
   getManualHeightMinimum(extraWidth = 0) {
     const whole = this.updateManualHeightMinimum();
+    if (this.hasAttribute('fullscreen')) return whole;
     if (!this.hasAttribute('manual-height') || !(Number.isFinite(extraWidth) && extraWidth > 0)) return whole;
     const width = this.viewport.getBoundingClientRect().width;
     const current = mapMinimumHeight(this.imageWidth,this.imageHeight,width,this.rotation);
@@ -77,6 +119,7 @@ class DysonPlannerMap extends HTMLElement {
     return whole + Math.max(0,expanded-current);
   }
   updateManualHeightMinimum() {
+    if (this.hasAttribute('fullscreen')) return this._manualHeightMinimum ?? 0;
     if (!this.hasAttribute('manual-height')) return 0;
     const minimum = mapMinimumHeight(this.imageWidth,this.imageHeight,this.viewport.getBoundingClientRect().width,this.rotation);
     const target = `${minimum}px`;
@@ -95,6 +138,7 @@ class DysonPlannerMap extends HTMLElement {
     this.adapter = adapter;
     this.language = language;
     this.img.alt = translate(language, 'Live cleaning map');
+    this.fullscreenLabels();
     if (this.messageKey) this.showMessage(this.messageKey);
     if (adapterChanged || this.entity !== entity || this.hass?.connection !== hass.connection) {
       this.cancel();
@@ -173,7 +217,7 @@ class DysonPlannerMap extends HTMLElement {
   }
   resize() {
     this.updateManualHeightMinimum();
-    const fit = this.hasAttribute('fit-height') || this.hasAttribute('manual-height'), box = this.viewport.getBoundingClientRect();
+    const fit = this.hasAttribute('fit-height') || this.hasAttribute('manual-height') || this.hasAttribute('fullscreen'), box = this.viewport.getBoundingClientRect();
     const size = fitMap(this.imageWidth, this.imageHeight, box.width, this.rotation, fit ? box.height : undefined);
     // Wide matched views own both bounds; other layouts retain width-based
     // height and the initial CSS aspect-ratio placeholder.

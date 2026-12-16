@@ -1,5 +1,6 @@
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
 export const cs = {
+  "Open fullscreen cleaning view": "Otevřít zobrazení úklidu na celou obrazovku",
   "Open fullscreen zone planner": "Otevřít plánování zóny na celou obrazovku",
   "Exit fullscreen": "Ukončit celou obrazovku",
   "Some HA schedules need attention in Home Assistant.": "Některé plány HA vyžadují pozornost v Home Assistantu.",

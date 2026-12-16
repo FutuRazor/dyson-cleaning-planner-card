@@ -338,6 +338,12 @@ class DysonPlannerZone extends HTMLElement {
     else this.observer?.unobserve(frame);
     this.fullscreenLabels(); this.draw();
   }
+  setFullscreenPending(enabled) {
+    if (this.fullscreenPending===!!enabled) return;
+    this.fullscreenPending=!!enabled;
+    this.shadowRoot.querySelector('.map-frame').inert=this.fullscreenPending;
+    this.labels(); this.draw();
+  }
   setFullscreenNotice(message, error = false) {
     const text = message == null ? '' : String(message);
     if (text === this._fullscreenNotice && error === this._fullscreenNoticeError) return;
@@ -712,7 +718,7 @@ class DysonPlannerZone extends HTMLElement {
     create.disabled = !exportReady || !this.haScheduleWritable;
     create.title = this.haScheduleWritable ? '' : this.t('Administrator access is required to manage HA zone schedules.');
     const library=this.shadowRoot.querySelector('[data-do="saved-zones"]');
-    library.hidden=this.editorOnly || !this.haSchedules;library.disabled=!!this.sending || !this.haScheduleWritable;
+    library.hidden=this.editorOnly || !this.haSchedules;library.disabled=!!this.sending || this.fullscreenPending || !this.haScheduleWritable;
     const staleCalibration = validZoneCalibration(c) && !this.calibrationCurrent();
     this.shadowRoot.querySelector('[data-do="refresh"]').hidden=!(this.loadFailed || staleCalibration) || !!this.controller;
     if (this.editorOnly) {
@@ -731,7 +737,7 @@ class DysonPlannerZone extends HTMLElement {
     }
     for (const action of ['settings','refresh','start']) {
       const button = this.shadowRoot.querySelector(`[data-do="${action}"]`);
-      const disabled = !!this.sending
+      const disabled = !!this.sending || this.fullscreenPending
         || (action === 'start' && (!ready || !zoneHasMinimumSize(this.rect,c,this.rotation) || !!this.controller))
         || (action === 'refresh' && !!this.controller);
       if (button.disabled !== disabled) button.disabled = disabled;
@@ -755,7 +761,7 @@ class DysonPlannerZone extends HTMLElement {
     return [p.x/this.width,p.y/this.height];
   }
   pointerDown(event) {
-    if (!this.rect || this.sending || (event.pointerType === 'mouse' && event.button !== 0)
+    if (!this.rect || this.sending || this.fullscreenPending || (event.pointerType === 'mouse' && event.button !== 0)
       || ![this.area,this.handle].includes(event.target)) return;
     event.preventDefault(); event.stopPropagation(); this.drag = { id:event.pointerId,start:this.point(event),rect:[...this.rect],resize:event.target === this.handle };
     this.svg.setPointerCapture(event.pointerId);
@@ -780,11 +786,15 @@ class DysonPlannerZone extends HTMLElement {
     const dimensions = { widthCm:(this.rect[2]-this.rect[0])*this.width/this.calibration.pixels_per_metre*100,
       heightCm:(this.rect[3]-this.rect[1])*this.height/this.calibration.pixels_per_metre*100 };
     this.sending = true; this.labels(); this.note = 'Sending zone start …'; this.draw();
+    this.dispatchEvent(new CustomEvent('zone-starting',{bubbles:true,composed:true}));
     try {
       await this.adapter.startZone(this.hass, this.zoneRequest());
       if (this.isConnected) this.dispatchEvent(new CustomEvent('zone-started',{detail:dimensions,bubbles:true,composed:true}));
     } catch (error) {
-      if (this.isConnected) this.note = error.message || 'Zone start failed. Check the robot before retrying.';
+      if (this.isConnected) {
+        this.note = error.message || 'Zone start failed. Check the robot before retrying.';
+        this.dispatchEvent(new CustomEvent('zone-start-failed',{bubbles:true,composed:true}));
+      }
     } finally { this.sending = false; if (this.isConnected) { this.labels(); this.draw(); } }
   }
 }

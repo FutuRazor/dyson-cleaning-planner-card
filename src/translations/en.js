@@ -1,5 +1,6 @@
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 export const en = {
+  "Open fullscreen cleaning view": "Open fullscreen cleaning view",
   "Open fullscreen zone planner": "Open fullscreen zone planner",
   "Exit fullscreen": "Exit fullscreen",
   "Some HA schedules need attention in Home Assistant.": "Some HA schedules need attention in Home Assistant.",

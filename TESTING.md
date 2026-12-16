@@ -1,5 +1,63 @@
 # Testing v1.11.1
 
+## Shared Zone/Live fullscreen - 16 December 2026
+
+Run the offline browser coverage with Playwright and an installed browser:
+
+```powershell
+$env:BROWSER_CHANNEL = 'msedge'
+node tests/session-fullscreen-browser.mjs
+node tests/zone-fullscreen-browser.mjs
+```
+
+The new Live coverage targets manual opening from the regular cleaning view,
+repeated transitions with the same map/image/poll owner, pause/resume/Home/skip
+availability, compact existing status/chips/countdown, viewport changes and
+automatic/manual HA heights. Exercise the shared overlay through a Zone start
+with the service response and cleaning status arriving in both orders. Only a
+successful response plus reported cleaning/paused state may switch it to Live.
+Service resolution, returning/error states, schedule creation and external starts
+must not independently confirm that transition. Check rejection, the 30-second
+unconfirmed-start timeout and manual closing during the wait; each must invalidate
+the automatic transition without retrying a robot command or losing the Zone
+draft on a failed pending start.
+
+Completion behavior deliberately follows the card's existing normal cleaning
+display logic. This step adds no adapter contract or separate station/job-end
+heuristic. Simulated state sequences can verify that the overlay follows that
+logic, but cannot prove that every integration reports all real intermediate
+station visits or final completion in the same way. Preserve this distinction in
+test results. Version remains v1.11.1; no Live fullscreen acceptance is inferred
+from the previous Zone-only live checks.
+
+Live Home Assistant/iPhone acceptance:
+
+- Start room, zone and externally scheduled cleans normally. Verify fullscreen
+  stays closed until manually opened, including after a dashboard reload. Test
+  Classic, camera display disabled and an adapter without a session map.
+- Open Live fullscreen from a scrolled dashboard, with automatic and small/large
+  fixed HA heights. Check portrait/landscape, safe areas, contained image and
+  reachable actions. Closing must restore size, position, focus and scrolling
+  without sending a command; later telemetry must not reopen it.
+- Start from fullscreen Zone and wait for actual robot cleaning status. Confirm
+  the same overlay changes to Live with its own image source and rotation, with
+  no dashboard flash. Exercise immediate rejection, no confirmation/timeout and
+  manual closure before confirmation. Saving a schedule/script must leave Zone
+  open and must not arm a transition.
+- Start externally while fullscreen Zone is open. Verify the normal cleaning
+  view appears and Live fullscreen does not open automatically.
+- Compare the normal and fullscreen views through pauses, room/mode changes,
+  return travel, roller washing, dust collection, intermediate charging, faults,
+  temporary unavailability and final completion/cancellation. Record any case
+  where the current normal display logic ends too early for the real job.
+- With hass-dyson, compare the separate calibrated floor plan and coverage image
+  with different rotations. During delayed/failed image updates, check loading
+  and last-image notices, stable geometry and recovery. No preview can prove
+  that an upstream image belongs to the current job without integration metadata.
+- Repeat opening/closing during active image requests and remove/reconfigure the
+  card. Verify one refresh owner, no duplicate intervals, proper cleanup and
+  restored dashboard input/scrolling.
+
 ## Interactive fullscreen zone planning - 16 December 2026
 
 Run the dedicated offline browser checks with Playwright and an installed browser:
@@ -19,12 +77,12 @@ scrolling and focus. Child settings, saved-zone and schedule dialogs must remain
 above fullscreen; Escape closes only their topmost layer. Loading/error messages
 use additional height while present, preserving the 30 px map clearances.
 
-This is a presentation change: the existing accepted-start transition closes
-fullscreen after a successful HA service call and enters the normal pending-start
-view. A rejected call keeps the editor open with its draft. Robot telemetry and
-the existing timeout remain authoritative for physical execution. The offline
-fixtures simulate actions; they do not prove Home Assistant or iPhone acceptance.
-Version remains v1.11.1.
+This is a presentation change. With the shared Live extension, a successful HA
+service call alone no longer closes fullscreen Zone: its local pending start also
+requires reported cleaning/paused status before the same overlay switches to
+Live. A rejected or unconfirmed request keeps the editor open with its draft.
+The offline fixtures simulate actions; they do not prove Home Assistant or iPhone
+acceptance. Version remains v1.11.1.
 
 Live Home Assistant/iPhone acceptance remains required:
 
@@ -42,10 +100,10 @@ Live Home Assistant/iPhone acceptance remains required:
   Save or cancel, verify the retained fullscreen draft, and check Escape/focus
   order on desktop. Check that background telemetry and image updates do not
   dismiss fullscreen or reset active controls.
-- Exercise an allowed start and a rejected start. Confirm the normal pending
-  view follows an accepted command, while immediate failures remain visible in
-  fullscreen without a retry or lost draft. Check map-loading failures and
-  recovery, including a message long enough to wrap.
+- Exercise an allowed start and a rejected start. Confirm the shared overlay
+  waits for the accepted request and reported cleaning state before switching
+  to Live, while failures and timeouts remain in Zone without a retry or lost
+  draft. Check map-loading failures and recovery, including a long wrapped message.
 - Close/reopen, navigate away and remove/reconfigure the card. Verify dashboard
   scrolling and input recover and that Classic, normal planning and live
   cleaning retain their existing behavior.

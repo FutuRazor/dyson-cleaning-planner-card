@@ -1,5 +1,6 @@
 // Dutch UI text. Protocol values and entity names remain unchanged.
 export const nl = {
+  "Open fullscreen cleaning view": "Reinigingsweergave op volledig scherm openen",
   "Open fullscreen zone planner": "Zoneplanner op volledig scherm openen",
   "Exit fullscreen": "Volledig scherm verlaten",
   "Some HA schedules need attention in Home Assistant.": "Sommige HA-schema's moeten in Home Assistant worden gecontroleerd.",
