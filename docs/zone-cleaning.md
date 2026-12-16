@@ -33,6 +33,47 @@ is ready. Session status temporarily overrides the selected tab, as for Schedule
 once ready, the card returns to Zone. Starting a zone clean from this card still
 leaves the editor and opens the normal session view.
 
+### Fullscreen zone planning
+
+In **Modern**, press the fullscreen icon at the upper right of the floor-plan
+area to open an interactive workspace over the dashboard. This works from wide
+and narrow cards with either automatic or manually assigned HA height. It fills
+the available browser/app area without enabling native browser fullscreen.
+The dashboard underneath is temporarily blocked and cannot scroll.
+
+Only the floor plan, its zone rectangle, the existing bottom actions and an exit
+button are shown. The image remains complete, centered and proportional, using
+the configured map rotation. The action bar stays reachable and has a bounded
+width on large screens. A 30 CSS px clearance above and below the map protects
+the dimension badge and resize target; mobile safe areas are also respected.
+Loading/error notices receive additional height only while present. No permanent
+message strip is reserved.
+
+The regular and fullscreen presentations share the same zone editor, verified
+image, calibration and draft. Opening, closing, resizing or rotating the phone
+does not convert the target into a new set of coordinates or require Apply.
+Continue dragging/resizing in either presentation. Changing the configured map
+rotation or the active map follows the existing context-change rules instead.
+
+Settings, YAML export, the saved-zone library and the Schedule/Saved zone editor
+remain available over the fullscreen workspace. Saving or cancelling a child
+dialog returns to the still-open workspace. **Escape** closes the topmost dialog
+first; with no child dialog open, Escape or the fullscreen-exit icon returns to
+the original card. Its dimensions and dashboard scroll position are restored,
+and the local zone remains available.
+
+Start uses the existing adapter and readiness checks. Once Home Assistant accepts
+the start request, fullscreen closes and the regular pending-start/cleaning view
+appears. This is not a new robot-execution confirmation: the existing telemetry
+and timeout handling still determine whether the robot starts. A rejected request
+leaves fullscreen open with its draft and an explanation.
+
+Fullscreen is currently limited to the Modern zone planner. It adds no
+configuration option, live-cleaning fullscreen, pinch zoom, image panning or
+rotation control. Very long/narrow maps may still appear narrow because the
+complete image must fit. Classic and embedded zone editors retain their existing
+presentation.
+
 ### Create a Home Assistant zone schedule
 
 Administrators can use **Save zone**, above **YAML for automation** in

@@ -1,5 +1,55 @@
 # Testing v1.11.1
 
+## Interactive fullscreen zone planning - 16 December 2026
+
+Run the dedicated offline browser checks with Playwright and an installed browser:
+
+```powershell
+$env:BROWSER_CHANNEL = 'msedge'
+node tests/zone-fullscreen-browser.mjs
+```
+
+The regression scope includes opening with a known metric target, repeated
+normal/fullscreen transitions without changing that target or refetching its
+verified image, all four configured rotations, different map proportions,
+desktop/mobile viewport changes, touch/mouse editing, and automatic/manual HA
+heights. Check that the normal card keeps its assigned dimensions, that only
+the visible presentation is interactive, and that closing restores dashboard
+scrolling and focus. Child settings, saved-zone and schedule dialogs must remain
+above fullscreen; Escape closes only their topmost layer. Loading/error messages
+use additional height while present, preserving the 30 px map clearances.
+
+This is a presentation change: the existing accepted-start transition closes
+fullscreen after a successful HA service call and enters the normal pending-start
+view. A rejected call keeps the editor open with its draft. Robot telemetry and
+the existing timeout remain authoritative for physical execution. The offline
+fixtures simulate actions; they do not prove Home Assistant or iPhone acceptance.
+Version remains v1.11.1.
+
+Live Home Assistant/iPhone acceptance remains required:
+
+- Open from a dashboard scrolled below the top, at narrow and wide card widths
+  and with automatic, large and small manually assigned heights. Verify the
+  overlay fills the browser/app area, escapes card clipping, blocks dashboard
+  interaction and restores the original position and dimensions when closed.
+- Move and resize a known zone at every map edge in both presentations. Repeat
+  several round trips and compare the exported robot coordinates. Test all four
+  configured map rotations and a long, narrow floor plan.
+- Rotate the iPhone between portrait and landscape with fullscreen open. Check
+  that the draft survives, the badge/handle remain reachable, and the action bar
+  and exit button respect the notch, home indicator and browser/app viewport.
+- Open settings/YAML, the saved-zone library and both Schedule/Saved zone editors.
+  Save or cancel, verify the retained fullscreen draft, and check Escape/focus
+  order on desktop. Check that background telemetry and image updates do not
+  dismiss fullscreen or reset active controls.
+- Exercise an allowed start and a rejected start. Confirm the normal pending
+  view follows an accepted command, while immediate failures remain visible in
+  fullscreen without a retry or lost draft. Check map-loading failures and
+  recovery, including a message long enough to wrap.
+- Close/reopen, navigate away and remove/reconfigure the card. Verify dashboard
+  scrolling and input recover and that Classic, normal planning and live
+  cleaning retain their existing behavior.
+
 ## Manual HA height in Modern Wide - 16 December 2026
 
 `node tests/manual-height-browser.mjs` (Playwright; `BROWSER_CHANNEL=msedge` on Windows) exercises actual assigned parent heights, including values larger than/equal to/below the natural reference and a 120 px slot smaller than the header. Room counts 1/2/3/4/5/6/10 and schedule counts 0/1/3/4/5/10 cover natural control/row sizes, more than five visible rooms, no four-row schedule limit, short-list free space and access to the last controls. A deep physical-scroller audit excludes hidden measurements and overlays and requires at most one base-content vertical scroller. A natural row taller than the entire card must have both ends reachable sequentially. Square, landscape, portrait and ultrawide maps exercise all rotations, width/height changes, known saved metric targets, the preferred 120 px shorter-side minimum, width-bounded fitting, no image refetch on resize and retained live polling. Automatic/narrow/Classic restoration is included. These are offline checks; no integration commands are dispatched.

@@ -1,5 +1,7 @@
 // Dutch UI text. Protocol values and entity names remain unchanged.
 export const nl = {
+  "Open fullscreen zone planner": "Zoneplanner op volledig scherm openen",
+  "Exit fullscreen": "Volledig scherm verlaten",
   "Some HA schedules need attention in Home Assistant.": "Sommige HA-schema's moeten in Home Assistant worden gecontroleerd.",
   "This configuration is not supported by the card. Edit it in Home Assistant.": "Deze configuratie wordt niet door de kaart ondersteund. Bewerk deze in Home Assistant.",
   "Could not read this automation. Check its availability and permissions.": "Deze automatisering kon niet worden gelezen. Controleer de beschikbaarheid en machtigingen.",

@@ -40,6 +40,7 @@ export const planningHeightCardMethods = {
     this.shadowRoot?.querySelector('dyson-planner-map')?.setFitHeight?.(false);
   },
   refreshPlanningHeightLayout() {
+    if (this._zoneFullscreen) return;
     if (this.matchesManualHeightLayout?.()) { this.updateManualHeightLayout(); return; }
     if (this._manualHeightLayout) this.clearManualHeightLayout();
     if (['zone','session'].includes(this._paintedView)) this.updatePlanningHeightLayout();
@@ -47,6 +48,7 @@ export const planningHeightCardMethods = {
   },
   updatePlanningHeightLayout(styles = this._planningStyles) {
     if (styles) this._planningStyles = styles;
+    if (this._zoneFullscreen) return true;
     if (this.matchesManualHeightLayout?.()) {
       if (this._planningReference || this.shadowRoot.querySelector('ha-card')?.classList.contains('planning-height-matched')) this.clearPlanningHeightLayout();
       return this.updateManualHeightLayout();

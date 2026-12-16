@@ -80,7 +80,7 @@ export const mapSelectionCardMethods = {
   },
   mapControlsLocked() {
     return !!(this._previewDialog || this.busy || this.controlBusy || this.stationBusy || this.scheduleSending || this.scheduleDialog
-      || this.view.active || this._mapRequest || this.shadowRoot.querySelector('dyson-planner-zone')?.sending);
+      || this.view.active || this._mapRequest || (this.zonePlanner?.() ?? this.shadowRoot.querySelector('dyson-planner-zone'))?.sending);
   },
   mapPickerHtml() {
     const state = this.getMapSelection(), presentation = this.getMapPresentation();
@@ -179,7 +179,7 @@ export const mapSelectionCardMethods = {
   },
   async switchSavedMap(identity) {
     if (this._previewDialog || !this.isConnected || this._mapRequest || this.busy || this.controlBusy || this.stationBusy
-        || this.scheduleSending || this.scheduleDialog || this.view.active || this.shadowRoot.querySelector('dyson-planner-zone')?.sending) return;
+        || this.scheduleSending || this.scheduleDialog || this.view.active || (this.zonePlanner?.() ?? this.shadowRoot.querySelector('dyson-planner-zone'))?.sending) return;
     const state = this.getMapSelection();
     if (!state.canChange || !mapSelectionPresentation(state,this.config).visibleMaps.some(item => item.map_id === identity) || state.currentId === identity) return;
     const request = {...state,mapId:identity,config:this.config,detach:this._detachRevision};

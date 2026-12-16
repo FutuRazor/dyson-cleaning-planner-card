@@ -1,5 +1,7 @@
 // French UI translations. Dyson terminology is referenced in docs/translations.md.
 export const fr = {
+  "Open fullscreen zone planner": "Ouvrir la planification de zone en plein écran",
+  "Exit fullscreen": "Quitter le plein écran",
   "Some HA schedules need attention in Home Assistant.": "Certaines planifications HA doivent être vérifiées dans Home Assistant.",
   "This configuration is not supported by the card. Edit it in Home Assistant.": "Cette configuration n’est pas prise en charge par la carte. Modifiez-la dans Home Assistant.",
   "Could not read this automation. Check its availability and permissions.": "Impossible de lire cette automatisation. Vérifiez sa disponibilité et les autorisations.",

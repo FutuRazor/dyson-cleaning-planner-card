@@ -1,5 +1,7 @@
 // German display text. Entity names and protocol values are never rewritten.
 export const de = {
+  "Open fullscreen zone planner": "Zonenplanung im Vollbild öffnen",
+  "Exit fullscreen": "Vollbild verlassen",
   "Some HA schedules need attention in Home Assistant.": "Einige HA-Zeitpläne müssen in Home Assistant geprüft werden.",
   "This configuration is not supported by the card. Edit it in Home Assistant.": "Diese Konfiguration wird von der Karte nicht unterstützt. In Home Assistant bearbeiten.",
   "Could not read this automation. Check its availability and permissions.": "Diese Automation konnte nicht gelesen werden. Verfügbarkeit und Berechtigungen prüfen.",

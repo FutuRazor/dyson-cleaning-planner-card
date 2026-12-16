@@ -1,5 +1,7 @@
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
 export const cs = {
+  "Open fullscreen zone planner": "Otevřít plánování zóny na celou obrazovku",
+  "Exit fullscreen": "Ukončit celou obrazovku",
   "Some HA schedules need attention in Home Assistant.": "Některé plány HA vyžadují pozornost v Home Assistantu.",
   "This configuration is not supported by the card. Edit it in Home Assistant.": "Tuto konfiguraci karta nepodporuje. Upravte ji v Home Assistantu.",
   "Could not read this automation. Check its availability and permissions.": "Tuto automatizaci se nepodařilo načíst. Zkontrolujte její dostupnost a oprávnění.",

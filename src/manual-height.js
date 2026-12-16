@@ -35,6 +35,7 @@ export const manualHeightCardMethods = {
     return manualPixels(css,'width') - (css.boxSizing === 'border-box' ? edges : 0) >= 480;
   },
   queueManualHeightLayout() {
+    if (this._zoneFullscreen) return;
     if (this._manualHeightFrame || !this.isConnected) return;
     this._manualHeightFrame = requestAnimationFrame(() => {
       this._manualHeightFrame = null;
@@ -66,6 +67,7 @@ export const manualHeightCardMethods = {
     card?.querySelector('dyson-planner-map')?.setManualHeight?.(false);
   },
   updateManualHeightLayout() {
+    if (this._zoneFullscreen) return true;
     if (this._updatingManualHeight) return !!this._manualHeightLayout;
     if (!this.matchesManualHeightLayout() || !['planner','schedules','zone','session'].includes(this._paintedView)) {
       if (this._manualHeightLayout) this.clearManualHeightLayout();

@@ -17,7 +17,7 @@ class DysonPlannerZone extends HTMLElement {
       button{font:inherit;color:inherit;border:1px solid var(--dp-line);border-radius:12px;padding:8px 12px;min-height:44px;background:var(--dp-modern-surface,var(--dp-bg));cursor:pointer}
       button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:2px solid var(--dp-accent);outline-offset:2px}
       .start{background:var(--dp-accent);color:var(--text-primary-color,#fff);flex:1}.back{flex:1}
-      .map-frame{padding:20px;overflow:visible}svg{display:block;width:100%;height:auto;background:var(--dp-bg);overflow:visible}
+      .map-frame{position:relative;padding:20px;overflow:visible}svg{display:block;width:100%;height:auto;background:var(--dp-bg);overflow:visible}
       /* Only the regular wide planner opts in. Keep its verified viewBox and
          let SVG's xMidYMid meet transform contain both image and zone overlay. */
       :host([fit-height]:not([editor-only])),:host([manual-height]:not([editor-only])){display:flex;flex-direction:column;min-height:0}
@@ -25,6 +25,20 @@ class DysonPlannerZone extends HTMLElement {
       :host([fit-height]) .map-frame,:host([manual-height]) .map-frame{flex:1;min-height:0;padding-block:16px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center}
       :host([fit-height]) .map-frame svg,:host([manual-height]) .map-frame svg{width:100%;height:100%;min-width:0;min-height:0}
       :host([manual-height]) .map-frame{min-height:var(--manual-map-min-height,0px)}
+      .zone-fullscreen-open,.zone-fullscreen-exit{position:absolute;z-index:3;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;padding:8px;border-radius:12px;background:var(--dp-modern-surface,var(--dp-bg));box-shadow:0 2px 8px #0003}
+      .fullscreen-message{display:none}
+      :host([fullscreen]){position:relative;display:flex;flex-direction:column;flex:1;align-self:stretch;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;background:var(--dp-bg)}
+      :host([fullscreen])>:not(.map-frame){flex-shrink:0}
+      /* Keep the caption (24 + 6 px) and the 40 px touch target outside the
+         contained map. These screen-space clearances never scale with it. */
+      :host([fullscreen]) .map-frame{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center;flex:1;min-width:0;min-height:0;padding:30px 24px}
+      :host([fullscreen]) .map-frame svg{width:100%;height:100%;min-width:0;min-height:0}
+      :host([fullscreen]) .fullscreen-message{display:block;margin:10px 64px 0 24px;font-size:13px;line-height:1.5;color:var(--dp-muted);overflow-wrap:anywhere}
+      :host([fullscreen]) .actions{align-self:center;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:min(100% - 32px,620px);margin:0 16px;padding:8px 0;gap:10px}
+      :host([fullscreen]) .actions button{min-height:44px}
+      :host([fullscreen]) .actions .library{flex:0 0 44px}
+      :host([fullscreen]) .settings-overlay{padding:12px;align-items:center;justify-content:center}
+      :host([fullscreen]) .settings-panel{max-width:620px;max-height:100%}
       .area{fill:color-mix(in srgb,var(--dp-accent) 22%,transparent);stroke:var(--dp-accent);stroke-width:2;vector-effect:non-scaling-stroke;cursor:move;touch-action:none}
       .handle-hit{fill:transparent;cursor:nwse-resize;touch-action:none}.handle{pointer-events:none;filter:drop-shadow(0 1px 2px #0006);fill:var(--dp-accent);stroke:white;stroke-width:2;vector-effect:non-scaling-stroke;cursor:nwse-resize;touch-action:none}
       [tabindex]:focus{outline:none;stroke:white;stroke-width:3}.hint{fill:none;pointer-events:none;font:22px sans-serif}
@@ -84,7 +98,9 @@ class DysonPlannerZone extends HTMLElement {
       @media(max-width:400px){.yaml-code{font-size:16px;height:300px}}
       [hidden]{display:none!important}
     </style>
-    <div class="map-frame"><svg hidden aria-label="Zone selection"><defs><clipPath id="zone-map-clip"><rect/></clipPath></defs><g clip-path="url(#zone-map-clip)"><image/></g><rect class="area" tabindex="0" role="button"/><g class="zone-size" pointer-events="none"><rect fill="#10252de6"/><text fill="white" dominant-baseline="central" text-anchor="middle"></text></g><circle class="handle-hit" tabindex="0" role="button"/><circle class="handle"/><path class="hint" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M-5 -5 L5 5 M0 5 H5 V0 M-5 0 V-5 H0"/></svg></div>
+    <p class="fullscreen-message" role="status" aria-live="polite" hidden></p>
+    <div class="map-frame"><svg hidden aria-label="Zone selection"><defs><clipPath id="zone-map-clip"><rect/></clipPath></defs><g clip-path="url(#zone-map-clip)"><image/></g><rect class="area" tabindex="0" role="button"/><g class="zone-size" pointer-events="none"><rect fill="#10252de6"/><text fill="white" dominant-baseline="central" text-anchor="middle"></text></g><circle class="handle-hit" tabindex="0" role="button"/><circle class="handle"/><path class="hint" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M-5 -5 L5 5 M0 5 H5 V0 M-5 0 V-5 H0"/></svg><button class="zone-fullscreen-open" data-do="fullscreen" aria-haspopup="dialog" hidden><ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon></button></div>
+    <button class="zone-fullscreen-exit" data-do="exit-fullscreen" hidden><ha-icon icon="mdi:fullscreen-exit" aria-hidden="true"></ha-icon></button>
     <p class="editor-message" role="status" hidden></p><button class="zone-retry" data-do="refresh" hidden></button><div class="actions"><div class="secondary-actions"><button class="library" data-do="saved-zones" aria-haspopup="dialog" hidden><ha-icon icon="mdi:folder-open-outline" aria-hidden="true"></ha-icon></button><button class="zone-settings-open" data-do="settings" aria-haspopup="dialog"><span class="zone-mode-label"></span><ha-icon icon="mdi:cog" aria-hidden="true"></ha-icon></button></div><button class="start" data-do="start"></button></div>
     <div class="settings-overlay" hidden><section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="zone-settings-title"><header><button data-do="back-settings" hidden><ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon></button><h3 id="zone-settings-title" data-i18n="Settings"></h3><button data-do="close-settings" aria-label="Close"><ha-icon icon="mdi:close" aria-hidden="true"></ha-icon></button></header><div class="settings-content"><div class="settings-fields">
       <label for="zone-mode" data-i18n="Cleaning mode"></label><select id="zone-mode"><option value="vacuum" data-i18n="Vacuum"></option><option value="vacuumAndMop" data-i18n="Vacuum and Mop"></option><option value="mop" data-i18n="Mop"></option><option value="vacuumThenMop" data-i18n="Vacuum then Mop"></option></select>
@@ -101,7 +117,7 @@ class DysonPlannerZone extends HTMLElement {
     this.dialog = this.shadowRoot.querySelector('.settings-overlay');
     this.dialog.addEventListener('keydown', event => {
       if (this.editorOnly) return;
-      if (event.key === 'Escape') { event.preventDefault(); this.closeSettings(); }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.closeSettings(); }
       if (event.key === 'Tab') {
         const items=[...this.dialog.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not(:disabled),textarea:not(:disabled)')]
           .filter(el => el.tabIndex >= 0 && !el.closest('[hidden], [inert]') && el.getClientRects().length
@@ -138,6 +154,13 @@ class DysonPlannerZone extends HTMLElement {
       if (passes && !passes.disabled && !this.sending) { this.passes=Number(passes.dataset.passes); this.labels(); this.draw(); return; }
       const action = event.target.closest('button')?.dataset.do;
       if (!action || event.target.closest('button').disabled) return;
+      if (action === 'fullscreen' || action === 'exit-fullscreen') {
+        event.preventDefault(); event.stopPropagation();
+        if (!this.editorOnly && this.theme === 'modern') this.dispatchEvent(new CustomEvent('zone-fullscreen',{
+          detail:{open:action === 'fullscreen'},bubbles:true,composed:true,
+        }));
+        return;
+      }
       if (action === 'create-ha-schedule' && this.haSchedules && this.exportReady()) {
         const plan = this.scheduleZonePlan();
         this.closeSettings(false);
@@ -283,14 +306,60 @@ class DysonPlannerZone extends HTMLElement {
     } else { code.focus({preventScroll:true}); code.select(); }
   }
   connectedCallback() {
+    if (this._presentationMove) return;
     this.observer = new ResizeObserver(() => {
-      if (!this.hasAttribute('manual-height')) { this.draw(); return; }
+      if (!this.hasAttribute('manual-height') && !this.hasAttribute('fullscreen')) { this.draw(); return; }
       if (this._manualResizeFrame) return;
       this._manualResizeFrame = requestAnimationFrame(() => { this._manualResizeFrame = null; this.draw(); });
     }); this.observer.observe(this);
-    if (this.hasAttribute('fit-height') || this.hasAttribute('manual-height')) this.observer.observe(this.shadowRoot.querySelector('.map-frame'));
+    if (this.hasAttribute('fit-height') || this.hasAttribute('manual-height') || this.hasAttribute('fullscreen')) this.observer.observe(this.shadowRoot.querySelector('.map-frame'));
     if (this.hasAttribute('manual-height')) {
       for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer.observe(element);
+    }
+  }
+  // The card's fullscreen shell changes only presentation. Keep this editor's
+  // frozen image, pointer handlers and observer while it is synchronously moved.
+  movePresentation(callback) {
+    this._presentationMove = (this._presentationMove || 0) + 1;
+    try { return callback(); }
+    finally {
+      this._presentationMove--;
+      if (!this._presentationMove && this.isConnected) this.draw();
+    }
+  }
+  setFullscreen(enabled) {
+    const fullscreen = !!enabled && !this.editorOnly && this.theme === 'modern';
+    if (fullscreen === this.hasAttribute('fullscreen')) return;
+    if (this.drag && this.svg.hasPointerCapture?.(this.drag.id)) this.svg.releasePointerCapture(this.drag.id);
+    this.drag = null;
+    this.toggleAttribute('fullscreen',fullscreen);
+    const frame = this.shadowRoot.querySelector('.map-frame');
+    if (fullscreen || this.hasAttribute('fit-height') || this.hasAttribute('manual-height')) this.observer?.observe(frame);
+    else this.observer?.unobserve(frame);
+    this.fullscreenLabels(); this.draw();
+  }
+  setFullscreenNotice(message, error = false) {
+    const text = message == null ? '' : String(message);
+    if (text === this._fullscreenNotice && error === this._fullscreenNoticeError) return;
+    this._fullscreenNotice = text;
+    this._fullscreenNoticeError = error;
+    this.updateFullscreenNotice();
+  }
+  updateFullscreenNotice(message = this.headerMessage ?? '') {
+    const element = this.shadowRoot.querySelector('.fullscreen-message');
+    const text = this._fullscreenNoticeError ? this._fullscreenNotice || message : message || this._fullscreenNotice;
+    element.hidden = !this.hasAttribute('fullscreen') || !text;
+    if (element.textContent !== text) element.textContent = text;
+  }
+  fullscreenLabels() {
+    const fullscreen = this.hasAttribute('fullscreen');
+    for (const [selector,label,hidden] of [
+      ['.zone-fullscreen-open','Open fullscreen zone planner',this.editorOnly || this.theme !== 'modern' || fullscreen],
+      ['.zone-fullscreen-exit','Exit fullscreen',!fullscreen],
+    ]) {
+      const button = this.shadowRoot.querySelector(selector);
+      button.hidden = hidden;
+      button.title = this.t(label); button.setAttribute('aria-label',this.t(label));
     }
   }
   setFitHeight(enabled) {
@@ -298,7 +367,7 @@ class DysonPlannerZone extends HTMLElement {
     if (this.hasAttribute('fit-height') === fit) return;
     this.toggleAttribute('fit-height',fit);
     const frame = this.shadowRoot.querySelector('.map-frame');
-    if (fit || this.hasAttribute('manual-height')) this.observer?.observe(frame); else this.observer?.unobserve(frame);
+    if (fit || this.hasAttribute('manual-height') || this.hasAttribute('fullscreen')) this.observer?.observe(frame); else this.observer?.unobserve(frame);
     this.draw();
   }
   setManualHeight(enabled) {
@@ -312,7 +381,7 @@ class DysonPlannerZone extends HTMLElement {
     } else {
       cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
       frame.style.removeProperty('--manual-map-min-height');
-      if (!this.hasAttribute('fit-height')) this.observer?.unobserve(frame);
+      if (!this.hasAttribute('fit-height') && !this.hasAttribute('fullscreen')) this.observer?.unobserve(frame);
       for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer?.unobserve(element);
       this._manualHeightMinimum = undefined;
     }
@@ -320,6 +389,7 @@ class DysonPlannerZone extends HTMLElement {
   }
   getManualHeightMinimum(extraWidth = 0) {
     const whole = this.updateManualHeightMinimum();
+    if (this.hasAttribute('fullscreen')) return whole;
     if (!this.hasAttribute('manual-height') || !(Number.isFinite(extraWidth) && extraWidth > 0)) return whole;
     const frame = this.shadowRoot.querySelector('.map-frame'), css = getComputedStyle(frame);
     const edges = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+(parseFloat(css.getPropertyValue(key)) || 0),0);
@@ -330,6 +400,8 @@ class DysonPlannerZone extends HTMLElement {
     return whole + Math.max(0,expanded-current);
   }
   updateManualHeightMinimum() {
+    // Fullscreen never supplies a new minimum to the original dashboard slot.
+    if (this.hasAttribute('fullscreen')) return this._manualHeightMinimum ?? 0;
     if (!this.hasAttribute('manual-height') || this.editorOnly) return 0;
     const frame = this.shadowRoot.querySelector('.map-frame'), css = getComputedStyle(frame);
     const pixels = (style,key) => parseFloat(style.getPropertyValue(key)) || 0;
@@ -355,6 +427,7 @@ class DysonPlannerZone extends HTMLElement {
     return whole;
   }
   disconnectedCallback() {
+    if (this._presentationMove) return;
     cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
     this.closeSettings(false);
     this.controller?.abort(); this.controller = null; this.attempted = false;
@@ -406,8 +479,9 @@ class DysonPlannerZone extends HTMLElement {
       this.note = 'Loading calibrated map …';
     }
     const capabilitiesKey = JSON.stringify(this.capabilities);
-    if (this._labelsLanguage !== this.language || this._capabilitiesKey !== capabilitiesKey) {
+    if (this._labelsLanguage !== this.language || this._capabilitiesKey !== capabilitiesKey || this._labelsTheme !== this.theme || this._labelsEditorOnly !== this.editorOnly) {
       this.labels(); this._labelsLanguage = this.language; this._capabilitiesKey = capabilitiesKey;
+      this._labelsTheme = this.theme; this._labelsEditorOnly = this.editorOnly;
     }
     this.draw();
     const calibration = this.adapter.mapCalibration(this.hass,this.camera);
@@ -424,6 +498,7 @@ class DysonPlannerZone extends HTMLElement {
   labels() {
 
     for (const el of this.shadowRoot.querySelectorAll('[data-i18n]')) el.textContent = this.t(el.dataset.i18n);
+    this.fullscreenLabels();
     this.yamlLabels();
     this.shadowRoot.querySelector('[data-do="close-settings"]').setAttribute('aria-label',this.t('Close'));
     const caps = this.capabilities;
@@ -612,7 +687,17 @@ class DysonPlannerZone extends HTMLElement {
         const pillWidth=text.getComputedTextLength()+16*scale,pillHeight=24*scale;
         const [vx,vy,vx2,vy2]=this.viewport ?? [0,0,1,1];
         const localRect=[(x-vx)/(vx2-vx),(y-vy)/(vy2-vy),(x2-vx)/(vx2-vx),(y2-vy)/(vy2-vy)];
-        const [left,top]=zonePillPosition(localRect,(vx2-vx)*this.width,(vy2-vy)*this.height,pillWidth,pillHeight,6*scale,14*scale);
+        let [left,top]=zonePillPosition(localRect,(vx2-vx)*this.width,(vy2-vy)*this.height,pillWidth,pillHeight,6*scale,14*scale);
+        if (this.hasAttribute('fullscreen') && matrix) {
+          const exit = this.shadowRoot.querySelector('.zone-fullscreen-exit').getBoundingClientRect();
+          const origin = new DOMPoint(left+vx*this.width,top+vy*this.height).matrixTransform(matrix);
+          // Keep the floating corner control clear without changing the map,
+          // selection, calibration or the normal planner's label placement.
+          if (origin.x+pillWidth/scale>exit.left-6 && origin.x<exit.right+6
+              && origin.y+pillHeight/scale>exit.top-6 && origin.y<exit.bottom+6) {
+            left = new DOMPoint(exit.left-6-pillWidth/scale,origin.y).matrixTransform(matrix.inverse()).x-vx*this.width;
+          }
+        }
         label.toggleAttribute('hidden', this.dimensionUnit === 'off');
         label.setAttribute('transform',`translate(${left+vx*this.width} ${top+vy*this.height})`);
         text.setAttribute('x',pillWidth/2); text.setAttribute('y',pillHeight/2);
@@ -658,6 +743,7 @@ class DysonPlannerZone extends HTMLElement {
     const editorMessage=this.shadowRoot.querySelector('.editor-message');
     editorMessage.hidden=!this.editorOnly || !message;
     editorMessage.textContent=this.editorOnly ? message : '';
+    this.updateFullscreenNotice(message);
     if (this.headerMessage !== message) {
       this.headerMessage = message;
       this.dispatchEvent(new CustomEvent('planner-notice', { bubbles: true, composed: true }));
