@@ -4768,6 +4768,7 @@ class DysonPlannerZone extends HTMLElement {
       :host([fit-height]) .map-frame svg,:host([manual-height]) .map-frame svg{width:100%;height:100%;min-width:0;min-height:0}
       :host([manual-height]) .map-frame{min-height:var(--manual-map-min-height,0px)}
       .zone-fullscreen-open,.zone-fullscreen-exit{position:absolute;z-index:3;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;padding:8px;border-radius:12px;background:var(--dp-modern-surface,var(--dp-bg));box-shadow:0 2px 8px #0003}
+      .zone-fullscreen-open.launcher-left{left:6px;right:auto}
       .fullscreen-message{display:none}
       :host([fullscreen]){position:relative;display:flex;flex-direction:column;flex:1;align-self:stretch;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;background:var(--dp-bg)}
       :host([fullscreen])>:not(.map-frame){flex-shrink:0}
@@ -4922,7 +4923,9 @@ class DysonPlannerZone extends HTMLElement {
     });
     this.svg.addEventListener('pointerdown', event => this.pointerDown(event));
     this.svg.addEventListener('pointermove', event => this.pointerMove(event));
-    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) this.svg.addEventListener(name, () => { this.drag = null; });
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) this.svg.addEventListener(name, () => {
+      this.drag = null; this.updateFullscreenLauncher();
+    });
     this.svg.addEventListener('keydown', event => {
       if (!this.rect || this.sending || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
       event.preventDefault();
@@ -5109,6 +5112,32 @@ class DysonPlannerZone extends HTMLElement {
       button.hidden = hidden;
       button.title = this.t(label); button.setAttribute('aria-label',this.t(label));
     }
+  }
+  updateFullscreenLauncher() {
+    const button = this.shadowRoot.querySelector('.zone-fullscreen-open');
+    if (this.drag || button.hidden || this.hasAttribute('fullscreen')) return;
+    if (!this.calibration || !this.rect) { button.classList.remove('launcher-left'); return; }
+    const frame = this.shadowRoot.querySelector('.map-frame');
+    const bounds = frame.getBoundingClientRect(), current = button.getBoundingClientRect();
+    if (!bounds.width || !current.width) return;
+    // Measure both corners in the same screen coordinates as the SVG touch
+    // target. The rectangle fill is deliberately not an obstacle.
+    const inset = 6 * bounds.width / frame.offsetWidth;
+    const corner = left => ({left:left ? bounds.left+inset : bounds.right-inset-current.width,
+      right:left ? bounds.left+inset+current.width : bounds.right-inset,top:current.top,bottom:current.bottom});
+    const hit = this.handle.getBoundingClientRect(), label = this.shadowRoot.querySelector('.zone-size');
+    const caption = label.hasAttribute('hidden') ? null : label.getBoundingClientRect();
+    const overlaps = (a,b,gap) => b && a.left < b.right+gap && a.right > b.left-gap
+      && a.top < b.bottom+gap && a.bottom > b.top-gap;
+    const left = corner(true), right = corner(false), onLeft = button.classList.contains('launcher-left');
+    const hitLeft = overlaps(left,hit,6), hitRight = overlaps(right,hit,6);
+    let useLeft = onLeft;
+    if (onLeft) {
+      // More clearance is needed to return than to leave the default corner.
+      if ((!overlaps(right,hit,12) && !overlaps(right,caption,12)) || (hitLeft && !hitRight)) useLeft = false;
+    } else if (hitRight && !hitLeft) useLeft = true;
+    else if (!hitLeft && overlaps(right,caption,6) && !overlaps(left,caption,6)) useLeft = true;
+    button.classList.toggle('launcher-left',useLeft);
   }
   setFitHeight(enabled) {
     const fit = !!enabled && !this.editorOnly;
@@ -5453,6 +5482,7 @@ class DysonPlannerZone extends HTMLElement {
         this.area.setAttribute('aria-label',`${this.t('Move zone. Use the arrow keys.')} ${caption}`);
       }
     }
+    if (geometryChanged) this.updateFullscreenLauncher();
     const ready = this.settingsReady() && this.adapter.zoneReady(this.hass,this.vacuum,this.camera,c,this.trusted,this.preview,this.registry ?? []);
     const exportReady = this.exportReady();
     const create = this.shadowRoot.querySelector('[data-do="create-ha-schedule"]');
