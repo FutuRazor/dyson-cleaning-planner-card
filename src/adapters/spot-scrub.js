@@ -210,7 +210,13 @@ function cleaningView(hass, entity, pendingStart = false) {
   }
   if (states[state.state]) return { active: true, title: states[state.state][0], detail: states[state.state][1], live: true };
   if (pendingStart) return { active: true, title: 'Starting clean', detail: 'Waiting for the robot to report its status.', live: false };
-  if (['docked', 'idle'].includes(state.state)) return { active: false, live: false };
+  if (['docked', 'idle'].includes(state.state)) {
+    // HA can already report idle/docked while the integration still reports
+    // return travel. Keep its view and map, without confirming a new Start.
+    if (state.attributes?.ready_to_start === false && state.attributes?.start_block_reason === 'returning_or_finishing'
+      && !dockBusy(hass,entity)) return { active:true, live:false, returning:true, title:'Robot returning', detail:'' };
+    return { active: false, live: false };
+  }
   return { active: true, title: 'Waiting for robot status', detail: 'The robot is not reporting a ready state.', live: false };
 }
 

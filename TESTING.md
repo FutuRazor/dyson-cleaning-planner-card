@@ -1,5 +1,13 @@
 # Testing v1.11.1
 
+## Spot+Scrub return travel retains the cleaning view - 16 December 2026
+
+Spot+Scrub can report `ready_to_start: false` / `start_block_reason: returning_or_finishing` while HA's main state already says `idle` or `docked`. The card now keeps the cleaning view and live image in that combination. Previously the status text explained return travel but the room planner was already visible. The view returns to the selected planning tab when the explicit return condition clears or a known station cycle is reported. Start vetoes and service logic remain unchanged; return travel is deliberately not treated as confirmation of a new pending cleaning Start.
+
+Two additional `activity.test.mjs` cases cover both early main states, unchanged status text, blocked Start with no dispatch, pending-start separation, readiness recovery, known dock cycles and stale/unrelated reasons. The positive regression failed before the correction. `session-height-browser` additionally covers Rooms/Zone/Schedules as the previous tab, retaining the actual map/image nodes and polling permission through both early main states, unchanged card height and returning to the selected tab at station processing. These are offline checks; physical return/arrival acceptance remains pending. Version remains v1.11.1.
+
+Validation passed: `npm run check` (via `npm.cmd` on Windows), **443 unit tests**, regenerated v1.11.1 bundle and standalone smoke check. Three offline Edge suites passed: `session-height-browser`, `browser` and `session-estimate-browser`.
+
 ## Live cleaning height matched to the wide room planner - 16 December 2026
 
 `node tests/session-height-browser.mjs` (Playwright; `BROWSER_CHANNEL=msedge` on Windows) checks both Dyson adapters at 482/510/760 px with map chips, menu selection and a single visible map. It compares immediate and settled heights through planning/live transitions, pause/resume, mode changes, return, faults and dock self-cleaning. A freshly mounted live card must derive its reference without first rendering visible Rooms. Further cases cover the primary adapter's countdown and overrun, four image proportions/resolutions, all four rotations, complete centered images, resizing without extra requests, an in-flight refresh during header replacement, image failures/recovery, the unchanged five-second refresh, disabled camera/status bar, font changes, narrow/Classic layouts, fixed HA `rows: 11` and the room-only adapter without a map, multi-map selector or Info button. No integration commands are dispatched. Review images are saved under `artifacts/session-height/`.

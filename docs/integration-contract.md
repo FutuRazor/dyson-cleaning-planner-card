@@ -214,7 +214,7 @@ Outstanding submitted selection flags, explicit room settings and global plannin
 
 | HA state | Card behavior |
 |---|---|
-| `docked`, `idle` | Planner; new Start may be allowed subject to readiness checks |
+| `docked`, `idle` | Planner unless the explicit return override below is active; new Start may be allowed subject to readiness checks |
 | `cleaning` | Session view; Pause may be available |
 | `paused` | Session view; Resume may be available |
 | `returning` | Session view, Returning / mapping; new Start rejected |
@@ -223,6 +223,8 @@ Outstanding submitted selection flags, explicit room settings and global plannin
 | Any other state | Waiting-for-status view; new Start rejected |
 
 A local pending start or editor-only preview can temporarily override the view. Dock attributes can show station activity while the main state is still `docked`/`idle`; they do not independently force the session view.
+
+For Spot+Scrub, literal `ready_to_start: false` together with `start_block_reason: returning_or_finishing` retains the cleaning view and live map during an early main-state transition to `docked`/`idle`. The override also takes precedence over a previously selected Zone/Schedules tab. It ends when the explicit return condition clears or a known `WASHING_MOP`, `COLLECTING_DUST` or `DRYING_MOP` station cycle confirms station processing. A stale reason without the boolean veto does not retain the view. Return travel is not confirmation of a new pending Start; action readiness and existing controls remain unchanged.
 
 ### Consumed vacuum attributes
 
@@ -233,7 +235,7 @@ A local pending start or editor-only preview can temporarily override the view. 
 | `friendly_name` | String | Robot subtitle |
 | `supported_features` | Numeric bitmask | Session action availability |
 | `ready_to_start` | Boolean; only literal `false` is an explicit veto | Block new Start |
-| `start_block_reason` | String from table below | Explain veto |
+| `start_block_reason` | String from table below | Explain veto; retain the session during explicit return travel |
 | `dock_state` | `WASHING_MOP`, `DRYING_MOP`, `COLLECTING_DUST`; `IDLE` for no dock activity | Station status and interlocks |
 | `full_clean_action` | `VACUUMING`, `MOPPING`, `VACUUMING_AND_MOPPING` | Live cleaning activity label while state is `cleaning` |
 | `fault` | Non-empty string | Plain-text subtitle when Robot needs attention is shown |

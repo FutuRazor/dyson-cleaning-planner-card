@@ -312,6 +312,8 @@ Older builds retain the stored-selection warning or the unfiltered multi-map lis
 
 The card switches to a cleaning view with robot status, an optional live map, and room badges when known. For Spot+Scrub room starts, room badges and their order are restored after a reload in the same browser tab when the robot, map and reported session still match, even without a time estimate. A zone started from this card shows its dimensions instead. Use **Pause**, **Resume**, or **Home** as available.
 
+For Spot+Scrub, the cleaning view and live map remain visible while the integration reports return travel, including when HA's main state has already changed to idle/docked. The previous planning tab returns when readiness or a known station cycle is reported. This does not enable another cleaning Start during the return.
+
 <p align="center">
   <a href="docs/images/cleaning-session.png"><img src="docs/images/cleaning-session.png" alt="Active cleaning session with a live floor plan, coloured cleaning paths and Skip current room, Pause and Home controls" width="600"></a>
 </p>

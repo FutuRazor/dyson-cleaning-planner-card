@@ -3060,7 +3060,13 @@ function cleaningView(hass, entity, pendingStart = false) {
   }
   if (states[state.state]) return { active: true, title: states[state.state][0], detail: states[state.state][1], live: true };
   if (pendingStart) return { active: true, title: 'Starting clean', detail: 'Waiting for the robot to report its status.', live: false };
-  if (['docked', 'idle'].includes(state.state)) return { active: false, live: false };
+  if (['docked', 'idle'].includes(state.state)) {
+    // HA can already report idle/docked while the integration still reports
+    // return travel. Keep its view and map, without confirming a new Start.
+    if (state.attributes?.ready_to_start === false && state.attributes?.start_block_reason === 'returning_or_finishing'
+      && !dockBusy(hass,entity)) return { active:true, live:false, returning:true, title:'Robot returning', detail:'' };
+    return { active: false, live: false };
+  }
   return { active: true, title: 'Waiting for robot status', detail: 'The robot is not reporting a ready state.', live: false };
 }
 
@@ -8807,7 +8813,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       button.title = supported ? button.dataset.control === 'skip_current_room' ? this.t('Skip current room') : ''
         : this.t('This action is not available in the current robot state.');
     }
-    root.querySelector('dyson-planner-map')?.setOptions(this._hass, this.model.cameraEntity, this.mapRotation, view.live, this.language, this.adapter);
+    root.querySelector('dyson-planner-map')?.setOptions(this._hass, this.model.cameraEntity, this.mapRotation, view.live || view.returning === true, this.language, this.adapter);
     this.updatePlanningHeightLayout(styles);
   }
   positionModernPointer() {
@@ -8957,7 +8963,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     if (!this.model) return;
     const view = this.view;
     if (this._previewDialog && zonePreviewOwners.has(this._previewDialog) && this.supportsZone) { this.renderZone(); return; }
-    if (view.active && ((!this.zoneView && !this.schedulesView) || view.live)) {
+    if (view.active && ((!this.zoneView && !this.schedulesView) || view.live || view.returning)) {
       // Session status temporarily overrides the selected tab, as for Schedules.
       // A local zone start explicitly leaves the editor in zoneStarted().
       if (view.live) this.zoneDraft = null;

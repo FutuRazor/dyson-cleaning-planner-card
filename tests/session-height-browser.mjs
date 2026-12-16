@@ -77,6 +77,30 @@ try {
         await rooms();near(await height(),target,'return to Rooms');
       }
     }
+    if(adapter==='dyson_spot_scrub') {
+      await rooms();
+      await page.evaluate(()=>{document.querySelector('.preview-stage').style.width='510px';demo.card.setConfig({...baseConfig,map_selector_style:'chips'});});await frames();
+      for(const tab of ['rooms','zones','schedules']) {
+        const button=card.locator(`[data-action="${tab}"]`);if(await button.count())await button.click();
+        await state('vacuuming');await ready();const cleaningHeight=await height();
+        await map.evaluate(m=>{window.returnMap=m;window.returnImage=m.img;});
+        for(const mainState of ['idle','docked']) {
+          await page.evaluate(mainState=>{
+            const v=demo.hass.states[demo.entity];v.state=mainState;
+            Object.assign(v.attributes,{ready_to_start:false,start_block_reason:'returning_or_finishing',dock_state:'IDLE',full_clean_action:'NONE'});
+            demo.card.hass={...demo.hass};
+          },mainState);await frames();
+          assert.ok(await card.locator('.session-title').isVisible(),`${tab}/${mainState}: return travel retains the cleaning view`);
+          assert.ok(await map.evaluate(m=>m===returnMap&&m.img===returnImage&&m.live),'the same live map keeps refreshing');
+          near(await height(),cleaningHeight,'return travel keeps the card height');
+          assert.equal(await card.evaluate(c=>c.view.live),false,'return travel cannot confirm a new cleaning Start');
+        }
+        await page.evaluate(()=>{demo.hass.states[demo.entity].attributes.dock_state='WASHING_MOP';demo.card.hass={...demo.hass};});await frames();
+        assert.equal(await card.locator('.session-title').count(),0,'confirmed station activity ends the return view');
+        assert.equal(await card.locator(`[data-action="${tab}"]`).getAttribute('aria-selected'),'true','the previously selected tab returns');
+        await rooms();
+      }
+    }
     // Header visibility settings must also be reflected by the live reference.
     await rooms();
     await page.evaluate(()=>{document.querySelector('.preview-stage').style.width='510px';demo.card.setConfig({...baseConfig,show_status_bar:false});});await frames();
