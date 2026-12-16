@@ -40,11 +40,18 @@ export const planningHeightCardMethods = {
     this.shadowRoot?.querySelector('dyson-planner-map')?.setFitHeight?.(false);
   },
   refreshPlanningHeightLayout() {
+    if (this.matchesManualHeightLayout?.()) { this.updateManualHeightLayout(); return; }
+    if (this._manualHeightLayout) this.clearManualHeightLayout();
     if (['zone','session'].includes(this._paintedView)) this.updatePlanningHeightLayout();
     else this.updateScheduleListLayout();
   },
   updatePlanningHeightLayout(styles = this._planningStyles) {
     if (styles) this._planningStyles = styles;
+    if (this.matchesManualHeightLayout?.()) {
+      if (this._planningReference || this.shadowRoot.querySelector('ha-card')?.classList.contains('planning-height-matched')) this.clearPlanningHeightLayout();
+      return this.updateManualHeightLayout();
+    }
+    if (this._manualHeightLayout) this.clearManualHeightLayout();
     const zoneView = this._paintedView === 'zone', sessionView = this._paintedView === 'session';
     if ((!zoneView && !sessionView && this._paintedView !== 'schedules') || !this.matchesWidePlanningLayout()) {
       this.clearPlanningHeightLayout(); return false;

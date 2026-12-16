@@ -1,6 +1,7 @@
 import { getIntegrationAdapter } from './integration.js';
 import { escapeHtml } from './core.js';
 import { translate, UiError } from './localize.js';
+import { mapMinimumHeight } from './map-minimum.js';
 import { zoneDimensionText, adjustZone, zonePillPosition, zoneMinimumSize, zoneHasMinimumSize, fitZoneMinimum, validZoneCalibration, zoneSha256, zoneImageRectangle, zoneRobotRectangle, zoneContentBounds, zoneViewport } from './zone-geometry.js';
 
 // Owns the frozen image and pointer interaction. HA updates never replace its DOM.
@@ -19,10 +20,11 @@ class DysonPlannerZone extends HTMLElement {
       .map-frame{padding:20px;overflow:visible}svg{display:block;width:100%;height:auto;background:var(--dp-bg);overflow:visible}
       /* Only the regular wide planner opts in. Keep its verified viewBox and
          let SVG's xMidYMid meet transform contain both image and zone overlay. */
-      :host([fit-height]:not([editor-only])){display:flex;flex-direction:column;min-height:0}
-      :host([fit-height])>:not(.map-frame){flex-shrink:0}
-      :host([fit-height]) .map-frame{flex:1;min-height:0;padding-block:16px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center}
-      :host([fit-height]) .map-frame svg{width:100%;height:100%;min-width:0;min-height:0}
+      :host([fit-height]:not([editor-only])),:host([manual-height]:not([editor-only])){display:flex;flex-direction:column;min-height:0}
+      :host([fit-height])>:not(.map-frame),:host([manual-height])>:not(.map-frame){flex-shrink:0}
+      :host([fit-height]) .map-frame,:host([manual-height]) .map-frame{flex:1;min-height:0;padding-block:16px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center}
+      :host([fit-height]) .map-frame svg,:host([manual-height]) .map-frame svg{width:100%;height:100%;min-width:0;min-height:0}
+      :host([manual-height]) .map-frame{min-height:var(--manual-map-min-height,0px)}
       .area{fill:color-mix(in srgb,var(--dp-accent) 22%,transparent);stroke:var(--dp-accent);stroke-width:2;vector-effect:non-scaling-stroke;cursor:move;touch-action:none}
       .handle-hit{fill:transparent;cursor:nwse-resize;touch-action:none}.handle{pointer-events:none;filter:drop-shadow(0 1px 2px #0006);fill:var(--dp-accent);stroke:white;stroke-width:2;vector-effect:non-scaling-stroke;cursor:nwse-resize;touch-action:none}
       [tabindex]:focus{outline:none;stroke:white;stroke-width:3}.hint{fill:none;pointer-events:none;font:22px sans-serif}
@@ -281,18 +283,79 @@ class DysonPlannerZone extends HTMLElement {
     } else { code.focus({preventScroll:true}); code.select(); }
   }
   connectedCallback() {
-    this.observer = new ResizeObserver(() => this.draw()); this.observer.observe(this);
-    if (this.hasAttribute('fit-height')) this.observer.observe(this.shadowRoot.querySelector('.map-frame'));
+    this.observer = new ResizeObserver(() => {
+      if (!this.hasAttribute('manual-height')) { this.draw(); return; }
+      if (this._manualResizeFrame) return;
+      this._manualResizeFrame = requestAnimationFrame(() => { this._manualResizeFrame = null; this.draw(); });
+    }); this.observer.observe(this);
+    if (this.hasAttribute('fit-height') || this.hasAttribute('manual-height')) this.observer.observe(this.shadowRoot.querySelector('.map-frame'));
+    if (this.hasAttribute('manual-height')) {
+      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer.observe(element);
+    }
   }
   setFitHeight(enabled) {
     const fit = !!enabled && !this.editorOnly;
     if (this.hasAttribute('fit-height') === fit) return;
     this.toggleAttribute('fit-height',fit);
     const frame = this.shadowRoot.querySelector('.map-frame');
-    if (fit) this.observer?.observe(frame); else this.observer?.unobserve(frame);
+    if (fit || this.hasAttribute('manual-height')) this.observer?.observe(frame); else this.observer?.unobserve(frame);
     this.draw();
   }
+  setManualHeight(enabled) {
+    const manual = !!enabled && !this.editorOnly;
+    if (this.hasAttribute('manual-height') === manual) return;
+    this.toggleAttribute('manual-height',manual);
+    const frame = this.shadowRoot.querySelector('.map-frame');
+    if (manual) {
+      this.observer?.observe(frame);
+      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer?.observe(element);
+    } else {
+      cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
+      frame.style.removeProperty('--manual-map-min-height');
+      if (!this.hasAttribute('fit-height')) this.observer?.unobserve(frame);
+      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer?.unobserve(element);
+      this._manualHeightMinimum = undefined;
+    }
+    this.updateManualHeightMinimum();
+  }
+  getManualHeightMinimum(extraWidth = 0) {
+    const whole = this.updateManualHeightMinimum();
+    if (!this.hasAttribute('manual-height') || !(Number.isFinite(extraWidth) && extraWidth > 0)) return whole;
+    const frame = this.shadowRoot.querySelector('.map-frame'), css = getComputedStyle(frame);
+    const edges = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+(parseFloat(css.getPropertyValue(key)) || 0),0);
+    const width = Math.max(0,frame.getBoundingClientRect().width-edges);
+    const view = this.calibration ? this.svg.viewBox.baseVal : {width:0,height:0};
+    const current = mapMinimumHeight(view.width,view.height,width);
+    const expanded = mapMinimumHeight(view.width,view.height,width+extraWidth);
+    return whole + Math.max(0,expanded-current);
+  }
+  updateManualHeightMinimum() {
+    if (!this.hasAttribute('manual-height') || this.editorOnly) return 0;
+    const frame = this.shadowRoot.querySelector('.map-frame'), css = getComputedStyle(frame);
+    const pixels = (style,key) => parseFloat(style.getPropertyValue(key)) || 0;
+    const horizontal = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+pixels(css,key),0);
+    const vertical = ['padding-top','padding-bottom','border-top-width','border-bottom-width'].reduce((sum,key)=>sum+pixels(css,key),0);
+    // The verified SVG viewport already includes cropping and rotation. Read its
+    // display aspect only; never alter calibration or real-world coordinates.
+    const view = this.calibration ? this.svg.viewBox.baseVal : {width:0,height:0};
+    const minimum = mapMinimumHeight(view.width,view.height,Math.max(0,frame.getBoundingClientRect().width-horizontal)) + vertical;
+    const target = `${minimum}px`;
+    if (frame.style.getPropertyValue('--manual-map-min-height') !== target) frame.style.setProperty('--manual-map-min-height',target);
+    const host = getComputedStyle(this);
+    let whole = ['padding-top','padding-bottom','border-top-width','border-bottom-width'].reduce((sum,key)=>sum+pixels(host,key),0);
+    for (const element of this.shadowRoot.children) {
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || ['absolute','fixed'].includes(style.position)) continue;
+      whole += (element === frame ? minimum : element.getBoundingClientRect().height) + pixels(style,'margin-top') + pixels(style,'margin-bottom');
+    }
+    if (whole !== this._manualHeightMinimum) {
+      this._manualHeightMinimum = whole;
+      this.dispatchEvent(new CustomEvent('planner-layout',{bubbles:true,composed:true}));
+    }
+    return whole;
+  }
   disconnectedCallback() {
+    cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
     this.closeSettings(false);
     this.controller?.abort(); this.controller = null; this.attempted = false;
     this.observer?.disconnect(); this.drag = null;
@@ -306,7 +369,7 @@ class DysonPlannerZone extends HTMLElement {
     this.integrationAdapter = adapter;
     Object.assign(this, viewOptions);
     this.toggleAttribute('editor-only',!!this.editorOnly);
-    if (this.editorOnly) this.setFitHeight(false);
+    if (this.editorOnly) { this.setManualHeight(false); this.setFitHeight(false); }
     if (this.editorOnly) this.dialog.hidden = false;
     if (changed && this.editorPlan) {
       this._savedEditorPlan = structuredClone(this.editorPlan);
@@ -599,6 +662,7 @@ class DysonPlannerZone extends HTMLElement {
       this.headerMessage = message;
       this.dispatchEvent(new CustomEvent('planner-notice', { bubbles: true, composed: true }));
     }
+    this.updateManualHeightMinimum();
   }
   point(event) {
     const p = new DOMPoint(event.clientX,event.clientY).matrixTransform(this.svg.getScreenCTM().inverse());

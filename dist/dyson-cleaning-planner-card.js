@@ -4490,6 +4490,20 @@ const zoneDeviceOptions = (...args) => spotScrubAdapter.zoneDeviceOptions(...arg
 const zoneCanStart = (...args) => spotScrubAdapter.zoneReady(...args);
 const zoneSettingsPayload = (...args) => spotScrubAdapter.zoneSettingsPayload(...args);
 
+// Three existing 40px zone-handle targets keep the map's shorter side usable.
+// Width remains the hard limit, including unusually wide or tall floor plans.
+const MAP_MINIMUM_SHORT_SIDE = 120;
+
+function mapMinimumHeight(width, height, availableWidth, rotation = 0) {
+  if (!(Number.isFinite(availableWidth) && availableWidth > 0)) return 0;
+  if (![width,height].every(value => Number.isFinite(value) && value > 0)) {
+    width = 4; height = 3; rotation = 0;
+  }
+  if (rotation === 90 || rotation === 270) [width,height] = [height,width];
+  const scale = Math.min(MAP_MINIMUM_SHORT_SIDE / Math.min(width,height),availableWidth / width);
+  return height * scale;
+}
+
 
 // Owns image refresh independently from card rendering. No direct Dyson calls.
 class DysonPlannerMap extends HTMLElement {
@@ -4497,7 +4511,8 @@ class DysonPlannerMap extends HTMLElement {
     super(); this.language = 'en'; this.messageKey = 'Loading cleaning map …'; this.attachShadow({ mode: 'open' });
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;min-width:0}.viewport{position:relative;width:100%;aspect-ratio:4/3;overflow:hidden;background:var(--secondary-background-color,#f5f7f9);isolation:isolate}
-      :host([fit-height]){display:flex;flex-direction:column;min-height:0}:host([fit-height]) .viewport{flex:1;min-height:0;aspect-ratio:auto;background:transparent}
+      :host([fit-height]),:host([manual-height]){display:flex;flex-direction:column;min-height:0}:host([fit-height]) .viewport,:host([manual-height]) .viewport{flex:1;min-height:0;aspect-ratio:auto;background:transparent}
+      :host([manual-height]) .viewport{min-height:var(--manual-map-min-height,0px)}:host([manual-height]) .caption{flex-shrink:0}
       img{position:absolute;left:50%;top:50%;max-width:none;max-height:none;transform-origin:center;visibility:hidden}.placeholder{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;color:var(--secondary-text-color,#52616e);font:13px/1.5 Arial,sans-serif}
       .caption{display:none;margin:8px 0 0;padding:0 var(--dp-padding,24px);color:var(--secondary-text-color,#52616e);font:12px/1.5 Arial,sans-serif}.caption:empty{display:none}[hidden]{display:none}
       </style><div class="viewport"><img alt="Live cleaning map"><div class="placeholder">Loading cleaning map …</div></div><p class="caption" role="status" aria-live="polite"></p>`;
@@ -4509,8 +4524,15 @@ class DysonPlannerMap extends HTMLElement {
     this.visibilityChanged = () => this.schedule();
   }
   connectedCallback() {
-    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver = new ResizeObserver(() => {
+      if (!this.hasAttribute('manual-height')) { this.resize(); return; }
+      // Width can change the required minimum height. Commit outside observer
+      // delivery so resizing the observed viewport cannot feed the same pass.
+      if (this._manualResizeFrame) return;
+      this._manualResizeFrame = requestAnimationFrame(() => { this._manualResizeFrame = null; this.resize(); });
+    });
     this.resizeObserver.observe(this.viewport);
+    if (this.hasAttribute('manual-height')) this.resizeObserver.observe(this.caption);
     this.intersectionObserver = new IntersectionObserver(entries => {
       this.inView = entries.some(e => e.isIntersecting);
       this.schedule();
@@ -4519,6 +4541,7 @@ class DysonPlannerMap extends HTMLElement {
     document.addEventListener('visibilitychange', this.visibilityChanged);
   }
   disconnectedCallback() {
+    cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
     this.cancel(); this.resizeObserver?.disconnect(); this.intersectionObserver?.disconnect();
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
@@ -4530,6 +4553,44 @@ class DysonPlannerMap extends HTMLElement {
     this.toggleAttribute('fit-height',fit);
     if (fit) this.viewport.style.removeProperty('height');
     this.resize();
+  }
+  setManualHeight(enabled) {
+    const manual = !!enabled;
+    if (this.hasAttribute('manual-height') === manual) return;
+    this.toggleAttribute('manual-height',manual);
+    if (manual) {
+      this.viewport.style.removeProperty('height');
+      this.resizeObserver?.observe(this.caption);
+    } else {
+      cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
+      this.viewport.style.removeProperty('--manual-map-min-height');
+      this.resizeObserver?.unobserve(this.caption);
+      this._manualHeightMinimum = undefined;
+    }
+    this.resize();
+  }
+  getManualHeightMinimum(extraWidth = 0) {
+    const whole = this.updateManualHeightMinimum();
+    if (!this.hasAttribute('manual-height') || !(Number.isFinite(extraWidth) && extraWidth > 0)) return whole;
+    const width = this.viewport.getBoundingClientRect().width;
+    const current = mapMinimumHeight(this.imageWidth,this.imageHeight,width,this.rotation);
+    const expanded = mapMinimumHeight(this.imageWidth,this.imageHeight,width+extraWidth,this.rotation);
+    // Compare against a scrollbar-free width without mutating the real viewport.
+    return whole + Math.max(0,expanded-current);
+  }
+  updateManualHeightMinimum() {
+    if (!this.hasAttribute('manual-height')) return 0;
+    const minimum = mapMinimumHeight(this.imageWidth,this.imageHeight,this.viewport.getBoundingClientRect().width,this.rotation);
+    const target = `${minimum}px`;
+    if (this.viewport.style.getPropertyValue('--manual-map-min-height') !== target) this.viewport.style.setProperty('--manual-map-min-height',target);
+    const css = getComputedStyle(this.caption);
+    const caption = css.display === 'none' ? 0 : this.caption.getBoundingClientRect().height + (parseFloat(css.marginTop) || 0) + (parseFloat(css.marginBottom) || 0);
+    const whole = minimum + caption;
+    if (whole !== this._manualHeightMinimum) {
+      this._manualHeightMinimum = whole;
+      this.dispatchEvent(new CustomEvent('planner-layout',{bubbles:true,composed:true}));
+    }
+    return whole;
   }
   setOptions(hass, entity, rotation, live, language = 'en', adapter = getIntegrationAdapter()) {
     const adapterChanged = this.adapter && this.adapter !== adapter;
@@ -4571,6 +4632,7 @@ class DysonPlannerMap extends HTMLElement {
     this.placeholder.textContent = message;
     this.caption.textContent = this.objectUrl ? translate(this.language, '{message} Showing the last received image.', { message }) : message;
     this.headerMessage = this.caption.textContent;
+    this.updateManualHeightMinimum();
     this.dispatchEvent(new CustomEvent('planner-notice', { bubbles: true, composed: true }));
   }
   async refresh() {
@@ -4600,6 +4662,7 @@ class DysonPlannerMap extends HTMLElement {
       this.img.src = this.objectUrl; this.img.style.visibility = 'visible';
       this.placeholder.hidden = true; this.resize();
       this.caption.textContent = ''; this.messageKey = null; this.headerMessage = '';
+      this.updateManualHeightMinimum();
       this.dispatchEvent(new CustomEvent('planner-notice', { bubbles: true, composed: true }));
       if (previous) URL.revokeObjectURL(previous);
     } catch {
@@ -4611,7 +4674,8 @@ class DysonPlannerMap extends HTMLElement {
     }
   }
   resize() {
-    const fit = this.hasAttribute('fit-height'), box = this.viewport.getBoundingClientRect();
+    this.updateManualHeightMinimum();
+    const fit = this.hasAttribute('fit-height') || this.hasAttribute('manual-height'), box = this.viewport.getBoundingClientRect();
     const size = fitMap(this.imageWidth, this.imageHeight, box.width, this.rotation, fit ? box.height : undefined);
     // Wide matched views own both bounds; other layouts retain width-based
     // height and the initial CSS aspect-ratio placeholder.
@@ -4639,10 +4703,11 @@ class DysonPlannerZone extends HTMLElement {
       .map-frame{padding:20px;overflow:visible}svg{display:block;width:100%;height:auto;background:var(--dp-bg);overflow:visible}
       /* Only the regular wide planner opts in. Keep its verified viewBox and
          let SVG's xMidYMid meet transform contain both image and zone overlay. */
-      :host([fit-height]:not([editor-only])){display:flex;flex-direction:column;min-height:0}
-      :host([fit-height])>:not(.map-frame){flex-shrink:0}
-      :host([fit-height]) .map-frame{flex:1;min-height:0;padding-block:16px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center}
-      :host([fit-height]) .map-frame svg{width:100%;height:100%;min-width:0;min-height:0}
+      :host([fit-height]:not([editor-only])),:host([manual-height]:not([editor-only])){display:flex;flex-direction:column;min-height:0}
+      :host([fit-height])>:not(.map-frame),:host([manual-height])>:not(.map-frame){flex-shrink:0}
+      :host([fit-height]) .map-frame,:host([manual-height]) .map-frame{flex:1;min-height:0;padding-block:16px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center}
+      :host([fit-height]) .map-frame svg,:host([manual-height]) .map-frame svg{width:100%;height:100%;min-width:0;min-height:0}
+      :host([manual-height]) .map-frame{min-height:var(--manual-map-min-height,0px)}
       .area{fill:color-mix(in srgb,var(--dp-accent) 22%,transparent);stroke:var(--dp-accent);stroke-width:2;vector-effect:non-scaling-stroke;cursor:move;touch-action:none}
       .handle-hit{fill:transparent;cursor:nwse-resize;touch-action:none}.handle{pointer-events:none;filter:drop-shadow(0 1px 2px #0006);fill:var(--dp-accent);stroke:white;stroke-width:2;vector-effect:non-scaling-stroke;cursor:nwse-resize;touch-action:none}
       [tabindex]:focus{outline:none;stroke:white;stroke-width:3}.hint{fill:none;pointer-events:none;font:22px sans-serif}
@@ -4901,18 +4966,79 @@ class DysonPlannerZone extends HTMLElement {
     } else { code.focus({preventScroll:true}); code.select(); }
   }
   connectedCallback() {
-    this.observer = new ResizeObserver(() => this.draw()); this.observer.observe(this);
-    if (this.hasAttribute('fit-height')) this.observer.observe(this.shadowRoot.querySelector('.map-frame'));
+    this.observer = new ResizeObserver(() => {
+      if (!this.hasAttribute('manual-height')) { this.draw(); return; }
+      if (this._manualResizeFrame) return;
+      this._manualResizeFrame = requestAnimationFrame(() => { this._manualResizeFrame = null; this.draw(); });
+    }); this.observer.observe(this);
+    if (this.hasAttribute('fit-height') || this.hasAttribute('manual-height')) this.observer.observe(this.shadowRoot.querySelector('.map-frame'));
+    if (this.hasAttribute('manual-height')) {
+      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer.observe(element);
+    }
   }
   setFitHeight(enabled) {
     const fit = !!enabled && !this.editorOnly;
     if (this.hasAttribute('fit-height') === fit) return;
     this.toggleAttribute('fit-height',fit);
     const frame = this.shadowRoot.querySelector('.map-frame');
-    if (fit) this.observer?.observe(frame); else this.observer?.unobserve(frame);
+    if (fit || this.hasAttribute('manual-height')) this.observer?.observe(frame); else this.observer?.unobserve(frame);
     this.draw();
   }
+  setManualHeight(enabled) {
+    const manual = !!enabled && !this.editorOnly;
+    if (this.hasAttribute('manual-height') === manual) return;
+    this.toggleAttribute('manual-height',manual);
+    const frame = this.shadowRoot.querySelector('.map-frame');
+    if (manual) {
+      this.observer?.observe(frame);
+      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer?.observe(element);
+    } else {
+      cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
+      frame.style.removeProperty('--manual-map-min-height');
+      if (!this.hasAttribute('fit-height')) this.observer?.unobserve(frame);
+      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer?.unobserve(element);
+      this._manualHeightMinimum = undefined;
+    }
+    this.updateManualHeightMinimum();
+  }
+  getManualHeightMinimum(extraWidth = 0) {
+    const whole = this.updateManualHeightMinimum();
+    if (!this.hasAttribute('manual-height') || !(Number.isFinite(extraWidth) && extraWidth > 0)) return whole;
+    const frame = this.shadowRoot.querySelector('.map-frame'), css = getComputedStyle(frame);
+    const edges = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+(parseFloat(css.getPropertyValue(key)) || 0),0);
+    const width = Math.max(0,frame.getBoundingClientRect().width-edges);
+    const view = this.calibration ? this.svg.viewBox.baseVal : {width:0,height:0};
+    const current = mapMinimumHeight(view.width,view.height,width);
+    const expanded = mapMinimumHeight(view.width,view.height,width+extraWidth);
+    return whole + Math.max(0,expanded-current);
+  }
+  updateManualHeightMinimum() {
+    if (!this.hasAttribute('manual-height') || this.editorOnly) return 0;
+    const frame = this.shadowRoot.querySelector('.map-frame'), css = getComputedStyle(frame);
+    const pixels = (style,key) => parseFloat(style.getPropertyValue(key)) || 0;
+    const horizontal = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+pixels(css,key),0);
+    const vertical = ['padding-top','padding-bottom','border-top-width','border-bottom-width'].reduce((sum,key)=>sum+pixels(css,key),0);
+    // The verified SVG viewport already includes cropping and rotation. Read its
+    // display aspect only; never alter calibration or real-world coordinates.
+    const view = this.calibration ? this.svg.viewBox.baseVal : {width:0,height:0};
+    const minimum = mapMinimumHeight(view.width,view.height,Math.max(0,frame.getBoundingClientRect().width-horizontal)) + vertical;
+    const target = `${minimum}px`;
+    if (frame.style.getPropertyValue('--manual-map-min-height') !== target) frame.style.setProperty('--manual-map-min-height',target);
+    const host = getComputedStyle(this);
+    let whole = ['padding-top','padding-bottom','border-top-width','border-bottom-width'].reduce((sum,key)=>sum+pixels(host,key),0);
+    for (const element of this.shadowRoot.children) {
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || ['absolute','fixed'].includes(style.position)) continue;
+      whole += (element === frame ? minimum : element.getBoundingClientRect().height) + pixels(style,'margin-top') + pixels(style,'margin-bottom');
+    }
+    if (whole !== this._manualHeightMinimum) {
+      this._manualHeightMinimum = whole;
+      this.dispatchEvent(new CustomEvent('planner-layout',{bubbles:true,composed:true}));
+    }
+    return whole;
+  }
   disconnectedCallback() {
+    cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
     this.closeSettings(false);
     this.controller?.abort(); this.controller = null; this.attempted = false;
     this.observer?.disconnect(); this.drag = null;
@@ -4926,7 +5052,7 @@ class DysonPlannerZone extends HTMLElement {
     this.integrationAdapter = adapter;
     Object.assign(this, viewOptions);
     this.toggleAttribute('editor-only',!!this.editorOnly);
-    if (this.editorOnly) this.setFitHeight(false);
+    if (this.editorOnly) { this.setManualHeight(false); this.setFitHeight(false); }
     if (this.editorOnly) this.dialog.hidden = false;
     if (changed && this.editorPlan) {
       this._savedEditorPlan = structuredClone(this.editorPlan);
@@ -5219,6 +5345,7 @@ class DysonPlannerZone extends HTMLElement {
       this.headerMessage = message;
       this.dispatchEvent(new CustomEvent('planner-notice', { bubbles: true, composed: true }));
     }
+    this.updateManualHeightMinimum();
   }
   point(event) {
     const p = new DOMPoint(event.clientX,event.clientY).matrixTransform(this.svg.getScreenCTM().inverse());
@@ -6491,7 +6618,7 @@ const scheduleCardMethods = {
     const trigger = this.shadowRoot.querySelector(`[data-schedule-menu="${this.scheduleMenu}"]`);
     if (!trigger || trigger.disabled) { this.closeScheduleMenu(); return; }
     const card = this.shadowRoot.querySelector('ha-card').getBoundingClientRect(), anchor = trigger.getBoundingClientRect();
-    const list = this.shadowRoot.querySelector('.schedule-list').getBoundingClientRect();
+    const list = (this.manualHeightScroller?.() ?? this.shadowRoot.querySelector('.schedule-list')).getBoundingClientRect();
     if (anchor.bottom <= list.top || anchor.top >= list.bottom) { this.closeScheduleMenu(); return; }
     const width = panel.offsetWidth, height = panel.offsetHeight;
     panel.style.left = `${Math.max(8,Math.min(anchor.right-card.left-width,card.width-width-8))}px`;
@@ -6996,8 +7123,9 @@ const scheduleCardMethods = {
     if (!list) return;
     if (this.updatePlanningHeightLayout?.()) {
       list.style.removeProperty('max-height');
-      if (scrollTop !== undefined) list.scrollTop = scrollTop;
-      const scrollable = !this.shadowRoot.querySelector('ha-card').classList.contains('planning-height-overflow') && list.scrollHeight > list.clientHeight + 1;
+      const scroller = this.manualHeightScroller?.() ?? list;
+      if (scrollTop !== undefined) scroller.scrollTop = scrollTop;
+      const scrollable = scroller === list && !this.shadowRoot.querySelector('ha-card').classList.contains('planning-height-overflow') && list.scrollHeight > list.clientHeight + 1;
       if (scrollable) list.setAttribute('tabindex','0'); else list.removeAttribute('tabindex');
       this.updateScheduleMenu(); return;
     }
@@ -7015,7 +7143,7 @@ const scheduleCardMethods = {
     const pendingToggle = this.scheduleSending?.request?.kind === 'toggle' ? this.scheduleSending.request.id : null;
     const disabled = this.scheduleSending || this._previewDialog;
     const previousList = this.shadowRoot.querySelector('.schedule-list');
-    const scrollTop = previousList?.scrollTop ?? this.scheduleScrollTop ?? 0;
+    const scrollTop = this.manualHeightScroller?.()?.scrollTop ?? previousList?.scrollTop ?? this.scheduleScrollTop ?? 0;
     const previousHeight = state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
     const menu = this.scheduleMenuHtml(state);
     const rows = state.schedules.slice().sort((a,b) => a.time.localeCompare(b.time) || String(a.id).localeCompare(String(b.id))).map(schedule => `<section class="schedule-row ${schedule.enabled ? 'enabled' : ''}" data-schedule-id="${schedule.id}" data-schedule-source="${schedule.source ?? 'dyson'}">
@@ -7209,8 +7337,8 @@ const sessionEstimateCardMethods = {
   },
 };
 
-// Main planner only: the natural settings size owns the wide workspace height.
-// Inline/mobile planners, dialogs and explicitly sized HA cards keep their layout.
+// Main planner only: natural settings and tile sizes are shared by both wide
+// modes. Explicitly sized cards give their common workspace the scrolling.
 const roomLayoutStyles = `
 .room-height-reference,.room-tile-reference{display:none}
 @container(min-width:480px){
@@ -7227,6 +7355,11 @@ const roomLayoutStyles = `
   .wide-room-layout .room-panels{display:contents}
   :host([data-theme=modern]) .wide-room-layout .room-panels>.fields{grid-column:2;grid-row:1;min-width:0;min-height:0}
   :host([data-theme=modern]) .wide-room-layout .fields[data-pointer-hidden]::before{display:none}
+  :host([data-theme=modern]) .modern-rooms.manual-room-layout{min-height:0;flex:none;align-items:start;align-content:start}
+  /* The references still measure naturally, without extending scrollable content. */
+  :host([data-theme=modern]) .manual-room-layout .room-height-reference{position:absolute;grid-column:2/3;inset:0;height:0;overflow:hidden;grid-template-rows:max-content}
+  :host([data-theme=modern]) .manual-room-layout .room-list{contain:none;grid-auto-rows:var(--manual-room-row-height,var(--room-min-height,0px));overflow:visible;scrollbar-gutter:auto}
+  :host([data-theme=modern]) .manual-room-layout .room-panels>.fields{align-self:start;height:auto;justify-content:flex-start}
 }
 `;
 
@@ -7249,20 +7382,50 @@ function referenceCopy(element) {
 const roomLayoutCardMethods = {
   captureRoomPlannerScroll() {
     const layout = this.shadowRoot.querySelector('.planner-rooms')?._roomLayout;
-    return layout ? {context:layout.context, top:layout.list.scrollTop} : null;
+    return layout ? {context:layout.context, top:(layout.scroller ?? layout.list).scrollTop, openPanel:layout.openPanel} : null;
   },
   restoreRoomPlannerScroll(state = this._roomPlannerScroll) {
     const layout = this.shadowRoot.querySelector('.planner-rooms')?._roomLayout;
-    if (layout && state?.context === layout.context) layout.list.scrollTop = state.top;
+    // A delayed paint restore must not undo revealing newly opened settings.
+    if (layout && state?.context === layout.context && !(layout.revealedPanel && layout.revealedPanel === layout.openPanel && state.openPanel !== layout.openPanel)) {
+      (layout.scroller ?? layout.list).scrollTop = state.top;
+    }
+  },
+  syncRoomPlannerScroller(rooms = this.shadowRoot.querySelector('.planner-rooms')) {
+    const layout = rooms?._roomLayout;
+    if (!layout) {
+      const previous = this._roomPlannerScrollBinding;
+      previous?.scroller.removeEventListener('scroll',previous.listener);
+      this._roomPlannerScrollBinding = null;
+      return;
+    }
+    const manual = rooms.classList.contains('manual-room-layout');
+    const fallback = rooms.closest('ha-card')?.classList.contains('manual-height-overflow');
+    const scroller = manual ? rooms.closest(fallback ? '.planner-content' : '.manual-main') ?? layout.list : layout.list;
+    layout.scroller = scroller;
+    if (this._roomPlannerScrollBinding?.layout === layout && this._roomPlannerScrollBinding.scroller === scroller) return;
+    const previous = this._roomPlannerScrollBinding;
+    previous?.scroller.removeEventListener('scroll',previous.listener);
+    const listener = () => {
+      if (!rooms.isConnected || rooms._roomLayout !== layout) return;
+      this._roomPlannerScroll = this.captureRoomPlannerScroll(); this.positionModernPointer();
+    };
+    scroller.addEventListener('scroll',listener,{passive:true});
+    this._roomPlannerScrollBinding = {layout,scroller,listener};
   },
   updateRoomPlannerLayout(rooms = this.shadowRoot.querySelector('.planner-rooms'), reference = false) {
     const observerKey = reference ? '_referenceRoomObserver' : '_roomLayoutObserver';
-    if (!rooms) { this[observerKey]?.disconnect(); return; }
-    const wide = !this.hasAttribute('fixed-height') && getComputedStyle(rooms).getPropertyValue('--planner-wide').trim() === '1';
+    if (!rooms) {
+      this[observerKey]?.disconnect();
+      if (!reference) this.syncRoomPlannerScroller();
+      return;
+    }
+    const manual = !reference && !!this.matchesManualHeightLayout?.();
+    const wide = (!this.hasAttribute('fixed-height') || manual) && getComputedStyle(rooms).getPropertyValue('--planner-wide').trim() === '1';
     let layout = rooms._roomLayout;
     const created = !layout;
-    if (!wide) {
-      if (!layout) return;
+    if (!wide || (!manual && layout && !layout.panels.querySelector('select,input,button'))) {
+      if (!layout) { if (!reference) this.syncRoomPlannerScroller(); return; }
       if (!reference) this._roomPlannerScroll = this.captureRoomPlannerScroll();
       for (const room of [...layout.list.children]) {
         const panel = layout.panels.querySelector(`[id="${room.querySelector('[aria-controls]')?.getAttribute('aria-controls')}"]`);
@@ -7270,27 +7433,33 @@ const roomLayoutCardMethods = {
         rooms.append(room);
       }
       layout.list.remove(); layout.panels.remove(); layout.reference.remove(); layout.probe.remove();
-      rooms.classList.remove('wide-room-layout'); rooms.style.removeProperty('--room-min-height');
+      rooms.classList.remove('wide-room-layout','manual-room-layout');
+      for (const key of ['--room-min-height','--manual-room-row-height']) rooms.style.removeProperty(key);
       delete rooms._roomLayout; this[observerKey]?.disconnect();
+      if (!reference) this.syncRoomPlannerScroller();
       return;
     }
     if (!layout) {
       const entries = [...rooms.querySelectorAll(':scope>.room')];
       const panels = entries.map(room => room.querySelector(':scope>.fields')).filter(Boolean);
-      if (!panels.some(panel => panel.querySelector('select,input,button'))) return;
+      if (!entries.length || (!manual && !panels.some(panel => panel.querySelector('select,input,button')))) return;
       this[observerKey]?.disconnect();
       const element = className => { const node = document.createElement('div'); node.className = className; return node; };
       const list = element('room-list'), panelArea = element('room-panels');
-      const reference = element('room-height-reference'), probe = element('room-tile-reference');
-      for (const node of [reference,probe]) { node.inert = true; node.setAttribute('aria-hidden','true'); }
+      const referenceArea = element('room-height-reference'), probe = element('room-tile-reference');
+      for (const node of [referenceArea,probe]) { node.inert = true; node.setAttribute('aria-hidden','true'); }
       const seen = new Set();
       for (const panel of panels) {
         const copy = referenceCopy(panel), signature = copy.outerHTML;
-        if (!seen.has(signature)) { seen.add(signature); reference.append(copy); }
+        if (!seen.has(signature)) { seen.add(signature); referenceArea.append(copy); }
         panelArea.append(panel);
       }
       const measures = entries.map(room => {
         const head = room.querySelector('.room-head'), copy = referenceCopy(head);
+        const panel = panels.find(panel => panel.id === room.querySelector('[aria-controls]')?.getAttribute('aria-controls'));
+        // Plain rooms have no settings reference to reserve their natural size.
+        // Read their minimum before wide layout replaces the head's CSS minimum.
+        const naturalMinimum = !panel?.querySelector('select,input,button') ? getComputedStyle(head).minHeight : null;
         for (const marker of copy.querySelectorAll('.selection-circle')) marker.classList.replace('selection-circle','room-marker-measure');
         // Reserve both chevrons and every translated mode summary before opening.
         // Their different widths must not change wrapping or tile heights later.
@@ -7302,7 +7471,6 @@ const roomLayoutCardMethods = {
           }
         }
         const summary = copy.querySelector('.summary');
-        const panel = panels.find(panel => panel.id === room.querySelector('[aria-controls]')?.getAttribute('aria-controls'));
         const options = panel?.querySelector('select[data-setting="cleaning_mode"]')?.options ?? [];
         if (summary && options.length) {
           const texts = new Set([summary.textContent,...[...options].map(option => option.textContent)]);
@@ -7312,37 +7480,73 @@ const roomLayoutCardMethods = {
           }
         }
         copy.className = `room-tile-measure${room.classList.contains('room-plain') ? ' room-plain' : ''}`; probe.append(copy);
-        return {head,copy};
+        return {head,copy,naturalMinimum};
       });
-      list.append(...entries); list.toggleAttribute('data-scrollable', entries.length > 5);
-      rooms.append(list,panelArea,reference,probe); rooms.classList.add('wide-room-layout');
+      list.append(...entries);
+      rooms.append(list,panelArea,referenceArea,probe); rooms.classList.add('wide-room-layout');
       const context = JSON.stringify([this.config.entity,this.adapter.id,this.adapter.roomContext(this._hass,this.config.entity,this.registry)]);
-      layout = rooms._roomLayout = {list,panels:panelArea,reference,probe,measures,context};
-      if (!reference) list.addEventListener('scroll', () => {
-        if (!rooms.isConnected || rooms._roomLayout?.list !== list) return;
-        this._roomPlannerScroll = {context,top:list.scrollTop}; this.positionModernPointer();
-      }, {passive:true});
+      layout = rooms._roomLayout = {list,panels:panelArea,reference:referenceArea,probe,measures,context};
       this[observerKey] ??= new ResizeObserver(() => {
-        if (reference) this.refreshPlanningHeightLayout();
-        else { this.updateRoomPlannerLayout(); this.positionModernPointer(); }
+        if (reference) this.refreshPlanningHeightLayout?.();
+        else {
+          const changed = this.updateRoomPlannerLayout(); this.positionModernPointer();
+          if (changed && this.matchesManualHeightLayout?.() && !this._refreshingManualRoomLayout) {
+            this._refreshingManualRoomLayout = true;
+            try { this.updateManualHeightLayout?.(); } finally { this._refreshingManualRoomLayout = false; }
+          }
+        }
       });
       this[observerKey].observe(probe);
+      for (const panel of referenceArea.children) this[observerKey].observe(panel);
     }
+    rooms.classList.toggle('manual-room-layout',manual);
+    layout.list.toggleAttribute('data-scrollable',!manual && layout.list.children.length > 5);
+    if (!reference) this.syncRoomPlannerScroller(rooms);
     // Measure unconstrained copies at the narrower, open-panel column width.
     // Long names keep the same tile height when opening or closing settings.
     const scrollbar = Math.max(0,layout.list.offsetWidth-layout.list.clientWidth);
     const probeWidth = `calc(100% - ${scrollbar}px)`;
     if (layout.probe.style.width !== probeWidth) layout.probe.style.width = probeWidth;
-    for (const {head,copy} of layout.measures) {
+    for (const {head,copy,naturalMinimum} of layout.measures) {
+      if (manual && naturalMinimum) copy.style.minHeight = naturalMinimum;
+      else copy.style.removeProperty('min-height');
       const css = getComputedStyle(head);
       for (const key of ['display','align-items','gap','padding','border-width','border-style']) {
         const value = css.getPropertyValue(key);
         if (copy.style.getPropertyValue(key) !== value) copy.style.setProperty(key,value);
       }
     }
-    const minimum = `${Math.ceil(layout.probe.getBoundingClientRect().height)}px`;
+    const minimumHeight = Math.ceil(layout.probe.getBoundingClientRect().height);
+    const minimum = `${minimumHeight}px`;
     if (rooms.style.getPropertyValue('--room-min-height') !== minimum) rooms.style.setProperty('--room-min-height',minimum);
+    let changed = false;
+    if (manual) {
+      const visibleRows = Math.max(3,Math.min(5,layout.list.children.length));
+      const gap = parseFloat(getComputedStyle(layout.list).rowGap) || 0;
+      const settingsHeight = Math.max(0,...[...layout.reference.children].map(panel=>panel.getBoundingClientRect().height));
+      const rowHeight = Math.max(minimumHeight,(settingsHeight-(visibleRows-1)*gap)/visibleRows);
+      changed = layout.rowHeight !== rowHeight;
+      layout.rowHeight = rowHeight;
+      const value = `${rowHeight}px`;
+      if (rooms.style.getPropertyValue('--manual-room-row-height') !== value) rooms.style.setProperty('--manual-room-row-height',value);
+    } else {
+      delete layout.rowHeight; rooms.style.removeProperty('--manual-room-row-height');
+    }
     if (created && !reference) this.restoreRoomPlannerScroll();
+    if (!reference) {
+      const panel = layout.panels.querySelector('.fields:not([hidden])');
+      const openPanel = panel?.id ?? null;
+      const previousOpen = created && this._roomPlannerScroll?.context === layout.context ? this._roomPlannerScroll.openPanel : layout.openPanel;
+      layout.openPanel = openPanel;
+      if (manual && panel && openPanel !== previousOpen) {
+        layout.revealedPanel = openPanel;
+        const viewport = layout.scroller.getBoundingClientRect(), bounds = panel.getBoundingClientRect();
+        const top = viewport.top + layout.scroller.clientTop, bottom = top + layout.scroller.clientHeight;
+        const shift = bounds.top < top || bounds.height > bottom-top ? bounds.top-top : Math.max(0,bounds.bottom-bottom);
+        if (shift) layout.scroller.scrollTop += shift;
+      }
+    }
+    return changed;
   },
 };
 
@@ -7388,11 +7592,18 @@ const planningHeightCardMethods = {
     this.shadowRoot?.querySelector('dyson-planner-map')?.setFitHeight?.(false);
   },
   refreshPlanningHeightLayout() {
+    if (this.matchesManualHeightLayout?.()) { this.updateManualHeightLayout(); return; }
+    if (this._manualHeightLayout) this.clearManualHeightLayout();
     if (['zone','session'].includes(this._paintedView)) this.updatePlanningHeightLayout();
     else this.updateScheduleListLayout();
   },
   updatePlanningHeightLayout(styles = this._planningStyles) {
     if (styles) this._planningStyles = styles;
+    if (this.matchesManualHeightLayout?.()) {
+      if (this._planningReference || this.shadowRoot.querySelector('ha-card')?.classList.contains('planning-height-matched')) this.clearPlanningHeightLayout();
+      return this.updateManualHeightLayout();
+    }
+    if (this._manualHeightLayout) this.clearManualHeightLayout();
     const zoneView = this._paintedView === 'zone', sessionView = this._paintedView === 'session';
     if ((!zoneView && !sessionView && this._paintedView !== 'schedules') || !this.matchesWidePlanningLayout()) {
       this.clearPlanningHeightLayout(); return false;
@@ -7486,6 +7697,176 @@ const planningHeightCardMethods = {
     card.classList.toggle('planning-height-overflow',overflow);
     if (overflow) section.setAttribute('tabindex','0'); else section.removeAttribute('tabindex');
     return true;
+  },
+};
+
+// Manual HA sizing is independent of the automatic room-planner reference.
+// Only one base-content scroller is enabled, with a whole-content fallback.
+const manualHeightStyles = `
+.manual-height>.planner-content{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
+.manual-height>.planner-content>:not(.manual-main){flex-shrink:0}
+.manual-height .manual-main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.manual-height .manual-wrapper{position:relative;scrollbar-gutter:stable}
+.manual-height .schedules.manual-main{scrollbar-gutter:stable}
+.manual-height .schedules .schedule-list{max-height:none;overflow:visible;flex:none}
+.manual-height .map-section.manual-main{display:flex;flex-direction:column;overflow:visible}
+.manual-height dyson-planner-zone.manual-main{overflow:visible}
+.manual-height .map-section>dyson-planner-map{flex:1;min-height:0}
+.manual-height-overflow>.planner-content{overflow-y:auto;overscroll-behavior:contain}
+.manual-height-overflow .manual-main{flex:0 0 auto;min-height:var(--manual-main-min-height,0px);overflow:visible}
+/* Natural-height lists have no inner scrolling; preserve their gutter so text
+   wrapping stays identical when the outer content takes over scrolling. */
+.manual-height-overflow .manual-wrapper,.manual-height-overflow .schedules.manual-main{overflow:hidden}
+.manual-height-overflow.manual-height-outer-gutter .manual-wrapper,.manual-height-overflow.manual-height-outer-gutter .schedules.manual-main{scrollbar-gutter:auto}
+`;
+
+const manualPixels = (css,key) => parseFloat(css.getPropertyValue(key)) || 0;
+const manualOuterHeight = node => {
+  if (!node || node.hidden || !node.getClientRects().length) return 0;
+  const css = getComputedStyle(node);
+  return node.getBoundingClientRect().height + manualPixels(css,'margin-top') + manualPixels(css,'margin-bottom');
+};
+
+const manualHeightCardMethods = {
+  matchesManualHeightLayout() {
+    if (this.config?.theme !== 'modern' || !this.hasAttribute?.('fixed-height')) return false;
+    const card = this.shadowRoot?.querySelector('ha-card');
+    if (!card) return false;
+    const css = getComputedStyle(card);
+    const edges = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+manualPixels(css,key),0);
+    return manualPixels(css,'width') - (css.boxSizing === 'border-box' ? edges : 0) >= 480;
+  },
+  queueManualHeightLayout() {
+    if (this._manualHeightFrame || !this.isConnected) return;
+    this._manualHeightFrame = requestAnimationFrame(() => {
+      this._manualHeightFrame = null;
+      if (this.isConnected) this.refreshPlanningHeightLayout();
+    });
+  },
+  manualHeightScroller() {
+    const layout = this._manualHeightLayout;
+    return layout?.main.isConnected ? layout.card.classList.contains('manual-height-overflow') ? layout.content : layout.main : null;
+  },
+  clearManualHeightLayout() {
+    cancelAnimationFrame(this._manualHeightFrame); this._manualHeightFrame = null;
+    this._manualHeightObserver?.disconnect();
+    const previous = this._manualHeightLayout;
+    previous?.main.removeEventListener('scroll',previous.scrolled);
+    previous?.content.removeEventListener('scroll',previous.scrolled);
+    this._manualHeightLayout = null;
+    const card = this.shadowRoot?.querySelector('ha-card');
+    card?.classList.remove('manual-height','manual-height-overflow','manual-height-outer-gutter');
+    card?.style.removeProperty('--manual-main-min-height');
+    const content = card?.querySelector('.planner-content');
+    content?.removeAttribute('tabindex');
+    for (const main of content?.querySelectorAll(':scope>.manual-main') ?? []) {
+      main.classList.remove('manual-main'); main.removeAttribute('tabindex');
+      if (main.classList.contains('manual-wrapper')) main.replaceWith(...main.childNodes);
+      else if (main.classList.contains('manual-spacer')) main.remove();
+    }
+    card?.querySelector('dyson-planner-zone')?.setManualHeight?.(false);
+    card?.querySelector('dyson-planner-map')?.setManualHeight?.(false);
+  },
+  updateManualHeightLayout() {
+    if (this._updatingManualHeight) return !!this._manualHeightLayout;
+    if (!this.matchesManualHeightLayout() || !['planner','schedules','zone','session'].includes(this._paintedView)) {
+      if (this._manualHeightLayout) this.clearManualHeightLayout();
+      return false;
+    }
+    this._updatingManualHeight = true;
+    try {
+      const card = this.shadowRoot.querySelector('ha-card'), content = card.querySelector('.planner-content');
+      card.classList.add('manual-height');
+      let main;
+      if (this._paintedView === 'planner') {
+        main = content.querySelector(':scope>.manual-wrapper');
+        if (!main) {
+          main = document.createElement('div'); main.className = 'manual-wrapper';
+          const nodes = [...content.children].filter(node=>node.matches('.planner-rooms,.planning-settings,.empty'));
+          content.insertBefore(main,nodes[0] ?? content.querySelector('footer'));
+          main.append(...nodes);
+        }
+      } else if (this._paintedView === 'schedules') main = content.querySelector('.schedules');
+      else if (this._paintedView === 'zone') main = content.querySelector('#planning-panel-zones');
+      else {
+        main = content.querySelector('.map-section,.manual-spacer');
+        if (!main) {
+          main = document.createElement('div'); main.className = 'manual-spacer'; main.setAttribute('aria-hidden','true');
+          content.insertBefore(main,content.querySelector('.session-footer'));
+        }
+      }
+      if (!main) return false;
+      main.classList.add('manual-main');
+      let layout = this._manualHeightLayout;
+      if (!layout || layout.main !== main) {
+        this._manualHeightObserver?.disconnect();
+        layout?.main.removeEventListener('scroll',layout.scrolled);
+        layout?.content.removeEventListener('scroll',layout.scrolled);
+        layout = this._manualHeightLayout = {card,content,main,view:this._paintedView,observed:[]};
+        const scrolled = () => {
+          if (this._manualHeightLayout !== layout) return;
+          if (layout.view === 'schedules') {
+            this.scheduleScrollTop = this.manualHeightScroller().scrollTop;
+            this.updateScheduleMenu();
+          } else if (layout.view === 'planner') this.positionModernPointer();
+        };
+        layout.scrolled = scrolled;
+        main.addEventListener('scroll',scrolled,{passive:true});
+        content.addEventListener('scroll',scrolled,{passive:true});
+      }
+      const zone = content.querySelector('dyson-planner-zone'), map = content.querySelector('dyson-planner-map');
+      zone?.setManualHeight?.(true); map?.setManualHeight?.(true);
+      const outerGutter = Math.max(0,content.offsetWidth-content.clientWidth);
+      let minimum = 0;
+      if (layout.view === 'planner') {
+        this.updateRoomPlannerLayout();
+        const rooms = main.querySelector('.planner-rooms');
+        minimum = rooms?._roomLayout?.rowHeight || manualOuterHeight(rooms?.querySelector('.room-head'));
+        if (!minimum) minimum = manualOuterHeight(main.querySelector('.planning-setting,.empty'));
+      } else if (layout.view === 'schedules') {
+        const list = main.querySelector('.schedule-list');
+        list.style.removeProperty('max-height'); list.removeAttribute('tabindex');
+        const css = getComputedStyle(main);
+        minimum = manualOuterHeight(list.querySelector('.schedule-row'))
+          || manualOuterHeight([...main.children].find(node=>manualOuterHeight(node)>0));
+        minimum += manualPixels(css,'padding-top') + manualPixels(css,'padding-bottom');
+      } else if (layout.view === 'zone') minimum = zone.getManualHeightMinimum(outerGutter);
+      else if (map) {
+        const css = getComputedStyle(main);
+        minimum = map.getManualHeightMinimum(outerGutter) + manualPixels(css,'padding-top') + manualPixels(css,'padding-bottom');
+      }
+      const value = `${Math.ceil(minimum)}px`;
+      if (card.style.getPropertyValue('--manual-main-min-height') !== value) card.style.setProperty('--manual-main-min-height',value);
+      const chrome = [...content.children].filter(node=>node!==main).reduce((sum,node)=>sum+manualOuterHeight(node),0);
+      const mainCss = getComputedStyle(main);
+      const margins = manualPixels(mainCss,'margin-top') + manualPixels(mainCss,'margin-bottom');
+      const fallback = chrome + margins + minimum > content.clientHeight + 1;
+      const oldScroller = this.manualHeightScroller(), top = oldScroller?.scrollTop ?? 0;
+      const changed = card.classList.contains('manual-height-overflow') !== fallback;
+      card.classList.toggle('manual-height-overflow',fallback);
+      card.classList.toggle('manual-height-outer-gutter',fallback && content.offsetWidth-content.clientWidth > 1);
+      this.syncRoomPlannerScroller?.();
+      const scroller = this.manualHeightScroller();
+      if (changed) {
+        if (scroller !== main) main.scrollTop = 0;
+        else content.scrollTop = 0;
+        scroller.scrollTop = top;
+      }
+      for (const node of [content,main]) {
+        if (node===scroller && node.scrollHeight>node.clientHeight+1) node.setAttribute('tabindex','0');
+        else node.removeAttribute('tabindex');
+      }
+      const observed = [content,...content.children].filter(node=>!node.hidden);
+      const unit = main.querySelector('.schedule-row,.planning-setting,.empty');
+      if (unit) observed.push(unit);
+      if (observed.length!==layout.observed.length || observed.some((node,i)=>node!==layout.observed[i])) {
+        this._manualHeightObserver ??= new ResizeObserver(()=>this.queueManualHeightLayout());
+        this._manualHeightObserver.disconnect();
+        for (const node of observed) this._manualHeightObserver.observe(node);
+        layout.observed = observed;
+      }
+      return true;
+    } finally { this._updatingManualHeight = false; }
   },
 };
 
@@ -7727,6 +8108,7 @@ header,.station-rows{--hud-red:var(--error-color,#db4437);--hud-blue:var(--blue-
 
 ${roomLayoutStyles}
 ${planningHeightStyles}
+${manualHeightStyles}
 `;
 
 const registryRefreshEvents = new EventTarget();
@@ -7823,7 +8205,8 @@ class DysonRegistryElement extends HTMLElement {
     const keepPlanner = view === 'planner' && this._paintedView === 'planner' && previous;
     const keepSchedules = view === 'schedules' && this._paintedView === 'schedules' && previous;
     const keepPlanningFrame = previous && ['planner','schedules','zone','session'].includes(view)
-      && ['planner','schedules','zone','session'].includes(this._paintedView) && this.matchesWidePlanningLayout?.();
+      && ['planner','schedules','zone','session'].includes(this._paintedView)
+      && (this.matchesWidePlanningLayout?.() || this.matchesManualHeightLayout?.());
     const keptZone = view === 'zone' && this._paintedView === 'zone' && previous?.querySelector('dyson-planner-zone');
     const keptMap = view === 'session' && this._paintedView === 'session' && keepPlanningFrame
       && this.showSessionMap && previous.querySelector('.map-section');
@@ -7907,9 +8290,9 @@ class DysonRegistryElement extends HTMLElement {
       if (selection) next?.setSelectionRange(...selection);
     }
     if (keepPlanner || keptZone) {
-      previous.scrollTop = scrollTop;
+      if (!(keepPlanner && this.matchesManualHeightLayout?.())) previous.scrollTop = scrollTop;
       this._plannerScrollFrame = requestAnimationFrame(() => {
-        if (previous.isConnected && this._paintedView === view) previous.scrollTop = scrollTop;
+        if (previous.isConnected && this._paintedView === view && !(keepPlanner && this.matchesManualHeightLayout?.())) previous.scrollTop = scrollTop;
         if (previous.isConnected && this._paintedView === 'planner') {
           this.restoreRoomPlannerScroll?.(roomScroll); this.positionModernPointer?.();
         }
@@ -7937,6 +8320,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     };
 
     this.shadowRoot.addEventListener('planner-notice', () => this.updateHeaderNotice());
+    this.shadowRoot.addEventListener('planner-layout', () => this.queueManualHeightLayout());
     this.shadowRoot.addEventListener('zone-started', event => this.zoneStarted(event.detail));
     this.shadowRoot.addEventListener('zone-schedule-create', event => this.openHaZoneSchedule(undefined,event.detail));
     this.shadowRoot.addEventListener('zone-library-open',()=>this.openSavedZones());
@@ -8050,6 +8434,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._previewDialog = null;
     this._modernObserver?.disconnect();
     this._roomLayoutObserver?.disconnect();
+    this.clearManualHeightLayout();
     this.clearPlanningHeightLayout();
     clearInterval(this._dockTimer);
     super.disconnectedCallback(); this.clearPendingStart(); this.clearSessionEnd();
@@ -8823,7 +9208,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const head = scope?.querySelector('.room.open .room-head');
     if (!panel || !head) return;
     const target = head.getBoundingClientRect(), bounds = panel.getBoundingClientRect();
-    const list = scope.querySelector('.room-list')?.getBoundingClientRect();
+    const list = (scope.classList.contains('manual-room-layout') ? this.manualHeightScroller() : scope.querySelector('.room-list'))?.getBoundingClientRect();
     panel.toggleAttribute('data-pointer-hidden', !!list && (target.bottom <= list.top + 2 || target.top >= list.bottom - 2));
     panel.style.setProperty('--pointer-y', `${Math.max(10,Math.min(bounds.height - 10,target.top + target.height / 2 - bounds.top))}px`);
     const fields = [...panel.children].filter(el => !el.classList.contains('mode-spacer'));
@@ -8978,12 +9363,12 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.updateConsumables();
     this.updateStatus(planner.notice);
     this.clearPlanningHeightLayout();
-    this.updateRoomPlannerLayout();
+    if (!this.updateManualHeightLayout()) this.updateRoomPlannerLayout();
     this.positionModernPointer();
   }
 }
 
-Object.assign(DysonCleaningPlannerCard.prototype, scheduleCardMethods, haScheduleCardMethods, savedZoneCardMethods, mapSelectionCardMethods, sessionEstimateCardMethods, roomLayoutCardMethods, planningHeightCardMethods);
+Object.assign(DysonCleaningPlannerCard.prototype, scheduleCardMethods, haScheduleCardMethods, savedZoneCardMethods, mapSelectionCardMethods, sessionEstimateCardMethods, roomLayoutCardMethods, planningHeightCardMethods, manualHeightCardMethods);
 
 if (!customElements.get('dyson-cleaning-planner-card')) customElements.define('dyson-cleaning-planner-card', DysonCleaningPlannerCard);
 window.customCards = window.customCards || [];

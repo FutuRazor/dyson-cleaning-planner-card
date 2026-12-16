@@ -303,7 +303,7 @@ export const scheduleCardMethods = {
     const trigger = this.shadowRoot.querySelector(`[data-schedule-menu="${this.scheduleMenu}"]`);
     if (!trigger || trigger.disabled) { this.closeScheduleMenu(); return; }
     const card = this.shadowRoot.querySelector('ha-card').getBoundingClientRect(), anchor = trigger.getBoundingClientRect();
-    const list = this.shadowRoot.querySelector('.schedule-list').getBoundingClientRect();
+    const list = (this.manualHeightScroller?.() ?? this.shadowRoot.querySelector('.schedule-list')).getBoundingClientRect();
     if (anchor.bottom <= list.top || anchor.top >= list.bottom) { this.closeScheduleMenu(); return; }
     const width = panel.offsetWidth, height = panel.offsetHeight;
     panel.style.left = `${Math.max(8,Math.min(anchor.right-card.left-width,card.width-width-8))}px`;
@@ -808,8 +808,9 @@ export const scheduleCardMethods = {
     if (!list) return;
     if (this.updatePlanningHeightLayout?.()) {
       list.style.removeProperty('max-height');
-      if (scrollTop !== undefined) list.scrollTop = scrollTop;
-      const scrollable = !this.shadowRoot.querySelector('ha-card').classList.contains('planning-height-overflow') && list.scrollHeight > list.clientHeight + 1;
+      const scroller = this.manualHeightScroller?.() ?? list;
+      if (scrollTop !== undefined) scroller.scrollTop = scrollTop;
+      const scrollable = scroller === list && !this.shadowRoot.querySelector('ha-card').classList.contains('planning-height-overflow') && list.scrollHeight > list.clientHeight + 1;
       if (scrollable) list.setAttribute('tabindex','0'); else list.removeAttribute('tabindex');
       this.updateScheduleMenu(); return;
     }
@@ -827,7 +828,7 @@ export const scheduleCardMethods = {
     const pendingToggle = this.scheduleSending?.request?.kind === 'toggle' ? this.scheduleSending.request.id : null;
     const disabled = this.scheduleSending || this._previewDialog;
     const previousList = this.shadowRoot.querySelector('.schedule-list');
-    const scrollTop = previousList?.scrollTop ?? this.scheduleScrollTop ?? 0;
+    const scrollTop = this.manualHeightScroller?.()?.scrollTop ?? previousList?.scrollTop ?? this.scheduleScrollTop ?? 0;
     const previousHeight = state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
     const menu = this.scheduleMenuHtml(state);
     const rows = state.schedules.slice().sort((a,b) => a.time.localeCompare(b.time) || String(a.id).localeCompare(String(b.id))).map(schedule => `<section class="schedule-row ${schedule.enabled ? 'enabled' : ''}" data-schedule-id="${schedule.id}" data-schedule-source="${schedule.source ?? 'dyson'}">

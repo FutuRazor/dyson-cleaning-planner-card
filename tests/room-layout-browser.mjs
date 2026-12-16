@@ -103,11 +103,12 @@ try {
   await page.evaluate(()=>new Promise(requestAnimationFrame));
   const resized=await geometry();assert.ok(resized.reference>0);await open(0);near((await geometry()).card.h,resized.card.h,'closed reference follows resize');
   assert.ok(beforeResize.card.h>0);
-  // A fixed HA slot remains authoritative and has one outer scrolling area.
+  // A fixed wide HA slot uses its shared workspace, with one outer fallback.
   await configure(620,10,{grid_options:{columns:12,rows:11}});
   await page.evaluate(()=>{const stage=document.querySelector('.preview-stage');stage.style.height='400px';});
-  near((await geometry()).card.h,400,'explicit HA height wins');assert.equal(await card.locator('.room-list').count(),0);
-  await card.locator('[data-action="start"]').scrollIntoViewIfNeeded();assert.ok((await geometry()).outerScroll>0);
+  near((await geometry()).card.h,400,'explicit HA height wins');assert.equal(await card.locator('.room-list').count(),1);
+  await card.locator('.room-head').last().scrollIntoViewIfNeeded();
+  assert.ok(await card.evaluate(c=>c.manualHeightScroller().scrollTop>0),'the last room is reachable in the single active scroller');
   await page.evaluate(()=>document.querySelector('.preview-stage').style.removeProperty('height'));
   await configure(760,5,{theme:'classic'});assert.equal(await card.locator('.room-list').count(),0,'Classic is unchanged');
   // Long names are measured at the narrower settings-open width, even when closed.
