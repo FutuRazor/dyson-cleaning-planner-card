@@ -1,5 +1,13 @@
 # Testing v1.11.1
 
+## Wide room planner height - 16 December 2026
+
+`node tests/room-layout-browser.mjs` (with Playwright and a browser installed; on Windows, set `BROWSER_CHANNEL=msedge`) exercises 1, 2, 3, 4, 5, 6 and 10 rooms at 482/560/760 px. It checks the reference height before opening settings, equal tile heights and unchanged gaps, empty space for short lists, five fully visible rows for long lists, fixed settings/footer positions, room and mode changes, and scroll retention across telemetry and edits. It models HA's asynchronously mounted card slot. Additional cases cover a closed-view resize, returning to inline settings below the breakpoint, long names measured at the narrower settings-open width, late registry data, saved-map changes, both Dyson adapters, the HA room adapter without settings, Classic and an explicitly sized HA slot with `rows: 11`. No integration commands are dispatched. Review images are saved under `artifacts/room-layout/`.
+
+The new layout is limited to the main Modern room planner with automatic HA height. Its settings and tile references are inert, hidden from accessibility, and carry no duplicate IDs or action bindings. Tile measurements reserve both chevrons, every translated cleaning-mode summary and native scrollbar space, so wrapping does not depend on the open room or mode. Explicit fixed HA heights keep the existing outer scroll area. Zone, Schedules, session views and schedule dialogs retain their layout.
+
+Validation passed: `npm run check` (via `npm.cmd` on Windows), **440 unit tests**, regenerated bundle and standalone smoke check. Four offline Edge browser suites passed: `room-layout-browser`, `compact-theme-browser`, `themes-browser` and `schedule-editor-browser`. The new suite also covers all five languages and telemetry arriving before a native scroll event. Version remains v1.11.1; real HA/device acceptance is pending the maintainer's live checks.
+
 ## PR #61 confirmation and empty-selection follow-up - 14 December 2026
 
 Native hass-dyson writes now report whether their payload included the room selection. Settings-only confirmation no longer requires the editor's opening room list or its paired map expectation when the adapter deliberately omitted `rooms`. Schedule identity, editor context, availability, time/day and any published setting values remain checked. Creation and selection edits retain exact room confirmation and compare published map identities; older multi-map summaries with `roomMapKnown:false` cannot confirm the schedule's map. Other adapters keep their existing behavior. The opening-selection conflict guard is unchanged. Stored native hass-dyson settings remain unpublished, so this change does not add verification of those values.

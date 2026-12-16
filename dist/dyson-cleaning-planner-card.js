@@ -7163,6 +7163,140 @@ const sessionEstimateCardMethods = {
   },
 };
 
+// Main planner only: the natural settings size owns the wide workspace height.
+// Inline/mobile planners, dialogs and explicitly sized HA cards keep their layout.
+const roomLayoutStyles = `
+.room-height-reference,.room-tile-reference{display:none}
+@container(min-width:480px){
+  :host([data-theme=modern]) .planner-rooms{--planner-wide:1}
+  :host([data-theme=modern]) .modern-rooms.wide-room-layout{position:relative;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);grid-template-rows:auto;column-gap:18px;row-gap:0;align-items:stretch;--room-gap:10px;--visible-rooms:clamp(3,var(--room-count),5);min-height:calc(var(--visible-rooms)*var(--room-min-height,0px) + (var(--visible-rooms) - 1)*var(--room-gap))}
+  :host([data-theme=modern]) .wide-room-layout .room-height-reference{display:grid;grid-column:2;grid-row:1;min-width:0;visibility:hidden;pointer-events:none}
+  :host([data-theme=modern]) .wide-room-layout .room-height-reference>.fields{grid-area:1/1;align-self:start;height:auto}
+  :host([data-theme=modern]) .wide-room-layout .room-tile-reference{display:grid;position:absolute;grid-column:1/2;grid-row:1/2;inset:0;height:max-content;visibility:hidden;pointer-events:none}
+  .room-tile-measure{grid-area:1/1;min-width:0;min-height:0;align-self:start}
+  :host([data-theme=modern]) .wide-room-layout .room-list{grid-column:1;grid-row:1;min-width:0;min-height:0;contain:size;display:grid;grid-auto-rows:calc((100% - (var(--visible-rooms) - 1)*var(--room-gap))/var(--visible-rooms));gap:var(--room-gap);align-content:start;overflow:hidden;margin:-2px;padding:2px;overscroll-behavior:contain}
+  :host([data-theme=modern]) .wide-room-layout:not(:has(.room.open)) .room-list{grid-column:1/-1}
+  :host([data-theme=modern]) .wide-room-layout .room-list[data-scrollable]{overflow-y:auto;scrollbar-gutter:stable}
+  :host([data-theme=modern]) .wide-room-layout .room-list .room-head{grid-row:auto;min-width:0;min-height:0;margin:0;align-self:stretch}
+  .wide-room-layout .room-panels{display:contents}
+  :host([data-theme=modern]) .wide-room-layout .room-panels>.fields{grid-column:2;grid-row:1;min-width:0;min-height:0}
+  :host([data-theme=modern]) .wide-room-layout .fields[data-pointer-hidden]::before{display:none}
+}
+`;
+
+function referenceCopy(element) {
+  const copy = element.cloneNode(true);
+  for (const node of [copy, ...copy.querySelectorAll('*')]) {
+    const pressed = node.hasAttribute('aria-pressed');
+    for (const {name} of [...node.attributes]) {
+      if (name === 'id' || name === 'name' || name === 'for' || name.startsWith('data-') || name.startsWith('aria-')) node.removeAttribute(name);
+    }
+    // Reserve the bold option labels regardless of which value is selected.
+    if (pressed) node.setAttribute('aria-pressed','true');
+    node.style.removeProperty('--field-shift');
+    node.style.removeProperty('--pointer-y');
+  }
+  copy.removeAttribute('hidden');
+  return copy;
+}
+
+const roomLayoutCardMethods = {
+  captureRoomPlannerScroll() {
+    const layout = this.shadowRoot.querySelector('.planner-rooms')?._roomLayout;
+    return layout ? {context:layout.context, top:layout.list.scrollTop} : null;
+  },
+  restoreRoomPlannerScroll(state = this._roomPlannerScroll) {
+    const layout = this.shadowRoot.querySelector('.planner-rooms')?._roomLayout;
+    if (layout && state?.context === layout.context) layout.list.scrollTop = state.top;
+  },
+  updateRoomPlannerLayout() {
+    const rooms = this.shadowRoot.querySelector('.planner-rooms');
+    if (!rooms) { this._roomLayoutObserver?.disconnect(); return; }
+    const wide = !this.hasAttribute('fixed-height') && getComputedStyle(rooms).getPropertyValue('--planner-wide').trim() === '1';
+    let layout = rooms._roomLayout;
+    const created = !layout;
+    if (!wide) {
+      if (!layout) return;
+      this._roomPlannerScroll = this.captureRoomPlannerScroll();
+      for (const room of [...layout.list.children]) {
+        const panel = layout.panels.querySelector(`[id="${room.querySelector('[aria-controls]')?.getAttribute('aria-controls')}"]`);
+        if (panel) { panel.removeAttribute('data-pointer-hidden'); room.append(panel); }
+        rooms.append(room);
+      }
+      layout.list.remove(); layout.panels.remove(); layout.reference.remove(); layout.probe.remove();
+      rooms.classList.remove('wide-room-layout'); rooms.style.removeProperty('--room-min-height');
+      delete rooms._roomLayout; this._roomLayoutObserver?.disconnect();
+      return;
+    }
+    if (!layout) {
+      const entries = [...rooms.querySelectorAll(':scope>.room')];
+      const panels = entries.map(room => room.querySelector(':scope>.fields')).filter(Boolean);
+      if (!panels.some(panel => panel.querySelector('select,input,button'))) return;
+      this._roomLayoutObserver?.disconnect();
+      const element = className => { const node = document.createElement('div'); node.className = className; return node; };
+      const list = element('room-list'), panelArea = element('room-panels');
+      const reference = element('room-height-reference'), probe = element('room-tile-reference');
+      for (const node of [reference,probe]) { node.inert = true; node.setAttribute('aria-hidden','true'); }
+      const seen = new Set();
+      for (const panel of panels) {
+        const copy = referenceCopy(panel), signature = copy.outerHTML;
+        if (!seen.has(signature)) { seen.add(signature); reference.append(copy); }
+        panelArea.append(panel);
+      }
+      const measures = entries.map(room => {
+        const head = room.querySelector('.room-head'), copy = referenceCopy(head);
+        for (const marker of copy.querySelectorAll('.selection-circle')) marker.classList.replace('selection-circle','room-marker-measure');
+        // Reserve both chevrons and every translated mode summary before opening.
+        // Their different widths must not change wrapping or tile heights later.
+        const chevron = copy.querySelector('.room-settings-toggle>span:last-child');
+        if (chevron) {
+          chevron.style.display = 'grid'; chevron.replaceChildren();
+          for (const text of ['\u2303','\u203a']) {
+            const span = document.createElement('span'); span.textContent = text; span.style.gridArea = '1/1'; chevron.append(span);
+          }
+        }
+        const summary = copy.querySelector('.summary');
+        const panel = panels.find(panel => panel.id === room.querySelector('[aria-controls]')?.getAttribute('aria-controls'));
+        const options = panel?.querySelector('select[data-setting="cleaning_mode"]')?.options ?? [];
+        if (summary && options.length) {
+          const texts = new Set([summary.textContent,...[...options].map(option => option.textContent)]);
+          summary.style.display = 'grid'; summary.replaceChildren();
+          for (const text of texts) {
+            const span = document.createElement('span'); span.textContent = text; span.style.gridArea = '1/1'; summary.append(span);
+          }
+        }
+        copy.className = `room-tile-measure${room.classList.contains('room-plain') ? ' room-plain' : ''}`; probe.append(copy);
+        return {head,copy};
+      });
+      list.append(...entries); list.toggleAttribute('data-scrollable', entries.length > 5);
+      rooms.append(list,panelArea,reference,probe); rooms.classList.add('wide-room-layout');
+      const context = JSON.stringify([this.config.entity,this.adapter.id,this.adapter.roomContext(this._hass,this.config.entity,this.registry)]);
+      layout = rooms._roomLayout = {list,panels:panelArea,reference,probe,measures,context};
+      list.addEventListener('scroll', () => {
+        if (!rooms.isConnected || rooms._roomLayout?.list !== list) return;
+        this._roomPlannerScroll = {context,top:list.scrollTop}; this.positionModernPointer();
+      }, {passive:true});
+      this._roomLayoutObserver ??= new ResizeObserver(() => { this.updateRoomPlannerLayout(); this.positionModernPointer(); });
+      this._roomLayoutObserver.observe(probe);
+    }
+    // Measure unconstrained copies at the narrower, open-panel column width.
+    // Long names keep the same tile height when opening or closing settings.
+    const scrollbar = Math.max(0,layout.list.offsetWidth-layout.list.clientWidth);
+    const probeWidth = `calc(100% - ${scrollbar}px)`;
+    if (layout.probe.style.width !== probeWidth) layout.probe.style.width = probeWidth;
+    for (const {head,copy} of layout.measures) {
+      const css = getComputedStyle(head);
+      for (const key of ['display','align-items','gap','padding','border-width','border-style']) {
+        const value = css.getPropertyValue(key);
+        if (copy.style.getPropertyValue(key) !== value) copy.style.setProperty(key,value);
+      }
+    }
+    const minimum = `${Math.ceil(layout.probe.getBoundingClientRect().height)}px`;
+    if (rooms.style.getPropertyValue('--room-min-height') !== minimum) rooms.style.setProperty('--room-min-height',minimum);
+    if (created) this.restoreRoomPlannerScroll();
+  },
+};
+
 
 function stationIndicator(field, refillStatus, language = 'en') {
   const t = (key, params) => translate(language, key, params);
@@ -7314,7 +7448,7 @@ header,.station-rows{--hud-red:var(--error-color,#db4437);--hud-blue:var(--blue-
 
 .mode-spacer{display:none}
 :host([data-theme=modern]) .pick input{position:absolute;width:1px;height:1px;opacity:0}
-.selection-circle{display:flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;border:2px solid var(--dp-muted);border-radius:50%;font-weight:650;color:var(--primary-text-color)}
+.selection-circle,.room-marker-measure{display:flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;border:2px solid var(--dp-muted);border-radius:50%;font-weight:650;color:var(--primary-text-color)}
 .selection-circle{background:var(--dp-bg)}
 .selected .selection-circle{border:3px solid var(--room-color);color:var(--primary-text-color)}
 .selected[data-room-split] .selection-circle{border-color:transparent;background:linear-gradient(var(--dp-bg),var(--dp-bg)) padding-box,var(--room-ring) border-box}
@@ -7368,12 +7502,12 @@ header,.station-rows{--hud-red:var(--error-color,#db4437);--hud-blue:var(--blue-
 @container (min-width:480px) and (max-width:620px){
   :host([data-theme=modern]) .room-head{padding:8px;gap:4px}
   :host([data-theme=modern]) .pick{gap:8px}
-  :host([data-theme=modern]) .selection-circle{width:28px;height:28px}
+  :host([data-theme=modern]) .selection-circle,:host([data-theme=modern]) .room-marker-measure{width:28px;height:28px}
   :host([data-theme=modern]) .room-settings-toggle{padding:0;min-height:44px}
 }
 @container(min-width:480px){
-  :host([data-theme=modern]) .modern-rooms{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);column-gap:18px;row-gap:0;grid-template-rows:repeat(var(--room-count),max-content) minmax(0,1fr);align-items:start}
-  :host([data-theme=modern]) .modern-rooms:not(:has(.room.open)){grid-template-columns:1fr}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout){display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);column-gap:18px;row-gap:0;grid-template-rows:repeat(var(--room-count),max-content) minmax(0,1fr);align-items:start}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):not(:has(.room.open)){grid-template-columns:1fr}
   :host([data-theme=modern]) .modern-rooms .room{display:contents}
   :host([data-theme=modern]) .modern-rooms .room-head{grid-column:1;grid-row:var(--room-row);margin-bottom:10px;border:1px solid var(--dp-line);border-radius:16px;background:var(--dp-modern-surface)}
   :host([data-theme=modern]) .modern-rooms .room:last-child .room-head{margin-bottom:0}
@@ -7388,17 +7522,18 @@ header,.station-rows{--hud-red:var(--error-color,#db4437);--hud-blue:var(--blue-
 }
 
 /* Compact only the tiles, not their 10px gaps, when five or more rooms are shown. */
-:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)) .room-head{min-height:52px;padding-block:3px}
-:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)) .name{margin-bottom:2px;line-height:1.2}
-:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)) .summary{line-height:1.25}
+:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5),>.room-list>.room:nth-child(5)) .room-head{min-height:52px;padding-block:3px}
+:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5),>.room-list>.room:nth-child(5)) .name{margin-bottom:2px;line-height:1.2}
+:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5),>.room-list>.room:nth-child(5)) .summary{line-height:1.25}
 
 @container(min-width:480px){
   /* With exactly five rooms, share the settings height equally between tiles. */
-  :host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open){grid-template-rows:repeat(5,minmax(52px,1fr));row-gap:10px}
-  :host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .room-head{margin-bottom:0;align-self:stretch}
-  :host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .fields{grid-row:1 / span 5}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open){grid-template-rows:repeat(5,minmax(52px,1fr));row-gap:10px}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .room-head{margin-bottom:0;align-self:stretch}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .fields{grid-row:1 / span 5}
 }
 
+${roomLayoutStyles}
 `;
 
 const registryRefreshEvents = new EventTarget();
@@ -7495,6 +7630,8 @@ class DysonRegistryElement extends HTMLElement {
     const keepPlanner = view === 'planner' && this._paintedView === 'planner' && previous;
     const keepSchedules = view === 'schedules' && this._paintedView === 'schedules' && previous;
     const keptZone = view === 'zone' && this._paintedView === 'zone' && previous?.querySelector('dyson-planner-zone');
+    const roomScroll = keepPlanner ? this.captureRoomPlannerScroll?.() : null;
+    this._roomPlannerScroll = roomScroll;
     const scrollTop = keepPlanner || keptZone ? previous.scrollTop : 0;
     const active = this.shadowRoot.activeElement;
     const focused = active?.dataset.focus;
@@ -7574,6 +7711,9 @@ class DysonRegistryElement extends HTMLElement {
       previous.scrollTop = scrollTop;
       this._plannerScrollFrame = requestAnimationFrame(() => {
         if (previous.isConnected && this._paintedView === view) previous.scrollTop = scrollTop;
+        if (previous.isConnected && this._paintedView === 'planner') {
+          this.restoreRoomPlannerScroll?.(roomScroll); this.positionModernPointer?.();
+        }
       });
     }
     this.updateScheduleDialog?.();
@@ -7684,7 +7824,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._previewChanged ??= () => this.update();
     this._previewDialog?.addEventListener(previewViewChanged, this._previewChanged);
     super.connectedCallback();
-    this._modernObserver ??= new ResizeObserver(() => { this.positionModernPointer(); this.updateScheduleListLayout(); });
+    this._modernObserver ??= new ResizeObserver(() => { this.updateRoomPlannerLayout(); this.positionModernPointer(); this.updateScheduleListLayout(); });
     this._modernObserver.observe(this);
     this.update();
     clearInterval(this._dockTimer);
@@ -7710,6 +7850,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._previewDialog?.removeEventListener(previewViewChanged, this._previewChanged);
     this._previewDialog = null;
     this._modernObserver?.disconnect();
+    this._roomLayoutObserver?.disconnect();
     clearInterval(this._dockTimer);
     super.disconnectedCallback(); this.clearPendingStart(); this.clearSessionEnd();
   }
@@ -8477,11 +8618,13 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   positionModernPointer() {
     if (this.config?.theme !== 'modern') return;
     const scope = this.scheduleDialog ? this.shadowRoot.querySelector('.schedule-room-list') : this.shadowRoot.querySelector('.modern-rooms');
-    const panel = scope?.querySelector('.fields:not([hidden])');
+    const panel = scope?.querySelector(scope.classList.contains('wide-room-layout') ? '.room-panels>.fields:not([hidden])' : '.fields:not([hidden])');
     const head = scope?.querySelector('.room.open .room-head');
     if (!panel || !head) return;
     const target = head.getBoundingClientRect(), bounds = panel.getBoundingClientRect();
-    panel.style.setProperty('--pointer-y', `${target.top + target.height / 2 - bounds.top}px`);
+    const list = scope.querySelector('.room-list')?.getBoundingClientRect();
+    panel.toggleAttribute('data-pointer-hidden', !!list && (target.bottom <= list.top + 2 || target.top >= list.bottom - 2));
+    panel.style.setProperty('--pointer-y', `${Math.max(10,Math.min(bounds.height - 10,target.top + target.height / 2 - bounds.top))}px`);
     const fields = [...panel.children].filter(el => !el.classList.contains('mode-spacer'));
     fields.forEach(el => el.style.removeProperty('--field-shift'));
     const spacer = panel.querySelector('.mode-spacer');
@@ -8622,17 +8765,18 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       }
       return `<section class="room ${selected ? 'selected' : ''}" ${split} style="${colorStyle}"><div class="room-head"><label class="pick"><input type="checkbox" data-focus="room-${n}" data-room="${h(key)}" ${selected ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${this.phaseDotsHtml(appearance.colors)}<span><span class="name">${h(room.name)} ${selected && planning.ordered ? `<span class="status">(${order})</span>` : ''}</span><span class="summary">${summary}</span></span></label><button class="expand" data-focus="expand-${n}" data-expand="${h(key || room.name)}" aria-expanded="${open}" aria-controls="fields-${n}" aria-label="${this.ht('Settings for {name}', { name: room.name })}"><span>${this.ht("Settings")}</span> ${open ? '⌃' : '⌄'}</button></div><div class="fields" id="fields-${n}" ${open ? '' : 'hidden'}>${fields}${issue}</div></section>`;
     }).join('');
-    this.paint(`<style>${styles}</style><ha-card><div class="planner-content">${this.headerHtml()}${this.statusHtml()}${this.planningTabsHtml()}${this.supportsZone ? '<div id="planning-panel-zones" role="tabpanel" aria-labelledby="planning-tab-zones" hidden></div>' : ''}${this.getScheduleState().supported ? '<div id="planning-panel-schedules" role="tabpanel" aria-labelledby="planning-tab-schedules" hidden></div>' : ''}<div ${this.supportsZone || this.getScheduleState().supported ? 'id="planning-panel-rooms" role="tabpanel" aria-labelledby="planning-tab-rooms"' : ''} class="rooms ${modern ? 'modern-rooms' : ''}" style="--room-count:${rooms.length}">${roomHtml}</div><div class="planning-settings">${this.planningSettingsHtml()}</div>${!rooms.length ? `<p class="empty">${this.ht("No enabled rooms found. Check the card configuration and room discovery.")}</p>` : ''}<footer>${(planning.hint ?? this.adapter.planningHint) ? `<p class="integration-hint notice">${this.ht(planning.hint ?? this.adapter.planningHint)}</p>` : ''}<div class="summary-line">${this.planningSummaryHtml(rooms.length)}<span class="status ${this.dirty ? 'draft-status' : ''}">${this.dirty ? `<button class="discard-draft" data-focus="reset" data-action="reset" ${this.busy ? 'disabled' : ''} title="${this.ht("Discard draft")}" aria-label="${this.ht("Discard draft")}"><ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon></button>${this.ht('Local draft')}` : this.ht('From Home Assistant')}</span></div><div class="actions ${this.canOfferScheduleCreation() ? 'with-schedules' : ''}">${this.canOfferScheduleCreation() ? `<div class="room-secondary-actions"><button class="schedule-create" data-action="schedule-create" data-focus="schedule-create" aria-label="${this.ht('Create schedule')}" title="${this.ht('Create schedule')}" ${this._previewDialog || this.busy || !this.scheduleCreationReady() ? 'disabled' : ''}><ha-icon icon="mdi:calendar-plus" aria-hidden="true"></ha-icon></button>` : ''}${planning.supportsSave ? `<button data-action="save" data-focus="save" ${this._previewDialog || !hasChanges || this.busy || !planning.canSave ? 'disabled' : ''}>${this.ht(this.saving ? 'Saving …' : 'Save settings')}</button>` : ''}${this.canOfferScheduleCreation() ? '</div>' : ''}${planning.supportsStart ? `<button class="start" data-focus="start" data-action="start" ${this._previewDialog || this.selected.length === 0 || this.busy || !planning.canStart ? 'disabled' : ''}>${this.ht("Start clean")}</button>` : ''}</div></footer></div>${this.consumablesHtml()}${this.scheduleOverlayHtml()}</ha-card>`, 'planner');
+    this.paint(`<style>${styles}</style><ha-card><div class="planner-content">${this.headerHtml()}${this.statusHtml()}${this.planningTabsHtml()}${this.supportsZone ? '<div id="planning-panel-zones" role="tabpanel" aria-labelledby="planning-tab-zones" hidden></div>' : ''}${this.getScheduleState().supported ? '<div id="planning-panel-schedules" role="tabpanel" aria-labelledby="planning-tab-schedules" hidden></div>' : ''}<div ${this.supportsZone || this.getScheduleState().supported ? 'id="planning-panel-rooms" role="tabpanel" aria-labelledby="planning-tab-rooms"' : ''} class="rooms ${modern ? 'modern-rooms planner-rooms' : ''}" style="--room-count:${rooms.length}">${roomHtml}</div><div class="planning-settings">${this.planningSettingsHtml()}</div>${!rooms.length ? `<p class="empty">${this.ht("No enabled rooms found. Check the card configuration and room discovery.")}</p>` : ''}<footer>${(planning.hint ?? this.adapter.planningHint) ? `<p class="integration-hint notice">${this.ht(planning.hint ?? this.adapter.planningHint)}</p>` : ''}<div class="summary-line">${this.planningSummaryHtml(rooms.length)}<span class="status ${this.dirty ? 'draft-status' : ''}">${this.dirty ? `<button class="discard-draft" data-focus="reset" data-action="reset" ${this.busy ? 'disabled' : ''} title="${this.ht("Discard draft")}" aria-label="${this.ht("Discard draft")}"><ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon></button>${this.ht('Local draft')}` : this.ht('From Home Assistant')}</span></div><div class="actions ${this.canOfferScheduleCreation() ? 'with-schedules' : ''}">${this.canOfferScheduleCreation() ? `<div class="room-secondary-actions"><button class="schedule-create" data-action="schedule-create" data-focus="schedule-create" aria-label="${this.ht('Create schedule')}" title="${this.ht('Create schedule')}" ${this._previewDialog || this.busy || !this.scheduleCreationReady() ? 'disabled' : ''}><ha-icon icon="mdi:calendar-plus" aria-hidden="true"></ha-icon></button>` : ''}${planning.supportsSave ? `<button data-action="save" data-focus="save" ${this._previewDialog || !hasChanges || this.busy || !planning.canSave ? 'disabled' : ''}>${this.ht(this.saving ? 'Saving …' : 'Save settings')}</button>` : ''}${this.canOfferScheduleCreation() ? '</div>' : ''}${planning.supportsStart ? `<button class="start" data-focus="start" data-action="start" ${this._previewDialog || this.selected.length === 0 || this.busy || !planning.canStart ? 'disabled' : ''}>${this.ht("Start clean")}</button>` : ''}</div></footer></div>${this.consumablesHtml()}${this.scheduleOverlayHtml()}</ha-card>`, 'planner');
     this.updateBattery();
     this.updateConsumables();
     const plannerNotice = planning.notice ? this.t(planning.notice)
       : external ? this.t('Settings changed outside this card. Your edited values remain in the local draft.') : '';
     this.updateStatus(plannerNotice);
+    this.updateRoomPlannerLayout();
     this.positionModernPointer();
   }
 }
 
-Object.assign(DysonCleaningPlannerCard.prototype, scheduleCardMethods, haScheduleCardMethods, savedZoneCardMethods, mapSelectionCardMethods, sessionEstimateCardMethods);
+Object.assign(DysonCleaningPlannerCard.prototype, scheduleCardMethods, haScheduleCardMethods, savedZoneCardMethods, mapSelectionCardMethods, sessionEstimateCardMethods, roomLayoutCardMethods);
 
 if (!customElements.get('dyson-cleaning-planner-card')) customElements.define('dyson-cleaning-planner-card', DysonCleaningPlannerCard);
 window.customCards = window.customCards || [];

@@ -409,6 +409,8 @@ Interacting with **Map camera**, map visibility or rotation in the editor opens 
 
 Where Home Assistant offers the **Layout** tab, height is automatic by default. A fixed height enables scrolling inside the card. Room edits preserve your scroll position; switching between planner and cleaning views starts at the top.
 
+In Modern's wide room planner (at least 480 px of card container width), the room area reserves the natural height of the full room settings, including while settings are closed. One or two rooms leave space below; three to five share that height equally. With more rooms, five tiles fit and only the room list scrolls. Opening settings or changing cleaning modes keeps the height stable. Long room names can increase the reserved height to keep the tiles readable. Narrow layouts, Classic, adapters without room settings and explicitly fixed HA heights retain their existing behavior. This applies only to room planning; Zone, Schedules and the cleaning-session view keep their own heights.
+
 <details>
 <summary>Advanced YAML options</summary>
 

@@ -45,7 +45,8 @@ try {
     if(theme==='modern') {
       await card.locator('[data-expand]').nth(1).click();
       plannerSplit=await card.locator('.modern-rooms .room.open').evaluate(room=>{
-        const head=room.querySelector('.room-head').getBoundingClientRect(),fields=room.querySelector('.fields').getBoundingClientRect();
+        const head=room.querySelector('.room-head').getBoundingClientRect();
+        const fields=room.getRootNode().getElementById(room.querySelector('[aria-controls]').getAttribute('aria-controls')).getBoundingClientRect();
         return fields.left>=head.right;
       });
     }
