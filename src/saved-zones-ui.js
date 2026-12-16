@@ -166,14 +166,20 @@ export const savedZoneCardMethods = {
     if(!plan?.canStart || this.savedZoneStarting || this.savedZoneLoading || this.scheduleSending || this.view.active || this._mapRequest)return;
     const config=this.config,context=this.savedZoneState().context,detach=this._detachRevision;
     const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && this.haZoneScheduleWritable() && this.savedZoneState().context===context;
-    this.savedZoneStarting=id;this.savedZoneError='';this.armFullscreenStart?.();this.render();
+    const attempt=this.armFullscreenStart?.();
+    let accepted=false;
+    this.savedZoneStarting=id;this.savedZoneError='';this.render();
     try{
       await writeHaZoneScript(this._hass,{kind:'start',id,baseline:plan.raw},current,()=>this._hass);
       if(current()){
-        this.savedZonesOpen=false;this.zoneStarted({widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100});
+        this.savedZonesOpen=false;
+        accepted=this.zoneStarted({widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100},attempt ?? null)!==false;
       }
-    }catch(error){if(current()){this.failFullscreenStart?.();this.savedZoneError=error;this.error=true;}}
-    finally{if(this.savedZoneStarting===id){this.savedZoneStarting=null;if(this.isConnected)this.render();}}
+    }catch(error){if(current()){this.savedZoneError=error;this.error=true;}}
+    finally{
+      if(attempt && !accepted)this.failFullscreenStart?.(attempt);
+      if(this.savedZoneStarting===id){this.savedZoneStarting=null;if(this.isConnected)this.render();}
+    }
   },
   showSavedZoneSuccess(kind) {
     this.clearScheduleNotice();

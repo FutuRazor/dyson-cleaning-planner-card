@@ -471,12 +471,12 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
 
     this.shadowRoot.addEventListener('planner-notice', () => this.updateHeaderNotice());
     this.shadowRoot.addEventListener('planner-layout', () => this.queueManualHeightLayout());
-    this.shadowRoot.addEventListener('zone-started', event => this.zoneStarted(event.detail));
+    this.shadowRoot.addEventListener('zone-started', event => this.zoneStarted(event.detail,event.detail.fullscreenStart ?? null));
     this.shadowRoot.addEventListener('zone-starting', event => {
-      if (event.target===this.zonePlanner()) this.armFullscreenStart();
+      if (event.target===this.zonePlanner()) event.detail.fullscreenStart=this.armFullscreenStart() ?? null;
     });
     this.shadowRoot.addEventListener('zone-start-failed', event => {
-      if (event.target===this.zonePlanner()) this.failFullscreenStart();
+      if (event.target===this.zonePlanner()) this.failFullscreenStart(event.detail?.fullscreenStart ?? null);
     });
     this.shadowRoot.addEventListener('session-fullscreen', event => {
       if (event.target===this.shadowRoot.querySelector('dyson-planner-map')) this.openSessionFullscreen();
@@ -555,6 +555,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       this.update(); return;
     }
     this.closeZoneFullscreen({focus:false});
+    this._fullscreenStartWarning=null;
     this.clearMobileScheduleViewport?.({discardReturn:true});
     if (this.config?.entity !== config.entity || (this.config?.integration ?? 'auto') !== (config.integration ?? 'auto')) {
       this.clearSessionEnd(); this.clearCleaningEstimate();
@@ -740,6 +741,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       return matches.length === 1 ? roomKey(matches[0]) : entity;
     });
     const reported = this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry);
+    this.retireFullscreenStartWarning(reported);
     if (reported.active || this.busy || this.pendingStart
         || (this._cleaningEstimate && this.adapter.estimateTelemetry?.(this._hass,this.config.entity)?.holdForDock)) this.clearSessionEnd();
     if (reported.live) {
@@ -1429,12 +1431,20 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const index = options.indexOf(value);
     return `<div class="modern-control">${scope === 'planning' ? '' : `<label class="field-label" for="${slider}">${label}</label>`}<div class="stepped-slider ${blocked ? 'disabled' : ''} ${field.alwaysWrite && !valid ? 'unset' : ''}"><div class="slider-ticks" aria-hidden="true">${options.map((_, i) => `<span class="slider-tick" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}"></span>`).join('')}</div><input id="${slider}" type="range" min="0" max="${options.length - 1}" step="1" value="${Math.max(0, index)}" aria-label="${h(name)}" aria-valuetext="${this.ht(valid ? value : unknown)}" ${attrs} data-focus="${focus}" ${blocked || options.length < 2 ? 'disabled' : ''}></div><div class="slider-options" style="--options:${options.length}">${options.map((option, i) => `<button ${attrs} data-option="${h(option)}" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}" data-focus="${focus}-${i}" aria-pressed="${value === option}" ${disabled ? 'disabled' : ''}>${this.ht(option)}</button>`).join('')}</div>${!valid ? `<span class="badge">${this.ht(unknown)}</span>` : ''}</div>`;
   }
-  zoneStarted(dimensions) {
+  zoneStarted(dimensions, attempt = null) {
+    if (attempt?.settled) return false;
+    if (attempt && (attempt.invalidated || !this.fullscreenStartContextMatches(attempt)
+        || (this._zoneFullscreen && this._zoneFullscreen!==attempt.full)
+        || (this._zoneFullscreen?.start && this._zoneFullscreen.start!==attempt))) {
+      this.failFullscreenStart(attempt); return false;
+    }
+    if (attempt) attempt.settled=true;
     this.clearCleaningEstimate();
     const valid = dimensions && ['widthCm','heightCm'].every(key => Number.isFinite(dimensions[key]) && dimensions[key] > 0);
-    const fullscreenWaiting = this.acceptFullscreenStart();
+    const fullscreenWaiting = this.acceptFullscreenStart(attempt);
     this.zoneView = fullscreenWaiting; this.zoneDraft = fullscreenWaiting ? this.zonePlanner().snapshot() : null;
-    this.requestedPlan = valid ? { zone: { ...dimensions } } : null; this.message = ''; this.error = false;
+    this.requestedPlan = valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null; this.message = ''; this.error = false;
+    if (attempt) attempt.plan=this.requestedPlan;
     this.clearPendingStart();
     if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
       this.pendingStart = true;

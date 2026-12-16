@@ -5528,14 +5528,15 @@ class DysonPlannerZone extends HTMLElement {
     const dimensions = { widthCm:(this.rect[2]-this.rect[0])*this.width/this.calibration.pixels_per_metre*100,
       heightCm:(this.rect[3]-this.rect[1])*this.height/this.calibration.pixels_per_metre*100 };
     this.sending = true; this.labels(); this.note = 'Sending zone start …'; this.draw();
-    this.dispatchEvent(new CustomEvent('zone-starting',{bubbles:true,composed:true}));
+    const start = {};
+    this.dispatchEvent(new CustomEvent('zone-starting',{detail:start,bubbles:true,composed:true}));
     try {
       await this.adapter.startZone(this.hass, this.zoneRequest());
-      if (this.isConnected) this.dispatchEvent(new CustomEvent('zone-started',{detail:dimensions,bubbles:true,composed:true}));
+      if (this.isConnected) this.dispatchEvent(new CustomEvent('zone-started',{detail:{...dimensions,...start},bubbles:true,composed:true}));
     } catch (error) {
       if (this.isConnected) {
         this.note = error.message || 'Zone start failed. Check the robot before retrying.';
-        this.dispatchEvent(new CustomEvent('zone-start-failed',{bubbles:true,composed:true}));
+        this.dispatchEvent(new CustomEvent('zone-start-failed',{detail:start,bubbles:true,composed:true}));
       }
     } finally { this.sending = false; if (this.isConnected) { this.labels(); this.draw(); } }
   }
@@ -6413,14 +6414,20 @@ const savedZoneCardMethods = {
     if(!plan?.canStart || this.savedZoneStarting || this.savedZoneLoading || this.scheduleSending || this.view.active || this._mapRequest)return;
     const config=this.config,context=this.savedZoneState().context,detach=this._detachRevision;
     const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && this.haZoneScheduleWritable() && this.savedZoneState().context===context;
-    this.savedZoneStarting=id;this.savedZoneError='';this.armFullscreenStart?.();this.render();
+    const attempt=this.armFullscreenStart?.();
+    let accepted=false;
+    this.savedZoneStarting=id;this.savedZoneError='';this.render();
     try{
       await writeHaZoneScript(this._hass,{kind:'start',id,baseline:plan.raw},current,()=>this._hass);
       if(current()){
-        this.savedZonesOpen=false;this.zoneStarted({widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100});
+        this.savedZonesOpen=false;
+        accepted=this.zoneStarted({widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100},attempt ?? null)!==false;
       }
-    }catch(error){if(current()){this.failFullscreenStart?.();this.savedZoneError=error;this.error=true;}}
-    finally{if(this.savedZoneStarting===id){this.savedZoneStarting=null;if(this.isConnected)this.render();}}
+    }catch(error){if(current()){this.savedZoneError=error;this.error=true;}}
+    finally{
+      if(attempt && !accepted)this.failFullscreenStart?.(attempt);
+      if(this.savedZoneStarting===id){this.savedZoneStarting=null;if(this.isConnected)this.render();}
+    }
   },
   showSavedZoneSuccess(kind) {
     this.clearScheduleNotice();
@@ -8199,6 +8206,7 @@ const manualHeightCardMethods = {
   },
 };
 
+
 // Zone and Live share one modal shell and the existing mounted content.
 // The native modal layer escapes dashboard clipping without a browser fullscreen request.
 const zoneFullscreenStyles = `
@@ -8351,16 +8359,36 @@ const zoneFullscreenCardMethods = {
   fullscreenScrollContext() {
     return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.mapId(this._hass,this.config.entity,this.registry),this.mapRotation]);
   },
+  fullscreenStartMapId() {
+    const value = this.adapter.mapId(this._hass,this.config.entity,this.registry);
+    return value == null || ['', 'unknown', 'unavailable'].includes(String(value)) ? null : String(value);
+  },
+  fullscreenStartContextMatches(start) {
+    if (!start || start.config!==this.config || start.entity!==this.config.entity || start.adapter!==this.adapter.id) return false;
+    const mapId = this.fullscreenStartMapId();
+    return start.mapId===null || mapId===null || start.mapId===mapId;
+  },
+  retireFullscreenStartPlan(start) {
+    if (start?.plan && this.requestedPlan===start.plan) this.requestedPlan=null;
+  },
+  retireFullscreenStartWarning(view) {
+    const warning = this._fullscreenStartWarning;
+    if (!warning || this._hass?.connected===false || !view.live
+        || !['cleaning','paused'].includes(this._hass?.states?.[this.config.entity]?.state)) return;
+    if (this.message===warning.message) { this.message=''; this.error=false; }
+    this._fullscreenStartWarning=null;
+  },
   armFullscreenStart() {
     const full = this._zoneFullscreen;
     if (full?.mode!=='zone' || full.start) return;
     full.failed = false;
-    full.start = {config:this.config,entity:this.config.entity,accepted:false,confirmed:false};
+    full.start = {full,config:this.config,entity:this.config.entity,adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),accepted:false,confirmed:false};
     full.zone.setFullscreenPending(true);
+    return full.start;
   },
-  acceptFullscreenStart() {
-    const full = this._zoneFullscreen, start = full?.start;
-    if (!start || start.config!==this.config || start.entity!==this.config.entity) {
+  acceptFullscreenStart(start) {
+    const full = this._zoneFullscreen;
+    if (!start || full?.start!==start || start.invalidated || !this.fullscreenStartContextMatches(start)) {
       if (full?.mode==='zone' && full.failed) full.zone.note='';
       return false;
     }
@@ -8371,18 +8399,25 @@ const zoneFullscreenCardMethods = {
     // the presentation transition; it never sends or retries a robot action.
     start.timer = setTimeout(()=>{
       if (this._zoneFullscreen!==full || full.start!==start) return;
-      this.failFullscreenStart(); this.clearPendingStart(); this.zoneView=true;
+      this.failFullscreenStart(start); this.clearPendingStart(); this.zoneView=true;
       this.error=true;
-      this.message='The start was sent, but the robot has not reported an active session. Check its status before trying again.';
+      this.message=uiMessage('The start was sent, but the robot has not reported an active session. Check its status before trying again.');
+      this._fullscreenStartWarning={start,message:this.message};
       this.render();
     },30000);
     return true;
   },
-  failFullscreenStart() {
+  failFullscreenStart(start = this._zoneFullscreen?.start) {
     const full = this._zoneFullscreen;
-    if (!full?.start) return;
-    clearTimeout(full.start.timer); full.start=null; full.failed=true;
+    if (!start) return false;
+    clearTimeout(start.timer); start.invalidated=true;
+    this.retireFullscreenStartPlan(start);
+    // An old asynchronous preflight may finish after another attempt began.
+    // Its cleanup must not release the newer editor lock or timer.
+    if (full?.start!==start) return false;
+    full.start=null; full.failed=true;
     full.zone?.setFullscreenPending(false); full.zone?.setFullscreenNotice('');
+    return true;
   },
   fullscreenRenderView(view) {
     const full = this._zoneFullscreen;
@@ -8392,14 +8427,25 @@ const zoneFullscreenCardMethods = {
     const cleaning = this._hass?.connected!==false && view.live
       && ['cleaning','paused'].includes(this._hass?.states?.[this.config.entity]?.state);
     if (full.start) {
+      if (!this.fullscreenStartContextMatches(full.start)) {
+        this.failFullscreenStart(full.start); this.clearPendingStart();
+        if (full.zone.note==='Sending zone start …') full.zone.note='';
+        // A definite context change makes subsequent activity an external run.
+        full.failed=false;
+        return;
+      }
       const reported = this.adapter.cleaningView(this._hass,this.config.entity,false,this.registry);
       if (full.start.confirmed && !reported.active) {
         // A briefly observed run already returned to ordinary planning before
         // acceptance. Its late service result must not arm a later job.
-        this.failFullscreenStart(); return 'zone';
+        this.failFullscreenStart(full.start);
+        if (full.zone.note==='Sending zone start …') full.zone.note='';
+        return 'zone';
       }
-      if (cleaning) full.start.confirmed=true;
-      if (!full.start.accepted || !full.start.confirmed) return 'zone';
+      const mapId = this.fullscreenStartMapId();
+      const mapConfirmed = full.start.mapId===null || mapId===full.start.mapId;
+      if (cleaning && mapConfirmed) full.start.confirmed=true;
+      if (!full.start.accepted || !full.start.confirmed || !mapConfirmed) return 'zone';
     } else if (full.failed && !cleaning) return 'zone';
   },
   prepareFullscreenPaint(view) {
@@ -8958,12 +9004,12 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
 
     this.shadowRoot.addEventListener('planner-notice', () => this.updateHeaderNotice());
     this.shadowRoot.addEventListener('planner-layout', () => this.queueManualHeightLayout());
-    this.shadowRoot.addEventListener('zone-started', event => this.zoneStarted(event.detail));
+    this.shadowRoot.addEventListener('zone-started', event => this.zoneStarted(event.detail,event.detail.fullscreenStart ?? null));
     this.shadowRoot.addEventListener('zone-starting', event => {
-      if (event.target===this.zonePlanner()) this.armFullscreenStart();
+      if (event.target===this.zonePlanner()) event.detail.fullscreenStart=this.armFullscreenStart() ?? null;
     });
     this.shadowRoot.addEventListener('zone-start-failed', event => {
-      if (event.target===this.zonePlanner()) this.failFullscreenStart();
+      if (event.target===this.zonePlanner()) this.failFullscreenStart(event.detail?.fullscreenStart ?? null);
     });
     this.shadowRoot.addEventListener('session-fullscreen', event => {
       if (event.target===this.shadowRoot.querySelector('dyson-planner-map')) this.openSessionFullscreen();
@@ -9042,6 +9088,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       this.update(); return;
     }
     this.closeZoneFullscreen({focus:false});
+    this._fullscreenStartWarning=null;
     this.clearMobileScheduleViewport?.({discardReturn:true});
     if (this.config?.entity !== config.entity || (this.config?.integration ?? 'auto') !== (config.integration ?? 'auto')) {
       this.clearSessionEnd(); this.clearCleaningEstimate();
@@ -9227,6 +9274,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       return matches.length === 1 ? roomKey(matches[0]) : entity;
     });
     const reported = this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry);
+    this.retireFullscreenStartWarning(reported);
     if (reported.active || this.busy || this.pendingStart
         || (this._cleaningEstimate && this.adapter.estimateTelemetry?.(this._hass,this.config.entity)?.holdForDock)) this.clearSessionEnd();
     if (reported.live) {
@@ -9916,12 +9964,20 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const index = options.indexOf(value);
     return `<div class="modern-control">${scope === 'planning' ? '' : `<label class="field-label" for="${slider}">${label}</label>`}<div class="stepped-slider ${blocked ? 'disabled' : ''} ${field.alwaysWrite && !valid ? 'unset' : ''}"><div class="slider-ticks" aria-hidden="true">${options.map((_, i) => `<span class="slider-tick" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}"></span>`).join('')}</div><input id="${slider}" type="range" min="0" max="${options.length - 1}" step="1" value="${Math.max(0, index)}" aria-label="${h(name)}" aria-valuetext="${this.ht(valid ? value : unknown)}" ${attrs} data-focus="${focus}" ${blocked || options.length < 2 ? 'disabled' : ''}></div><div class="slider-options" style="--options:${options.length}">${options.map((option, i) => `<button ${attrs} data-option="${h(option)}" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}" data-focus="${focus}-${i}" aria-pressed="${value === option}" ${disabled ? 'disabled' : ''}>${this.ht(option)}</button>`).join('')}</div>${!valid ? `<span class="badge">${this.ht(unknown)}</span>` : ''}</div>`;
   }
-  zoneStarted(dimensions) {
+  zoneStarted(dimensions, attempt = null) {
+    if (attempt?.settled) return false;
+    if (attempt && (attempt.invalidated || !this.fullscreenStartContextMatches(attempt)
+        || (this._zoneFullscreen && this._zoneFullscreen!==attempt.full)
+        || (this._zoneFullscreen?.start && this._zoneFullscreen.start!==attempt))) {
+      this.failFullscreenStart(attempt); return false;
+    }
+    if (attempt) attempt.settled=true;
     this.clearCleaningEstimate();
     const valid = dimensions && ['widthCm','heightCm'].every(key => Number.isFinite(dimensions[key]) && dimensions[key] > 0);
-    const fullscreenWaiting = this.acceptFullscreenStart();
+    const fullscreenWaiting = this.acceptFullscreenStart(attempt);
     this.zoneView = fullscreenWaiting; this.zoneDraft = fullscreenWaiting ? this.zonePlanner().snapshot() : null;
-    this.requestedPlan = valid ? { zone: { ...dimensions } } : null; this.message = ''; this.error = false;
+    this.requestedPlan = valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null; this.message = ''; this.error = false;
+    if (attempt) attempt.plan=this.requestedPlan;
     this.clearPendingStart();
     if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
       this.pendingStart = true;

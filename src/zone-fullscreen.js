@@ -1,3 +1,5 @@
+import { uiMessage } from './localize.js';
+
 // Zone and Live share one modal shell and the existing mounted content.
 // The native modal layer escapes dashboard clipping without a browser fullscreen request.
 export const zoneFullscreenStyles = `
@@ -150,16 +152,36 @@ export const zoneFullscreenCardMethods = {
   fullscreenScrollContext() {
     return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.mapId(this._hass,this.config.entity,this.registry),this.mapRotation]);
   },
+  fullscreenStartMapId() {
+    const value = this.adapter.mapId(this._hass,this.config.entity,this.registry);
+    return value == null || ['', 'unknown', 'unavailable'].includes(String(value)) ? null : String(value);
+  },
+  fullscreenStartContextMatches(start) {
+    if (!start || start.config!==this.config || start.entity!==this.config.entity || start.adapter!==this.adapter.id) return false;
+    const mapId = this.fullscreenStartMapId();
+    return start.mapId===null || mapId===null || start.mapId===mapId;
+  },
+  retireFullscreenStartPlan(start) {
+    if (start?.plan && this.requestedPlan===start.plan) this.requestedPlan=null;
+  },
+  retireFullscreenStartWarning(view) {
+    const warning = this._fullscreenStartWarning;
+    if (!warning || this._hass?.connected===false || !view.live
+        || !['cleaning','paused'].includes(this._hass?.states?.[this.config.entity]?.state)) return;
+    if (this.message===warning.message) { this.message=''; this.error=false; }
+    this._fullscreenStartWarning=null;
+  },
   armFullscreenStart() {
     const full = this._zoneFullscreen;
     if (full?.mode!=='zone' || full.start) return;
     full.failed = false;
-    full.start = {config:this.config,entity:this.config.entity,accepted:false,confirmed:false};
+    full.start = {full,config:this.config,entity:this.config.entity,adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),accepted:false,confirmed:false};
     full.zone.setFullscreenPending(true);
+    return full.start;
   },
-  acceptFullscreenStart() {
-    const full = this._zoneFullscreen, start = full?.start;
-    if (!start || start.config!==this.config || start.entity!==this.config.entity) {
+  acceptFullscreenStart(start) {
+    const full = this._zoneFullscreen;
+    if (!start || full?.start!==start || start.invalidated || !this.fullscreenStartContextMatches(start)) {
       if (full?.mode==='zone' && full.failed) full.zone.note='';
       return false;
     }
@@ -170,18 +192,25 @@ export const zoneFullscreenCardMethods = {
     // the presentation transition; it never sends or retries a robot action.
     start.timer = setTimeout(()=>{
       if (this._zoneFullscreen!==full || full.start!==start) return;
-      this.failFullscreenStart(); this.clearPendingStart(); this.zoneView=true;
+      this.failFullscreenStart(start); this.clearPendingStart(); this.zoneView=true;
       this.error=true;
-      this.message='The start was sent, but the robot has not reported an active session. Check its status before trying again.';
+      this.message=uiMessage('The start was sent, but the robot has not reported an active session. Check its status before trying again.');
+      this._fullscreenStartWarning={start,message:this.message};
       this.render();
     },30000);
     return true;
   },
-  failFullscreenStart() {
+  failFullscreenStart(start = this._zoneFullscreen?.start) {
     const full = this._zoneFullscreen;
-    if (!full?.start) return;
-    clearTimeout(full.start.timer); full.start=null; full.failed=true;
+    if (!start) return false;
+    clearTimeout(start.timer); start.invalidated=true;
+    this.retireFullscreenStartPlan(start);
+    // An old asynchronous preflight may finish after another attempt began.
+    // Its cleanup must not release the newer editor lock or timer.
+    if (full?.start!==start) return false;
+    full.start=null; full.failed=true;
     full.zone?.setFullscreenPending(false); full.zone?.setFullscreenNotice('');
+    return true;
   },
   fullscreenRenderView(view) {
     const full = this._zoneFullscreen;
@@ -191,14 +220,25 @@ export const zoneFullscreenCardMethods = {
     const cleaning = this._hass?.connected!==false && view.live
       && ['cleaning','paused'].includes(this._hass?.states?.[this.config.entity]?.state);
     if (full.start) {
+      if (!this.fullscreenStartContextMatches(full.start)) {
+        this.failFullscreenStart(full.start); this.clearPendingStart();
+        if (full.zone.note==='Sending zone start …') full.zone.note='';
+        // A definite context change makes subsequent activity an external run.
+        full.failed=false;
+        return;
+      }
       const reported = this.adapter.cleaningView(this._hass,this.config.entity,false,this.registry);
       if (full.start.confirmed && !reported.active) {
         // A briefly observed run already returned to ordinary planning before
         // acceptance. Its late service result must not arm a later job.
-        this.failFullscreenStart(); return 'zone';
+        this.failFullscreenStart(full.start);
+        if (full.zone.note==='Sending zone start …') full.zone.note='';
+        return 'zone';
       }
-      if (cleaning) full.start.confirmed=true;
-      if (!full.start.accepted || !full.start.confirmed) return 'zone';
+      const mapId = this.fullscreenStartMapId();
+      const mapConfirmed = full.start.mapId===null || mapId===full.start.mapId;
+      if (cleaning && mapConfirmed) full.start.confirmed=true;
+      if (!full.start.accepted || !full.start.confirmed || !mapConfirmed) return 'zone';
     } else if (full.failed && !cleaning) return 'zone';
   },
   prepareFullscreenPaint(view) {
