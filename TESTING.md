@@ -1,4 +1,60 @@
-# Testing v1.11.1
+# Testing v1.12.0
+
+## v1.12.0 release verification - 16 December 2026
+
+The current unit suite contains **448 tests**. `npm run check` checks source
+syntax, runs that suite, rebuilds the generated bundle and runs its smoke check.
+Use the following separate Playwright commands for the responsive height and
+fullscreen interaction regressions; they are not included in `npm run check`:
+
+```powershell
+npm.cmd run check
+$env:BROWSER_CHANNEL = 'msedge'
+node tests/fullscreen-start-lifecycle-browser.mjs
+node tests/schedule-scroll-regressions-browser.mjs
+node tests/spot-schedules-browser.mjs
+node tests/zone-launcher-browser.mjs
+node tests/zone-fullscreen-browser.mjs
+node tests/manual-height-browser.mjs
+node tests/mobile-height-browser.mjs
+node tests/session-fullscreen-browser.mjs
+node tests/room-input-browser.mjs
+node tests/session-theme-browser.mjs
+```
+
+All ten browser suites above passed during the review. The fixtures use
+simulated HA state, local image responses and an offline Edge browser; touch
+regressions use Chromium's CDP input. They do not establish physical
+iPhone/Safari acceptance of those newly added cases.
+
+| Suite | Focused coverage |
+| --- | --- |
+| `fullscreen-start-lifecycle-browser` | Stale saved-zone preflight, disconnect/map invalidation, superseded attempts, missing map telemetry, timeout ownership and unrelated feedback. |
+| `schedule-scroll-regressions-browser` | Scroll offsets changed in the same task as HA telemetry before restoration's animation frame, separate manual view offsets, root-document versus nested-menu clipping, and restoration from a deeply scrolled dialog. |
+| `spot-schedules-browser` | Primary-adapter schedule controls and Modern's available-height list, alongside existing Classic behavior. |
+| `zone-launcher-browser` | Actual mouse/touch resizing at the formerly covered handle, 40 px target clearance, corner hysteresis, drag stability, caption priority, width/height/rotation cases and unchanged image/coordinates/fullscreen exit. |
+| `zone-fullscreen-browser` | Shared draft and verified image, adapters, map proportions/rotations, pointer input, dialogs, service results, viewport changes and modal ownership. |
+| `manual-height-browser` / `mobile-height-browser` | Actual-slot sizing, natural Mobile, real wheel/touch dashboard chaining, short/long content, the single-scroller fallback, responsive transitions and automatic-height restoration. |
+| `session-fullscreen-browser` | Normal/fullscreen Live transitions, shared polling/image ownership, controls, confirmation order and lifecycle cleanup. |
+| `room-input-browser` | Checkbox keyboard focus after selection/repaint and one update per physical room-scroll event. |
+| `session-theme-browser` | Theme/translation updates to current titles and captions, retained map/image/object URL and in-flight request, and one real five-second polling refresh for both adapters. |
+
+The maintainer reported live desktop and iPhone acceptance of the base height
+work: Wide/Mobile with automatic and manually assigned HA heights, very short
+and very tall slots, short content leaving clean free space, long content
+scrolling, and both fullscreen views. Earlier incremental live checks confirmed
+the tested 510 × 673 px Wide reference, Zone rotation/scaling/pointer conversion
+and the retained Spot+Scrub return view. These reports preceded the PR review
+corrections. Long-term device coverage and the new injected lifecycle, gesture,
+focus and theme cases remain separate from that live evidence.
+
+## Historical development and release records
+
+The chronological records below retain their original release versions, test
+counts and acceptance status. Phrases such as "version remains v1.11.1" describe
+the build at that stage, not the current release. The scoped maintainer feedback
+above supplements those records; it does not imply every historical checklist
+or injected failure scenario has been exercised on physical hardware.
 
 ## Modern Mobile natural and manual heights - 16 December 2026
 

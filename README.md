@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/planner-banner.svg?v=1.11.1" alt="Dyson Cleaning Planner — room and zone planning, weekly schedules, live map and dock controls for Home Assistant" width="1100">
+  <img src="docs/images/planner-banner.svg?v=1.12.0" alt="Dyson Cleaning Planner — room and zone planning, weekly schedules, live map and dock controls for Home Assistant" width="1100">
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
   Plan room or zone cleaning, manage weekly schedules, and follow your Dyson's progress in Home Assistant.
 </p>
 
-**Version 1.11.1**
+**Version 1.12.0**
 
 <p align="center">
   <a href="#installation">Installation</a> &middot;
@@ -219,7 +219,7 @@ The primary Spot+Scrub adapter supplies this workflow. The experimental hass-dys
 
 Choose **Zone** below the header to clean a specific area instead of whole rooms. A blue rectangle appears on the map: drag it to move it and use the corner handle to resize it. The circular resize handle stays anchored to the corner and has an enlarged touch target. A floating badge shows the dimensions without covering small zones. The card limits the selection to a minimum of **55 × 55 cm**. Whether the selected area can be reached and cleaned depends on the robot and any obstacles.
 
-In **Modern**, the fullscreen icon at the upper right of the map opens a larger workspace on desktop, tablet or phone, independently of the card's width and automatic/manual HA height. It uses the same zone draft and settings. The map stays proportional and complete, with space for its dimension badge and resize handle; notices receive additional space only while needed. The existing bottom actions and their dialogs remain available. Use the exit icon or **Escape** to return without applying or discarding anything; Escape closes a child dialog first. With live maps supported and enabled, a start from fullscreen Zone waits for a successful service response and reported cleaning/paused state, then switches to Live in the same fullscreen overlay. A rejected or unconfirmed start preserves the Zone draft. See [fullscreen zone planning](docs/zone-cleaning.md#fullscreen-zone-planning) for details.
+In **Modern**, the fullscreen icon near the upper right of the map opens a larger workspace on desktop, tablet or phone, independently of the card's width and automatic/manual HA height. In the regular Zone planner it moves to the upper left when needed to keep the resize handle reachable, and also avoids the size label when the opposite corner is free. Its position stays fixed during a drag. It uses the same zone draft and settings. The map stays proportional and complete, with space for its dimension badge and resize handle; notices receive additional space only while needed. The existing bottom actions and their dialogs remain available. Use the exit icon or **Escape** to return without applying or discarding anything; Escape closes a child dialog first. With live maps supported and enabled, a start from fullscreen Zone waits for a successful service response and reported cleaning/paused state, then switches to Live in the same fullscreen overlay. A rejected or unconfirmed start preserves the Zone draft. See [fullscreen zone planning](docs/zone-cleaning.md#fullscreen-zone-planning) for details.
 
 The regular **Modern cleaning view** also offers fullscreen when its live map is enabled and supported. It shows the same live image, current actions and compact existing status/room/zone/countdown information. Opening or closing does not start, pause or stop the robot, and image refresh keeps one owner and its existing interval. Fullscreen follows the card's normal cleaning-view logic and closes when that logic returns to planning. External starts and page reloads never open it automatically. See [fullscreen live cleaning](docs/zone-cleaning.md#fullscreen-live-cleaning) for start, closing and adapter limits.
 
@@ -413,7 +413,7 @@ The **status bar** shows station preferences and battery status. Disable the ent
 
 Interacting with **Map camera**, map visibility or rotation in the editor opens a simulated cleaning view in that preview only. Room visibility/order and room-setting display options return it to the planner. This preview sends no cleaning commands and does not switch other dashboard cards.
 
-Where Home Assistant offers the **Layout** tab, height is automatic by default. A fixed height enables scrolling inside the card. Room edits preserve your scroll position; switching between planner and cleaning views starts at the top.
+Where Home Assistant offers the **Layout** tab, height is automatic by default. A fixed height enables scrolling inside the card. In Modern, Rooms and Schedules preserve their own manual workspace scroll positions through ordinary updates and tab switches; opening a new view does not inherit another view's offset.
 
 Modern selects Wide or Mobile from the card's available content width, not the device: Wide starts at **480 px**. No layout selector or additional configuration option is needed.
 

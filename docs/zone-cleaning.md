@@ -35,11 +35,16 @@ leaves the editor and opens the normal session view.
 
 ### Fullscreen zone planning
 
-In **Modern**, press the fullscreen icon at the upper right of the floor-plan
-area to open an interactive workspace over the dashboard. This works from wide
-and narrow cards with either automatic or manually assigned HA height. It fills
-the available browser/app area without enabling native browser fullscreen.
-The dashboard underneath is temporarily blocked and cannot scroll.
+In **Modern**, press the fullscreen icon near the upper right of the floor-plan
+area to open an interactive workspace over the dashboard. In the regular Zone
+planner, it moves to the upper left to keep the full resize target reachable,
+and also avoids the size label when the opposite corner is free. The icon stays
+in its chosen corner during dragging and can return right after release when
+there is enough clearance. The fullscreen exit keeps its usual position.
+This works from wide and narrow cards with either automatic or manually assigned
+HA height. It fills the available browser/app area without enabling native
+browser fullscreen. The dashboard underneath is temporarily blocked and cannot
+scroll.
 
 Only the floor plan, its zone rectangle, the existing bottom actions and an exit
 button are shown. The image remains complete, centered and proportional, using
