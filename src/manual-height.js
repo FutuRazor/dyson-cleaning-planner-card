@@ -28,11 +28,7 @@ const manualOuterHeight = node => {
 export const manualHeightCardMethods = {
   matchesManualHeightLayout() {
     if (this.config?.theme !== 'modern' || !this.hasAttribute?.('fixed-height')) return false;
-    const card = this.shadowRoot?.querySelector('ha-card');
-    if (!card) return false;
-    const css = getComputedStyle(card);
-    const edges = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+manualPixels(css,key),0);
-    return manualPixels(css,'width') - (css.boxSizing === 'border-box' ? edges : 0) >= 480;
+    return this.planningCardWidth()>0;
   },
   queueManualHeightLayout() {
     if (this._zoneFullscreen) return;
@@ -98,7 +94,8 @@ export const manualHeightCardMethods = {
       if (!main) return false;
       main.classList.add('manual-main');
       let layout = this._manualHeightLayout;
-      if (!layout || layout.main !== main) {
+      const created = !layout || layout.main !== main;
+      if (created) {
         this._manualHeightObserver?.disconnect();
         layout?.main.removeEventListener('scroll',layout.scrolled);
         layout?.content.removeEventListener('scroll',layout.scrolled);
@@ -108,7 +105,9 @@ export const manualHeightCardMethods = {
           if (layout.view === 'schedules') {
             this.scheduleScrollTop = this.manualHeightScroller().scrollTop;
             this.updateScheduleMenu();
-          } else if (layout.view === 'planner') this.positionModernPointer();
+          } else if (layout.view === 'planner') {
+            this._roomPlannerScroll=this.captureRoomPlannerScroll(); this.positionModernPointer();
+          }
         };
         layout.scrolled = scrolled;
         main.addEventListener('scroll',scrolled,{passive:true});
@@ -118,9 +117,12 @@ export const manualHeightCardMethods = {
       zone?.setManualHeight?.(true); map?.setManualHeight?.(true);
       const outerGutter = Math.max(0,content.offsetWidth-content.clientWidth);
       let minimum = 0;
+      let restoredMobileRooms = false;
       if (layout.view === 'planner') {
+        const previousRoomLayout = main.querySelector('.planner-rooms')?._roomLayout;
         this.updateRoomPlannerLayout();
         const rooms = main.querySelector('.planner-rooms');
+        restoredMobileRooms = !rooms?._roomLayout && (created || !!previousRoomLayout);
         minimum = rooms?._roomLayout?.rowHeight || manualOuterHeight(rooms?.querySelector('.room-head'));
         if (!minimum) minimum = manualOuterHeight(main.querySelector('.planning-setting,.empty'));
       } else if (layout.view === 'schedules') {
@@ -152,6 +154,7 @@ export const manualHeightCardMethods = {
         else content.scrollTop = 0;
         scroller.scrollTop = top;
       }
+      if (restoredMobileRooms) this.restoreRoomPlannerScroll();
       for (const node of [content,main]) {
         if (node===scroller && node.scrollHeight>node.clientHeight+1) node.setAttribute('tabindex','0');
         else node.removeAttribute('tabindex');
@@ -159,6 +162,10 @@ export const manualHeightCardMethods = {
       const observed = [content,...content.children].filter(node=>!node.hidden);
       const unit = main.querySelector('.schedule-row,.planning-setting,.empty');
       if (unit) observed.push(unit);
+      if (layout.view==='planner') {
+        for (const node of main.querySelectorAll('.planner-rooms,.planning-settings,.empty')) observed.push(node);
+        const head = main.querySelector('.room-head'); if (head) observed.push(head);
+      }
       if (observed.length!==layout.observed.length || observed.some((node,i)=>node!==layout.observed[i])) {
         this._manualHeightObserver ??= new ResizeObserver(()=>this.queueManualHeightLayout());
         this._manualHeightObserver.disconnect();

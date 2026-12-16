@@ -1,5 +1,71 @@
 # Testing v1.11.1
 
+## Modern Mobile natural and manual heights - 16 December 2026
+
+Run the new Mobile matrix and the existing Wide/fullscreen regressions with
+Playwright and an installed browser:
+
+```powershell
+npm.cmd run check
+$env:BROWSER_CHANNEL = 'msedge'
+node tests/mobile-height-browser.mjs
+node tests/manual-height-browser.mjs
+node tests/planning-height-browser.mjs
+node tests/zone-height-browser.mjs
+node tests/session-height-browser.mjs
+node tests/zone-fullscreen-browser.mjs
+node tests/session-fullscreen-browser.mjs
+node tests/schedule-dialog-scroll-browser.mjs
+```
+
+The intended four-case behavior is unchanged reference sizing for automatic
+Modern Wide, natural per-view sizing for automatic Modern Mobile, and the shared
+actual-slot manual-height mechanism for both widths. The breakpoint is **480 px
+of available card content width**, independently of device or browser width.
+Classic retains its existing sizing. There are no new configuration options or
+adapter/service changes; the release remains v1.11.1.
+
+The Mobile coverage targets 1/2/5/10 rooms with closed and inline-open settings,
+different cleaning modes, natural tile sizes, and 0/1/4/5/10/15 native/HA schedules.
+Automatic Mobile must have no list cap, internal list scroller or reserved
+scrollbar gutter. Verify dashboard touch/scroll chaining and edit/delete menus
+after scrolling to the last row of a long card. Dialogs must stay within the
+visible card/screen area and return to the dashboard position after closing.
+
+Manual tests use large, ordinary and extremely small actual parent slots. There
+must be at most one active vertical scrollport in the regular card: the common
+main area, or the whole-content fallback when a usable content unit cannot fit.
+Settings remain inside their Mobile room; they do not become Wide panels.
+Controls and the last row remain reachable without shrinking their natural size.
+All four Zone/Live rotations retain proportional full-image fitting, the existing
+preferred 120 CSS px shorter-side minimum and the available-width upper bound.
+
+Exercise both sides of the actual 480 px breakpoint, automatic/manual changes,
+device orientation, map-chip visibility and schedule-count changes without
+reloading. Height-only configuration updates must preserve selection, order,
+edited settings, expanded rooms and known zone coordinates. Check deep manual
+room scrolling through telemetry/redraws and late natural geometry changes.
+Opening/closing either fullscreen workspace must restore the correct Mobile
+layout, dashboard position and retained manual scroll position when the
+view/context is unchanged. Hidden measurement trees and open dialogs are excluded
+from the regular-card scrollport audit.
+
+These are offline checks using simulated state and service responses. Live
+Home Assistant/iPhone acceptance remains required:
+
+- Compare natural room/settings behavior before and after the change, including
+  switching expanded rooms without an added compensation or animation.
+- Swipe through long schedule lists in Auto; open Edit and Delete near the last
+  entry. Test the iPhone keyboard, browser/app viewport, and return position.
+- Assign very small and very large HA heights in each main view. Reach every
+  setting/action and confirm there are no competing nested vertical scrollers.
+- Rotate the phone and change width across the breakpoint while editing a room
+  or zone. Preserve local changes and verify Wide's established behavior.
+- Reopen and close Zone/Live fullscreen from a deeply scrolled fixed-height
+  Mobile card. Check both the dashboard and the card's internal return position.
+- Compare empty Live information, map loading/refresh, long thin maps and touch
+  zone movement/resizing; no new image polling or robot commands should occur.
+
 ## Shared Zone/Live fullscreen - 16 December 2026
 
 Run the offline browser coverage with Playwright and an installed browser:

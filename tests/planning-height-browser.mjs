@@ -93,7 +93,7 @@ try {
   for(const width of [760,482,355,510]) {
     await page.evaluate(width=>document.querySelector('.preview-stage').style.width=`${width}px`,width);await frames();
     const measured=await geometry();
-    if(width<482) {assert.equal(measured.matched,false);assert.equal(measured.reference,false);assert.ok(measured.max,'narrow view keeps four-row limit');}
+    if(width<482) {assert.equal(measured.matched,false);assert.equal(measured.reference,false);assert.equal(measured.max,'','narrow automatic view displays every schedule');assert.ok(measured.scroll<=measured.client+1,'narrow automatic list leaves scrolling to the dashboard');}
     else {const expected=await tab('rooms');near(await tab('schedules'),expected,'resize while schedules are open updates reference');}
   }
   for(const extra of [{language:'de'},{language:'fr'},{language:'nl'},{language:'cs'},{}]) {

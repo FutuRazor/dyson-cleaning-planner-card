@@ -41,15 +41,23 @@ function referenceCopy(element) {
 }
 
 export const roomLayoutCardMethods = {
+  roomPlannerScrollContext() {
+    return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.roomContext(this._hass,this.config.entity,this.registry)]);
+  },
   captureRoomPlannerScroll() {
-    const layout = this.shadowRoot.querySelector('.planner-rooms')?._roomLayout;
-    return layout ? {context:layout.context, top:(layout.scroller ?? layout.list).scrollTop, openPanel:layout.openPanel} : null;
+    const rooms = this.shadowRoot.querySelector('.planner-rooms'), layout = rooms?._roomLayout;
+    if (layout) return {context:layout.context, top:(layout.scroller ?? layout.list).scrollTop, openPanel:layout.openPanel};
+    const scroller = this._paintedView==='planner' && this.matchesManualHeightLayout?.() ? this.manualHeightScroller?.() : null;
+    return scroller ? {context:this.roomPlannerScrollContext(),top:scroller.scrollTop,openPanel:rooms?.querySelector('.fields:not([hidden])')?.id ?? null} : null;
   },
   restoreRoomPlannerScroll(state = this._roomPlannerScroll) {
     const layout = this.shadowRoot.querySelector('.planner-rooms')?._roomLayout;
     // A delayed paint restore must not undo revealing newly opened settings.
     if (layout && state?.context === layout.context && !(layout.revealedPanel && layout.revealedPanel === layout.openPanel && state.openPanel !== layout.openPanel)) {
       (layout.scroller ?? layout.list).scrollTop = state.top;
+    } else if (!layout && state && this.matchesManualHeightLayout?.() && state.context===this.roomPlannerScrollContext()) {
+      const scroller = this.manualHeightScroller?.();
+      if (scroller) scroller.scrollTop=state.top;
     }
   },
   syncRoomPlannerScroller(rooms = this.shadowRoot.querySelector('.planner-rooms')) {

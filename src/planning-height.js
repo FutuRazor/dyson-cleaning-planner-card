@@ -22,13 +22,20 @@ const boxProperties = ['padding-top','padding-bottom','padding-left','padding-ri
 const pixels = (css,key) => parseFloat(css.getPropertyValue(key)) || 0;
 
 export const planningHeightCardMethods = {
-  matchesWidePlanningLayout() {
-    if (this.config?.theme !== 'modern' || this.hasAttribute('fixed-height')) return false;
+  planningCardWidth() {
     const card = this.shadowRoot?.querySelector('ha-card');
-    if (!card) return false;
+    if (!card) return 0;
     const css = getComputedStyle(card);
     const edges = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+pixels(css,key),0);
-    return pixels(css,'width') - (css.boxSizing === 'border-box' ? edges : 0) >= 480;
+    return pixels(css,'width') - (css.boxSizing === 'border-box' ? edges : 0);
+  },
+  matchesWidePlanningLayout() {
+    return this.config?.theme==='modern' && !this.hasAttribute('fixed-height') && this.planningCardWidth()>=480;
+  },
+  matchesMobilePlanningLayout() {
+    if (this.config?.theme!=='modern') return false;
+    const width = this.planningCardWidth();
+    return width>0 && width<480;
   },
   clearPlanningHeightLayout() {
     this._planningHeightObserver?.disconnect(); this._referenceRoomObserver?.disconnect();

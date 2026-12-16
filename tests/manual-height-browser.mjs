@@ -357,7 +357,7 @@ try {
   await page.evaluate(()=>demo.setMap(demo.maps[1].map_id));await frames();await audit(777,'changed saved map');
 
   // Scope boundaries preserve their legacy behavior even with explicit HA rows.
-  await slot(500,355);assert.equal((await geometry()).manual,false,'narrow Modern stays on its existing layout');
+  await slot(500,355);await audit(500,'narrow Modern shares the manual workspace');
   await slot(500,510);await audit(500,'return from narrow');
   await card.evaluate(c=>c.setConfig({...c.config,theme:'classic'}));await frames();assert.equal((await geometry()).manual,false,'Classic does not opt into manual workspace layout');
   await card.evaluate(c=>{const config={...c.config,theme:'modern'};delete config.grid_options;c.setConfig(config);});await slot(null);

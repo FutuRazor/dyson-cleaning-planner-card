@@ -6475,6 +6475,15 @@ const savedZoneCardMethods = {
 const weekdays = ['mon','tue','wed','thu','fri','sat','sun'];
 const weekdayNames = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday'];
 
+const scheduleAncestors = element => {
+  const ancestors = [];
+  for (let node=element;node;node=node.parentElement ?? node.getRootNode()?.host) ancestors.push(node);
+  return ancestors;
+};
+const scheduleCssValue = (element, key, value) => {
+  if (element.style.getPropertyValue(key)!==value) element.style.setProperty(key,value);
+};
+
 // Match HA's first_weekday preference without changing canonical schedule data.
 function scheduleWeekdayOrder(locale = {}, language = 'en') {
   let first = weekdayNames.indexOf(locale?.first_weekday);
@@ -6619,10 +6628,12 @@ const scheduleStyles = `
 .schedule-row .schedule-menu-trigger{display:grid;grid-template-columns:minmax(0,1fr) 24px;align-items:center;gap:12px;min-width:0;min-height:44px;padding:18px 4px 18px 0;border:0;border-radius:0;border-top-right-radius:inherit;border-bottom-right-radius:inherit;background:transparent;text-align:left;white-space:normal}
 .schedule-menu-trigger svg{display:block;width:24px;height:24px;fill:currentColor}
 .schedule-list{display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.schedule-list.mobile-natural-schedules{max-height:none;overflow:visible;overscroll-behavior:auto;scrollbar-gutter:auto}
 .schedule-menu-overlay{position:absolute;inset:0;z-index:12;border-radius:inherit}
 .schedule-menu-panel{position:absolute;min-width:160px;max-width:calc(100% - 16px);padding:5px;background:var(--dp-modern-surface,var(--dp-bg));border:1px solid var(--dp-line);border-radius:12px;box-shadow:0 5px 20px #0004;box-sizing:border-box}
 .schedule-menu-panel button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:7px;background:transparent;text-align:left}
 .schedule-menu-panel button:hover,.schedule-menu-panel button:focus-visible{background:var(--dp-soft)}
+.schedule-menu-panel.mobile-schedule-menu{max-width:var(--mobile-menu-width);max-height:var(--mobile-menu-height);overflow-y:auto;overscroll-behavior:contain}
 @container dyson-schedules (max-width:600px){.schedule-row{border-radius:15px}.schedule-row .schedule-menu-trigger{padding-top:14px;padding-bottom:14px;gap:8px}.schedule-main{gap:10px}.schedule-time-value{font-size:25px;padding-right:12px}.schedule-room-selection{margin-top:10px;font-size:12px}.schedule-room-chip{padding:4px 7px}}
 @container dyson-schedule-copy (max-width:296px){.schedule-main{display:grid}.schedule-time-value{padding:0;border:0}.schedule-weekdays{gap:4px}}
 .schedule-delete{color:var(--error-color,#b3261e)}.schedule-dialog .schedule-delete-confirm{background:var(--error-color,#b3261e);border-color:transparent;color:var(--text-primary-color,#fff)}
@@ -6642,6 +6653,7 @@ const scheduleStyles = `
 .schedule-time-picker .actions{flex-direction:row;gap:8px}.schedule-time-picker .actions button{min-height:40px;padding:7px;font-size:13px}
 .schedule-dialog .actions{display:flex;margin-top:16px}.schedule-dialog .actions button{min-width:0}.schedule-dialog [role=status]:empty{display:none}
 .schedule-overlay:has(>.schedule-room-editor){padding:4px}
+.schedule-overlay.mobile-schedule-overlay{inset:auto;top:var(--mobile-dialog-top);left:var(--mobile-dialog-left);width:var(--mobile-dialog-width);height:var(--mobile-dialog-height);box-sizing:border-box;overscroll-behavior:contain}
 /* Use the same card container/breakpoint as the planner, not a narrower inner container. */
 .schedule-dialog.schedule-room-editor{max-width:none}
 .schedule-room-heading{font-size:14px;margin:16px 0 8px}
@@ -6658,6 +6670,113 @@ const scheduleStyles = `
 
 // Shared schedule UI. Native plans use their adapter; HA room/zone plans use the config API.
 const scheduleCardMethods = {
+  mobileScheduleBounds() {
+    const card = this.shadowRoot.querySelector('ha-card');
+    if (!card) return null;
+    const win = this.ownerDocument.defaultView, viewport = win.visualViewport;
+    const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
+    const visible = {left,top,right:left+(viewport?.width ?? win.innerWidth),bottom:top+(viewport?.height ?? win.innerHeight)};
+    const bounds = card.getBoundingClientRect();
+    visible.left=Math.max(visible.left,bounds.left); visible.top=Math.max(visible.top,bounds.top);
+    visible.right=Math.min(visible.right,bounds.right); visible.bottom=Math.min(visible.bottom,bounds.bottom);
+    for (const ancestor of scheduleAncestors(card).slice(1)) {
+      const css = getComputedStyle(ancestor), box = ancestor.getBoundingClientRect();
+      if (/^(auto|scroll|hidden|clip)$/.test(css.overflowX)) {
+        visible.left=Math.max(visible.left,box.left+ancestor.clientLeft);
+        visible.right=Math.min(visible.right,box.left+ancestor.clientLeft+ancestor.clientWidth);
+      }
+      if (/^(auto|scroll|hidden|clip)$/.test(css.overflowY)) {
+        visible.top=Math.max(visible.top,box.top+ancestor.clientTop);
+        visible.bottom=Math.min(visible.bottom,box.top+ancestor.clientTop+ancestor.clientHeight);
+      }
+    }
+    return visible;
+  },
+  clearMobileScheduleViewport({discardReturn=false} = {}) {
+    const state = this._mobileScheduleViewport;
+    if (state) {
+      cancelAnimationFrame(state.frame);
+      for (const target of state.targets) target.removeEventListener('scroll',state.changed,true);
+      state.win.removeEventListener('resize',state.changed);
+      state.win.visualViewport?.removeEventListener('resize',state.changed);
+      state.observer.disconnect();
+      state.overlay?.classList.remove('mobile-schedule-overlay');
+      state.menu?.classList.remove('mobile-schedule-menu');
+      for (const key of ['--mobile-dialog-top','--mobile-dialog-left','--mobile-dialog-width','--mobile-dialog-height']) state.overlay?.style.removeProperty(key);
+      for (const key of ['--mobile-menu-width','--mobile-menu-height']) state.menu?.style.removeProperty(key);
+    }
+    this._mobileScheduleViewport = null;
+    if (discardReturn) {
+      this._mobileScheduleReturn = null;
+      cancelAnimationFrame(this._mobileScheduleRestore?.frame); this._mobileScheduleRestore=null;
+    }
+  },
+  captureMobileScheduleScroll() {
+    const win = this.ownerDocument.defaultView, card = this.shadowRoot.querySelector('ha-card');
+    return {config:this.config,view:this._paintedView,win,x:win.scrollX,y:win.scrollY,
+      ancestors:scheduleAncestors(card).filter(node=>node!==this.ownerDocument.body && node!==this.ownerDocument.documentElement)
+        .map(node=>[node,node.scrollLeft,node.scrollTop])};
+  },
+  queueMobileScheduleScroll(saved) {
+    cancelAnimationFrame(this._mobileScheduleRestore?.frame);
+    const state = this._mobileScheduleRestore = {saved,frame:null};
+    const restore = () => {
+      if (this._mobileScheduleRestore!==state || !this.isConnected || saved.config!==this.config || saved.view!==this._paintedView) return;
+      for (const [node,x,y] of saved.ancestors) if (node.isConnected) { node.scrollLeft=x; node.scrollTop=y; }
+      saved.win.scrollTo(saved.x,saved.y);
+    };
+    // Status/countdown nodes are updated after paint. A second restoration
+    // prevents browser scroll anchoring from compensating their transient size.
+    restore();
+    state.frame=requestAnimationFrame(()=>{restore();if(this._mobileScheduleRestore===state)this._mobileScheduleRestore=null;});
+  },
+  restoreMobileScheduleScroll() {
+    const saved = this._mobileScheduleReturn;
+    this._mobileScheduleReturn = null;
+    if (!saved || !this.isConnected || saved.config!==this.config) return;
+    this.queueMobileScheduleScroll(saved);
+  },
+  syncMobileScheduleViewport() {
+    if (!this.scheduleDialog && this._mobileScheduleReturn) this.restoreMobileScheduleScroll();
+    const overlay = this.shadowRoot.querySelector('.schedule-overlay');
+    const menu = this.shadowRoot.querySelector('.schedule-menu-panel');
+    const mobile = !this._zoneFullscreen && this.matchesMobilePlanningLayout?.();
+    if (!mobile || (!overlay && !menu)) {
+      this.clearMobileScheduleViewport();
+      return;
+    }
+    const card = this.shadowRoot.querySelector('ha-card'), win = this.ownerDocument.defaultView;
+    if (this.scheduleDialog && !this._mobileScheduleReturn) {
+      this._mobileScheduleReturn = this.captureMobileScheduleScroll();
+    }
+    let state = this._mobileScheduleViewport;
+    if (!state || state.overlay!==overlay || state.menu!==menu) {
+      this.clearMobileScheduleViewport();
+      state = this._mobileScheduleViewport = {overlay,menu,win,frame:null};
+      state.changed = () => {
+        if (this._mobileScheduleViewport!==state || !this.isConnected || state.frame) return;
+        state.frame=requestAnimationFrame(()=>{
+          state.frame=null;
+          if (this._mobileScheduleViewport!==state || !this.isConnected) return;
+          this.syncMobileScheduleViewport(); this.updateScheduleMenu();
+        });
+      };
+      state.targets = [...new Set([this.ownerDocument,this.shadowRoot,win.visualViewport,...scheduleAncestors(card)])].filter(Boolean);
+      for (const target of state.targets) target.addEventListener('scroll',state.changed,{capture:true,passive:true});
+      win.addEventListener('resize',state.changed,{passive:true});
+      win.visualViewport?.addEventListener('resize',state.changed,{passive:true});
+      state.observer=new ResizeObserver(state.changed);
+      for (const node of [card,overlay?.querySelector('.schedule-dialog'),menu].filter(Boolean)) state.observer.observe(node);
+    }
+    if (overlay) {
+      const visible = this.mobileScheduleBounds(), bounds = card.getBoundingClientRect();
+      overlay.classList.add('mobile-schedule-overlay');
+      for (const [key,value] of Object.entries({top:Math.max(0,visible.top-bounds.top-card.clientTop),
+        left:Math.max(0,visible.left-bounds.left-card.clientLeft),width:Math.max(1,visible.right-visible.left-2),height:Math.max(1,visible.bottom-visible.top-2)})) {
+        scheduleCssValue(overlay,`--mobile-dialog-${key}`,`${value}px`);
+      }
+    }
+  },
   nativeScheduleState() {
     return this.adapter.scheduleState?.(this._hass, this.registry, this.config.entity) ?? { supported:false, schedules:[] };
   },
@@ -6766,8 +6885,10 @@ const scheduleCardMethods = {
     const trigger = this.shadowRoot.querySelector(`[data-schedule-menu="${id}"]`);
     trigger?.setAttribute('aria-expanded','false');
     if (focus) trigger?.focus({preventScroll:true});
+    this.syncMobileScheduleViewport();
   },
   updateScheduleMenu() {
+    this.syncMobileScheduleViewport();
     const panel = this.shadowRoot.querySelector('.schedule-menu-panel');
     if (!panel) return;
     const trigger = this.shadowRoot.querySelector(`[data-schedule-menu="${this.scheduleMenu}"]`);
@@ -6775,6 +6896,19 @@ const scheduleCardMethods = {
     const card = this.shadowRoot.querySelector('ha-card').getBoundingClientRect(), anchor = trigger.getBoundingClientRect();
     const list = (this.manualHeightScroller?.() ?? this.shadowRoot.querySelector('.schedule-list')).getBoundingClientRect();
     if (anchor.bottom <= list.top || anchor.top >= list.bottom) { this.closeScheduleMenu(); return; }
+    if (this._mobileScheduleViewport) {
+      const visible = this.mobileScheduleBounds();
+      if (anchor.bottom<=visible.top || anchor.top>=visible.bottom || visible.right<=visible.left) { this.closeScheduleMenu(); return; }
+      panel.classList.add('mobile-schedule-menu');
+      scheduleCssValue(panel,'--mobile-menu-width',`${Math.max(1,visible.right-visible.left-16)}px`);
+      scheduleCssValue(panel,'--mobile-menu-height',`${Math.max(1,visible.bottom-visible.top-16)}px`);
+      const width=panel.offsetWidth, height=panel.offsetHeight;
+      const left=Math.max(visible.left+8,Math.min(anchor.right-width,visible.right-width-8));
+      const below=anchor.bottom+4;
+      const top=Math.max(visible.top+8,Math.min(below+height<=visible.bottom-8 ? below : anchor.top-height-4,visible.bottom-height-8));
+      panel.style.left=`${left-card.left}px`; panel.style.top=`${top-card.top}px`;
+      return;
+    }
     const width = panel.offsetWidth, height = panel.offsetHeight;
     panel.style.left = `${Math.max(8,Math.min(anchor.right-card.left-width,card.width-width-8))}px`;
     const below = anchor.bottom-card.top+4;
@@ -6943,6 +7077,7 @@ const scheduleCardMethods = {
     </section></div>`;
   },
   updateScheduleDialog() {
+    this.syncMobileScheduleViewport();
     this.updateScheduleZoneEditor?.();
     this.syncHaScheduleNames?.();
     this.shadowRoot.querySelector('.planner-content')?.toggleAttribute('inert', !!this.scheduleDialog || !!this.consumablesOpen || !!this.savedZonesOpen);
@@ -7276,7 +7411,15 @@ const scheduleCardMethods = {
   updateScheduleListLayout(scrollTop) {
     const list = this.shadowRoot.querySelector('.schedule-list');
     if (!list) return;
-    if (this.updatePlanningHeightLayout?.()) {
+    const natural = this.matchesMobilePlanningLayout?.() && !this.hasAttribute('fixed-height');
+    list.classList.toggle('mobile-natural-schedules',!!natural);
+    const matched = this.updatePlanningHeightLayout?.();
+    if (natural) {
+      list.style.removeProperty('max-height'); list.removeAttribute('tabindex');
+      list.scrollTop=0; this.scheduleScrollTop=0;
+      this.updateScheduleMenu(); return;
+    }
+    if (matched) {
       list.style.removeProperty('max-height');
       const scroller = this.manualHeightScroller?.() ?? list;
       if (scrollTop !== undefined) scroller.scrollTop = scrollTop;
@@ -7298,8 +7441,12 @@ const scheduleCardMethods = {
     const pendingToggle = this.scheduleSending?.request?.kind === 'toggle' ? this.scheduleSending.request.id : null;
     const disabled = this.scheduleSending || this._previewDialog;
     const previousList = this.shadowRoot.querySelector('.schedule-list');
-    const scrollTop = this.manualHeightScroller?.()?.scrollTop ?? previousList?.scrollTop ?? this.scheduleScrollTop ?? 0;
-    const previousHeight = state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
+    const natural = this.matchesMobilePlanningLayout?.() && !this.hasAttribute('fixed-height');
+    const dashboard = natural && !this._zoneFullscreen && this._paintedView==='schedules'
+      ? (!this.scheduleDialog && this._mobileScheduleReturn) || this.captureMobileScheduleScroll() : null;
+    if (dashboard && this.scheduleDialog && !this._mobileScheduleReturn) this._mobileScheduleReturn=dashboard;
+    const scrollTop = natural ? 0 : this.manualHeightScroller?.()?.scrollTop ?? previousList?.scrollTop ?? this.scheduleScrollTop ?? 0;
+    const previousHeight = !natural && state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
     const menu = this.scheduleMenuHtml(state);
     const rows = state.schedules.slice().sort((a,b) => a.time.localeCompare(b.time) || String(a.id).localeCompare(String(b.id))).map(schedule => `<section class="schedule-row ${schedule.enabled ? 'enabled' : ''}" data-schedule-id="${schedule.id}" data-schedule-source="${schedule.source ?? 'dyson'}">
       <label class="schedule-toggle-target ${pendingToggle === schedule.id ? 'pending' : ''}"><input type="checkbox" data-schedule-toggle="${schedule.id}" data-focus="schedule-toggle-${schedule.id}" ${schedule.enabled ? 'checked' : ''} ${disabled || !this.scheduleCanWrite(schedule) ? 'disabled' : ''} aria-busy="${pendingToggle === schedule.id}" aria-label="${this.ht('Enable schedule {time} ({days})', {time:schedule.time, days:this.scheduleDaysText(schedule.days)})}"><span class="selection-circle" aria-hidden="true">${pendingToggle === schedule.id ? '' : schedule.enabled ? '✓' : ''}</span><span class="schedule-source">${schedule.source === 'ha' ? 'HA' : 'Dyson'}</span>${pendingToggle === schedule.id ? `<span class="schedule-toggle-spinner" role="status" aria-label="${this.ht('Updating schedule …')}"></span>` : ''}</label>
@@ -7310,7 +7457,7 @@ const scheduleCardMethods = {
       ${this.haScheduleSupport() && this._hass.user?.is_admin !== true ? `<p class="schedule-note">${this.ht('Administrator access is required to manage HA schedules.')}</p>` : ''}
       ${this.haScheduleIssuesHtml()}
       <p class="schedule-countdown"></p>
-      <div class="schedule-list" role="region" aria-label="${this.ht('Schedules')}" ${state.schedules.length > 4 ? 'tabindex="0"' : ''} style="max-height:${previousHeight}">${rows}</div>
+      <div class="schedule-list${natural?' mobile-natural-schedules':''}" role="region" aria-label="${this.ht('Schedules')}" ${!natural && state.schedules.length > 4 ? 'tabindex="0"' : ''} style="max-height:${previousHeight}">${rows}</div>
       ${!rows && state.available ? `<p class="schedule-note">${this.ht(state.mapId && state.inSync === true && (state.robotTotal === 0 || state.haComplete)
         ? 'No schedules for this map.' : 'No known schedules. Create one from the room planner, or turn existing schedules off and on in MyDyson.')}</p>` : ''}
     </section></div>${this.consumablesHtml()}${menu}${this.scheduleOverlayHtml()}</ha-card>`, 'schedules');
@@ -7322,6 +7469,7 @@ const scheduleCardMethods = {
       if (!list.isConnected || this.shadowRoot.querySelector('.schedule-list') !== list) return;
       this.scheduleScrollTop = list.scrollTop; this.updateScheduleMenu();
     };
+    if (dashboard) this.queueMobileScheduleScroll(dashboard);
   },
 };
 
@@ -7535,15 +7683,23 @@ function referenceCopy(element) {
 }
 
 const roomLayoutCardMethods = {
+  roomPlannerScrollContext() {
+    return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.roomContext(this._hass,this.config.entity,this.registry)]);
+  },
   captureRoomPlannerScroll() {
-    const layout = this.shadowRoot.querySelector('.planner-rooms')?._roomLayout;
-    return layout ? {context:layout.context, top:(layout.scroller ?? layout.list).scrollTop, openPanel:layout.openPanel} : null;
+    const rooms = this.shadowRoot.querySelector('.planner-rooms'), layout = rooms?._roomLayout;
+    if (layout) return {context:layout.context, top:(layout.scroller ?? layout.list).scrollTop, openPanel:layout.openPanel};
+    const scroller = this._paintedView==='planner' && this.matchesManualHeightLayout?.() ? this.manualHeightScroller?.() : null;
+    return scroller ? {context:this.roomPlannerScrollContext(),top:scroller.scrollTop,openPanel:rooms?.querySelector('.fields:not([hidden])')?.id ?? null} : null;
   },
   restoreRoomPlannerScroll(state = this._roomPlannerScroll) {
     const layout = this.shadowRoot.querySelector('.planner-rooms')?._roomLayout;
     // A delayed paint restore must not undo revealing newly opened settings.
     if (layout && state?.context === layout.context && !(layout.revealedPanel && layout.revealedPanel === layout.openPanel && state.openPanel !== layout.openPanel)) {
       (layout.scroller ?? layout.list).scrollTop = state.top;
+    } else if (!layout && state && this.matchesManualHeightLayout?.() && state.context===this.roomPlannerScrollContext()) {
+      const scroller = this.manualHeightScroller?.();
+      if (scroller) scroller.scrollTop=state.top;
     }
   },
   syncRoomPlannerScroller(rooms = this.shadowRoot.querySelector('.planner-rooms')) {
@@ -7729,13 +7885,20 @@ const boxProperties = ['padding-top','padding-bottom','padding-left','padding-ri
 const pixels = (css,key) => parseFloat(css.getPropertyValue(key)) || 0;
 
 const planningHeightCardMethods = {
-  matchesWidePlanningLayout() {
-    if (this.config?.theme !== 'modern' || this.hasAttribute('fixed-height')) return false;
+  planningCardWidth() {
     const card = this.shadowRoot?.querySelector('ha-card');
-    if (!card) return false;
+    if (!card) return 0;
     const css = getComputedStyle(card);
     const edges = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+pixels(css,key),0);
-    return pixels(css,'width') - (css.boxSizing === 'border-box' ? edges : 0) >= 480;
+    return pixels(css,'width') - (css.boxSizing === 'border-box' ? edges : 0);
+  },
+  matchesWidePlanningLayout() {
+    return this.config?.theme==='modern' && !this.hasAttribute('fixed-height') && this.planningCardWidth()>=480;
+  },
+  matchesMobilePlanningLayout() {
+    if (this.config?.theme!=='modern') return false;
+    const width = this.planningCardWidth();
+    return width>0 && width<480;
   },
   clearPlanningHeightLayout() {
     this._planningHeightObserver?.disconnect(); this._referenceRoomObserver?.disconnect();
@@ -7887,11 +8050,7 @@ const manualOuterHeight = node => {
 const manualHeightCardMethods = {
   matchesManualHeightLayout() {
     if (this.config?.theme !== 'modern' || !this.hasAttribute?.('fixed-height')) return false;
-    const card = this.shadowRoot?.querySelector('ha-card');
-    if (!card) return false;
-    const css = getComputedStyle(card);
-    const edges = ['padding-left','padding-right','border-left-width','border-right-width'].reduce((sum,key)=>sum+manualPixels(css,key),0);
-    return manualPixels(css,'width') - (css.boxSizing === 'border-box' ? edges : 0) >= 480;
+    return this.planningCardWidth()>0;
   },
   queueManualHeightLayout() {
     if (this._zoneFullscreen) return;
@@ -7957,7 +8116,8 @@ const manualHeightCardMethods = {
       if (!main) return false;
       main.classList.add('manual-main');
       let layout = this._manualHeightLayout;
-      if (!layout || layout.main !== main) {
+      const created = !layout || layout.main !== main;
+      if (created) {
         this._manualHeightObserver?.disconnect();
         layout?.main.removeEventListener('scroll',layout.scrolled);
         layout?.content.removeEventListener('scroll',layout.scrolled);
@@ -7967,7 +8127,9 @@ const manualHeightCardMethods = {
           if (layout.view === 'schedules') {
             this.scheduleScrollTop = this.manualHeightScroller().scrollTop;
             this.updateScheduleMenu();
-          } else if (layout.view === 'planner') this.positionModernPointer();
+          } else if (layout.view === 'planner') {
+            this._roomPlannerScroll=this.captureRoomPlannerScroll(); this.positionModernPointer();
+          }
         };
         layout.scrolled = scrolled;
         main.addEventListener('scroll',scrolled,{passive:true});
@@ -7977,9 +8139,12 @@ const manualHeightCardMethods = {
       zone?.setManualHeight?.(true); map?.setManualHeight?.(true);
       const outerGutter = Math.max(0,content.offsetWidth-content.clientWidth);
       let minimum = 0;
+      let restoredMobileRooms = false;
       if (layout.view === 'planner') {
+        const previousRoomLayout = main.querySelector('.planner-rooms')?._roomLayout;
         this.updateRoomPlannerLayout();
         const rooms = main.querySelector('.planner-rooms');
+        restoredMobileRooms = !rooms?._roomLayout && (created || !!previousRoomLayout);
         minimum = rooms?._roomLayout?.rowHeight || manualOuterHeight(rooms?.querySelector('.room-head'));
         if (!minimum) minimum = manualOuterHeight(main.querySelector('.planning-setting,.empty'));
       } else if (layout.view === 'schedules') {
@@ -8011,6 +8176,7 @@ const manualHeightCardMethods = {
         else content.scrollTop = 0;
         scroller.scrollTop = top;
       }
+      if (restoredMobileRooms) this.restoreRoomPlannerScroll();
       for (const node of [content,main]) {
         if (node===scroller && node.scrollHeight>node.clientHeight+1) node.setAttribute('tabindex','0');
         else node.removeAttribute('tabindex');
@@ -8018,6 +8184,10 @@ const manualHeightCardMethods = {
       const observed = [content,...content.children].filter(node=>!node.hidden);
       const unit = main.querySelector('.schedule-row,.planning-setting,.empty');
       if (unit) observed.push(unit);
+      if (layout.view==='planner') {
+        for (const node of main.querySelectorAll('.planner-rooms,.planning-settings,.empty')) observed.push(node);
+        const head = main.querySelector('.room-head'); if (head) observed.push(head);
+      }
       if (observed.length!==layout.observed.length || observed.some((node,i)=>node!==layout.observed[i])) {
         this._manualHeightObserver ??= new ResizeObserver(()=>this.queueManualHeightLayout());
         this._manualHeightObserver.disconnect();
@@ -8131,7 +8301,9 @@ const zoneFullscreenCardMethods = {
     const exit = document.createElement('button'); exit.className = 'session-fullscreen-exit';
     exit.innerHTML = '<ha-icon icon="mdi:fullscreen-exit" aria-hidden="true"></ha-icon>';
     exit.addEventListener('click',()=>this.closeZoneFullscreen());
-    const full = {dialog,mode,element,overlays,notice,exit,scroll:scrollAncestors(this),lock:lockDashboard(document),childOpen:false};
+    const scroller = this.matchesManualHeightLayout?.() ? this.manualHeightScroller?.() : null;
+    const manualScroll = scroller ? {view:this._paintedView,context:this.fullscreenScrollContext(),top:scroller.scrollTop,left:scroller.scrollLeft} : null;
+    const full = {dialog,mode,element,overlays,notice,exit,manualScroll,scroll:scrollAncestors(this),lock:lockDashboard(document),childOpen:false};
     this._zoneFullscreen = full;
     this._manualHeightObserver?.disconnect();
     if (this._manualHeightLayout) this._manualHeightLayout.observed = [];
@@ -8175,6 +8347,9 @@ const zoneFullscreenCardMethods = {
     full.map = content.querySelector('dyson-planner-map');
     full.map?.setFullscreen(true);
     full.focusSession = true;
+  },
+  fullscreenScrollContext() {
+    return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.mapId(this._hass,this.config.entity,this.registry),this.mapRotation]);
   },
   armFullscreenStart() {
     const full = this._zoneFullscreen;
@@ -8315,6 +8490,11 @@ const zoneFullscreenCardMethods = {
       if (focus) {
         this.render();
         (zone?.shadowRoot.querySelector('.zone-fullscreen-open') ?? full.map?.shadowRoot.querySelector('.session-fullscreen-open'))?.focus({preventScroll:true});
+      }
+      const saved = full.manualScroll;
+      if (saved && saved.view===this._paintedView && saved.context===this.fullscreenScrollContext() && this.matchesManualHeightLayout?.()) {
+        const scroller = this.manualHeightScroller?.();
+        if (scroller) { scroller.scrollTop=saved.top; scroller.scrollLeft=saved.left; }
       }
     }
   },
@@ -8554,6 +8734,9 @@ header,.station-rows{--hud-red:var(--error-color,#db4437);--hud-blue:var(--blue-
   :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open){grid-template-rows:repeat(5,minmax(52px,1fr));row-gap:10px}
   :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .room-head{margin-bottom:0;align-self:stretch}
   :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .fields{grid-row:1 / span 5}
+}
+@container(max-width:479.99px){
+  :host([data-theme=modern]:not([fixed-height])) .session:not(:has(.requested>li)):not(.has-countdown){display:none}
 }
 
 ${roomLayoutStyles}
@@ -8847,7 +9030,19 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       // Keep the configuration identity used by in-flight save/start requests.
       this.config.language = normalized.language; this.update(); return;
     }
+    const layoutKeys = ['language','grid_options','layout_options','map_selector_style','excluded_maps','map_order'];
+    const withoutLayout = value => JSON.stringify({...value,...Object.fromEntries(layoutKeys.map(key=>[key,undefined]))});
+    if (this.config?.theme==='modern' && withoutLayout(this.config)===withoutLayout(normalized)) {
+      // HA sizing and map navigation are presentation only. Keep draft/operation identity.
+      for (const key of layoutKeys) {
+        if (normalized[key]===undefined) delete this.config[key]; else this.config[key]=normalized[key];
+      }
+      const rows = normalized.grid_options?.rows ?? normalized.layout_options?.grid_rows;
+      this.toggleAttribute('fixed-height',typeof rows==='number' && Number.isFinite(rows) && rows>0);
+      this.update(); return;
+    }
     this.closeZoneFullscreen({focus:false});
+    this.clearMobileScheduleViewport?.({discardReturn:true});
     if (this.config?.entity !== config.entity || (this.config?.integration ?? 'auto') !== (config.integration ?? 'auto')) {
       this.clearSessionEnd(); this.clearCleaningEstimate();
       this.clearPendingStart(); this.requestedPlan = null; this.sessionObserved = false;
@@ -8891,6 +9086,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     }, 1000);
   }
   disconnectedCallback() {
+    this.clearMobileScheduleViewport?.({discardReturn:true});
     this.closeZoneFullscreen({focus:false});
     this._detachRevision = (this._detachRevision ?? 0) + 1;
     document.removeEventListener('pointerdown',this._mapOutside);

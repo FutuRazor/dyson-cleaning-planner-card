@@ -100,7 +100,9 @@ export const zoneFullscreenCardMethods = {
     const exit = document.createElement('button'); exit.className = 'session-fullscreen-exit';
     exit.innerHTML = '<ha-icon icon="mdi:fullscreen-exit" aria-hidden="true"></ha-icon>';
     exit.addEventListener('click',()=>this.closeZoneFullscreen());
-    const full = {dialog,mode,element,overlays,notice,exit,scroll:scrollAncestors(this),lock:lockDashboard(document),childOpen:false};
+    const scroller = this.matchesManualHeightLayout?.() ? this.manualHeightScroller?.() : null;
+    const manualScroll = scroller ? {view:this._paintedView,context:this.fullscreenScrollContext(),top:scroller.scrollTop,left:scroller.scrollLeft} : null;
+    const full = {dialog,mode,element,overlays,notice,exit,manualScroll,scroll:scrollAncestors(this),lock:lockDashboard(document),childOpen:false};
     this._zoneFullscreen = full;
     this._manualHeightObserver?.disconnect();
     if (this._manualHeightLayout) this._manualHeightLayout.observed = [];
@@ -144,6 +146,9 @@ export const zoneFullscreenCardMethods = {
     full.map = content.querySelector('dyson-planner-map');
     full.map?.setFullscreen(true);
     full.focusSession = true;
+  },
+  fullscreenScrollContext() {
+    return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.mapId(this._hass,this.config.entity,this.registry),this.mapRotation]);
   },
   armFullscreenStart() {
     const full = this._zoneFullscreen;
@@ -284,6 +289,11 @@ export const zoneFullscreenCardMethods = {
       if (focus) {
         this.render();
         (zone?.shadowRoot.querySelector('.zone-fullscreen-open') ?? full.map?.shadowRoot.querySelector('.session-fullscreen-open'))?.focus({preventScroll:true});
+      }
+      const saved = full.manualScroll;
+      if (saved && saved.view===this._paintedView && saved.context===this.fullscreenScrollContext() && this.matchesManualHeightLayout?.()) {
+        const scroller = this.manualHeightScroller?.();
+        if (scroller) { scroller.scrollTop=saved.top; scroller.scrollLeft=saved.left; }
       }
     }
   },

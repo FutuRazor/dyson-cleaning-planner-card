@@ -248,6 +248,9 @@ header,.station-rows{--hud-red:var(--error-color,#db4437);--hud-blue:var(--blue-
   :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .room-head{margin-bottom:0;align-self:stretch}
   :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .fields{grid-row:1 / span 5}
 }
+@container(max-width:479.99px){
+  :host([data-theme=modern]:not([fixed-height])) .session:not(:has(.requested>li)):not(.has-countdown){display:none}
+}
 
 ${roomLayoutStyles}
 ${planningHeightStyles}
@@ -540,7 +543,19 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       // Keep the configuration identity used by in-flight save/start requests.
       this.config.language = normalized.language; this.update(); return;
     }
+    const layoutKeys = ['language','grid_options','layout_options','map_selector_style','excluded_maps','map_order'];
+    const withoutLayout = value => JSON.stringify({...value,...Object.fromEntries(layoutKeys.map(key=>[key,undefined]))});
+    if (this.config?.theme==='modern' && withoutLayout(this.config)===withoutLayout(normalized)) {
+      // HA sizing and map navigation are presentation only. Keep draft/operation identity.
+      for (const key of layoutKeys) {
+        if (normalized[key]===undefined) delete this.config[key]; else this.config[key]=normalized[key];
+      }
+      const rows = normalized.grid_options?.rows ?? normalized.layout_options?.grid_rows;
+      this.toggleAttribute('fixed-height',typeof rows==='number' && Number.isFinite(rows) && rows>0);
+      this.update(); return;
+    }
     this.closeZoneFullscreen({focus:false});
+    this.clearMobileScheduleViewport?.({discardReturn:true});
     if (this.config?.entity !== config.entity || (this.config?.integration ?? 'auto') !== (config.integration ?? 'auto')) {
       this.clearSessionEnd(); this.clearCleaningEstimate();
       this.clearPendingStart(); this.requestedPlan = null; this.sessionObserved = false;
@@ -584,6 +599,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     }, 1000);
   }
   disconnectedCallback() {
+    this.clearMobileScheduleViewport?.({discardReturn:true});
     this.closeZoneFullscreen({focus:false});
     this._detachRevision = (this._detachRevision ?? 0) + 1;
     document.removeEventListener('pointerdown',this._mapOutside);
