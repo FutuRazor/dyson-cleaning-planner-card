@@ -356,8 +356,8 @@ class DysonRegistryElement extends HTMLElement {
       && ['planner','schedules','zone','session'].includes(this._paintedView)
       && (this._zoneFullscreen || this.matchesWidePlanningLayout?.() || this.matchesManualHeightLayout?.());
     const keptZone = view === 'zone' && this._paintedView === 'zone' && (this._zoneFullscreen?.zone ?? previous?.querySelector('#planning-panel-zones'));
-    const keptMap = view === 'session' && this._paintedView === 'session' && keepPlanningFrame
-      && this.showSessionMap && previous.querySelector('.map-section');
+    const keptMap = view === 'session' && this._paintedView === 'session'
+      && this.showSessionMap && previous?.querySelector('.map-section');
     const keptView = keptZone || keptMap;
     const keptAnchor = keptZone && this._zoneFullscreen ? this._zoneFullscreen.placeholder : keptView;
     const manualPlanner = this.matchesManualHeightLayout?.();
@@ -371,7 +371,7 @@ class DysonRegistryElement extends HTMLElement {
     this._html = html;
     this._paintedView = view;
     this._paintedScheduleDialog = dialog;
-    if (keepPlanner || keepSchedules || keepPlanningFrame || keptZone || keepScheduleDialog) {
+    if (keepPlanner || keepSchedules || keepPlanningFrame || keptView || keepScheduleDialog) {
       // Retain HA's mounted card/slot for local planning updates.
       // Recreating its asynchronous Lit slot briefly removes all measurable
       // content and makes schedule menu positioning close a just-opened menu.
@@ -382,6 +382,20 @@ class DysonRegistryElement extends HTMLElement {
         // Retain frozen zones and live image polling when surrounding controls
         // change. Moving either component would invoke its disconnect cleanup.
         const incomingView = incoming.querySelector(keptZone ? 'dyson-planner-zone' : '.map-section');
+        if (keptMap) {
+          const map = keptMap.querySelector(':scope > dyson-planner-map');
+          const incomingMap = incomingView?.querySelector(':scope > dyson-planner-map');
+          if (map && incomingMap) {
+            // Reconcile theme/language labels without moving the live map or
+            // replacing its wrapper's current manual-height state.
+            for (const node of [...keptMap.childNodes]) if (node !== map) node.remove();
+            let beforeMap = true;
+            for (const node of [...incomingView.childNodes]) {
+              if (node === incomingMap) { beforeMap = false; continue; }
+              if (beforeMap) keptMap.insertBefore(node,map); else keptMap.append(node);
+            }
+          }
+        }
         for (const node of [...previous.childNodes]) if (node !== keptAnchor) node.remove();
         let beforeView = true;
         for (const node of [...incoming.childNodes]) {
