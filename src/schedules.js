@@ -803,16 +803,26 @@ export const scheduleCardMethods = {
       }
     }
   },
-  updateScheduleListLayout() {
+  updateScheduleListLayout(scrollTop) {
     const list = this.shadowRoot.querySelector('.schedule-list');
     if (!list) return;
+    if (this.updatePlanningHeightLayout?.()) {
+      list.style.removeProperty('max-height');
+      if (scrollTop !== undefined) list.scrollTop = scrollTop;
+      const scrollable = !this.shadowRoot.querySelector('ha-card').classList.contains('planning-height-overflow') && list.scrollHeight > list.clientHeight + 1;
+      if (scrollable) list.setAttribute('tabindex','0'); else list.removeAttribute('tabindex');
+      this.updateScheduleMenu(); return;
+    }
     const rows = [...list.querySelectorAll('.schedule-row')];
     const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
     const height = rows.length > 4 ? `${Math.ceil(rows.slice(0,4).reduce((total,row) => total + row.getBoundingClientRect().height,0) + 3*gap)}px` : '';
     if (list.style.maxHeight !== height) list.style.maxHeight = height;
+    if (scrollTop !== undefined) list.scrollTop = scrollTop;
+    if (rows.length > 4) list.setAttribute('tabindex','0'); else list.removeAttribute('tabindex');
     this.updateScheduleMenu();
   },
   renderSchedules(styles) {
+    this._planningStyles = styles;
     const state = this.getScheduleState();
     const pendingToggle = this.scheduleSending?.request?.kind === 'toggle' ? this.scheduleSending.request.id : null;
     const disabled = this.scheduleSending || this._previewDialog;
@@ -836,8 +846,10 @@ export const scheduleCardMethods = {
     this.updateBattery(); this.updateConsumables(); this.updateStatus(''); this.updateScheduleDialog();
     this.updateScheduleCountdown();
     const list = this.shadowRoot.querySelector('.schedule-list');
-    list.scrollTop = scrollTop;
-    this.updateScheduleListLayout();
-    list.onscroll = () => { this.scheduleScrollTop = list.scrollTop; this.updateScheduleMenu(); };
+    this.updateScheduleListLayout(scrollTop);
+    list.onscroll = () => {
+      if (!list.isConnected || this.shadowRoot.querySelector('.schedule-list') !== list) return;
+      this.scheduleScrollTop = list.scrollTop; this.updateScheduleMenu();
+    };
   },
 };

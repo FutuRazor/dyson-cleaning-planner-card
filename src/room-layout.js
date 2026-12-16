@@ -44,15 +44,15 @@ export const roomLayoutCardMethods = {
     const layout = this.shadowRoot.querySelector('.planner-rooms')?._roomLayout;
     if (layout && state?.context === layout.context) layout.list.scrollTop = state.top;
   },
-  updateRoomPlannerLayout() {
-    const rooms = this.shadowRoot.querySelector('.planner-rooms');
-    if (!rooms) { this._roomLayoutObserver?.disconnect(); return; }
+  updateRoomPlannerLayout(rooms = this.shadowRoot.querySelector('.planner-rooms'), reference = false) {
+    const observerKey = reference ? '_referenceRoomObserver' : '_roomLayoutObserver';
+    if (!rooms) { this[observerKey]?.disconnect(); return; }
     const wide = !this.hasAttribute('fixed-height') && getComputedStyle(rooms).getPropertyValue('--planner-wide').trim() === '1';
     let layout = rooms._roomLayout;
     const created = !layout;
     if (!wide) {
       if (!layout) return;
-      this._roomPlannerScroll = this.captureRoomPlannerScroll();
+      if (!reference) this._roomPlannerScroll = this.captureRoomPlannerScroll();
       for (const room of [...layout.list.children]) {
         const panel = layout.panels.querySelector(`[id="${room.querySelector('[aria-controls]')?.getAttribute('aria-controls')}"]`);
         if (panel) { panel.removeAttribute('data-pointer-hidden'); room.append(panel); }
@@ -60,14 +60,14 @@ export const roomLayoutCardMethods = {
       }
       layout.list.remove(); layout.panels.remove(); layout.reference.remove(); layout.probe.remove();
       rooms.classList.remove('wide-room-layout'); rooms.style.removeProperty('--room-min-height');
-      delete rooms._roomLayout; this._roomLayoutObserver?.disconnect();
+      delete rooms._roomLayout; this[observerKey]?.disconnect();
       return;
     }
     if (!layout) {
       const entries = [...rooms.querySelectorAll(':scope>.room')];
       const panels = entries.map(room => room.querySelector(':scope>.fields')).filter(Boolean);
       if (!panels.some(panel => panel.querySelector('select,input,button'))) return;
-      this._roomLayoutObserver?.disconnect();
+      this[observerKey]?.disconnect();
       const element = className => { const node = document.createElement('div'); node.className = className; return node; };
       const list = element('room-list'), panelArea = element('room-panels');
       const reference = element('room-height-reference'), probe = element('room-tile-reference');
@@ -107,12 +107,15 @@ export const roomLayoutCardMethods = {
       rooms.append(list,panelArea,reference,probe); rooms.classList.add('wide-room-layout');
       const context = JSON.stringify([this.config.entity,this.adapter.id,this.adapter.roomContext(this._hass,this.config.entity,this.registry)]);
       layout = rooms._roomLayout = {list,panels:panelArea,reference,probe,measures,context};
-      list.addEventListener('scroll', () => {
+      if (!reference) list.addEventListener('scroll', () => {
         if (!rooms.isConnected || rooms._roomLayout?.list !== list) return;
         this._roomPlannerScroll = {context,top:list.scrollTop}; this.positionModernPointer();
       }, {passive:true});
-      this._roomLayoutObserver ??= new ResizeObserver(() => { this.updateRoomPlannerLayout(); this.positionModernPointer(); });
-      this._roomLayoutObserver.observe(probe);
+      this[observerKey] ??= new ResizeObserver(() => {
+        if (reference) this.updateScheduleListLayout();
+        else { this.updateRoomPlannerLayout(); this.positionModernPointer(); }
+      });
+      this[observerKey].observe(probe);
     }
     // Measure unconstrained copies at the narrower, open-panel column width.
     // Long names keep the same tile height when opening or closing settings.
@@ -128,6 +131,6 @@ export const roomLayoutCardMethods = {
     }
     const minimum = `${Math.ceil(layout.probe.getBoundingClientRect().height)}px`;
     if (rooms.style.getPropertyValue('--room-min-height') !== minimum) rooms.style.setProperty('--room-min-height',minimum);
-    if (created) this.restoreRoomPlannerScroll();
+    if (created && !reference) this.restoreRoomPlannerScroll();
   },
 };

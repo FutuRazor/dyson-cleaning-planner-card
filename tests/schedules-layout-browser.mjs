@@ -40,15 +40,19 @@ try {
     await page.setViewportSize({width,height:1200});
     await page.evaluate(theme=>demo.card.setConfig({...demo.card.config,theme}),theme);
     await card.locator('[data-action="schedules"]').click();
+    const matched=await card.locator('ha-card').evaluate(node=>node.classList.contains('planning-height-matched'));
     await page.evaluate(()=>setScheduleCount(3));const three=await geometry();
     await page.evaluate(()=>setScheduleCount(4));const four=await geometry();
-    assert.ok(four.card.h>three.card.h,'card grows naturally up to four schedules');
-    assert.ok(four.scrollHeight<=four.clientHeight+1,'four schedules fit without scrolling');
+    if(matched) assert.ok(Math.abs(four.card.h-three.card.h)<1,'wide Modern height is independent of schedule count');
+    else {
+      assert.ok(four.card.h>three.card.h,'card grows naturally up to four schedules');
+      assert.ok(four.scrollHeight<=four.clientHeight+1,'four schedules fit without scrolling');
+    }
     await page.evaluate(()=>setScheduleCount(5));const five=await geometry();
     await page.evaluate(()=>setScheduleCount(8));const eight=await geometry();
     for(const measured of [five,eight]) {
       assert.ok(Math.abs(measured.card.h-four.card.h)<=1,JSON.stringify({theme,width,four:four.card.h,current:measured.card.h}));
-      assert.ok(Math.abs(measured.list.h-measured.firstFour)<=1,'viewport fits the first four schedules');
+      if(!matched) assert.ok(Math.abs(measured.list.h-measured.firstFour)<=1,'legacy viewport fits the first four schedules');
       assert.ok(measured.scrollHeight>measured.clientHeight,'only the schedule list overflows');
       assert.ok(measured.controls.every(({row,menu,target,circle,dots})=>target.right<=menu.x
         && target.w>=44 && Math.abs(target.h-row.h+2)<1
@@ -98,5 +102,5 @@ try {
   await mkdir('artifacts/schedules',{recursive:true});
   await card.screenshot({path:'artifacts/schedules/scroll-mobile.png'});
   assert.deepEqual(errors,[]);
-  console.log('Schedule layout: centered circles/dots, full-height toggle targets, weekday badges, bounded menus, keyboard, four-row limit, scroll preservation and resizing passed in both themes at mobile/desktop widths.');
+  console.log('Schedule layout: centered circles/dots, full-height toggle targets, weekday badges, bounded menus, keyboard, matched wide height/legacy four-row limit, scroll preservation and resizing passed in both themes at mobile/desktop widths.');
 } finally {await browser?.close();server.close();}
