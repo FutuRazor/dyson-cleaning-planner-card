@@ -360,7 +360,9 @@ class DysonRegistryElement extends HTMLElement {
       && this.showSessionMap && previous.querySelector('.map-section');
     const keptView = keptZone || keptMap;
     const keptAnchor = keptZone && this._zoneFullscreen ? this._zoneFullscreen.placeholder : keptView;
-    const roomScroll = keepPlanner ? this.captureRoomPlannerScroll?.() : null;
+    const manualPlanner = this.matchesManualHeightLayout?.();
+    const roomScroll = keepPlanner || (manualPlanner && this._paintedView==='planner')
+      ? this.captureRoomPlannerScroll?.() : manualPlanner ? this._roomPlannerScroll ?? null : null;
     this._roomPlannerScroll = roomScroll;
     const scrollTop = keepPlanner || keptZone ? previous.scrollTop : 0;
     const active = this.shadowRoot.activeElement;

@@ -210,6 +210,8 @@ export const scheduleCardMethods = {
     visible.left=Math.max(visible.left,bounds.left); visible.top=Math.max(visible.top,bounds.top);
     visible.right=Math.min(visible.right,bounds.right); visible.bottom=Math.min(visible.bottom,bounds.bottom);
     for (const ancestor of scheduleAncestors(card).slice(1)) {
+      // Root overflow clips the visual viewport, not a second scrolled box.
+      if (ancestor===this.ownerDocument.scrollingElement) continue;
       const css = getComputedStyle(ancestor), box = ancestor.getBoundingClientRect();
       if (/^(auto|scroll|hidden|clip)$/.test(css.overflowX)) {
         visible.left=Math.max(visible.left,box.left+ancestor.clientLeft);
@@ -255,10 +257,16 @@ export const scheduleCardMethods = {
       for (const [node,x,y] of saved.ancestors) if (node.isConnected) { node.scrollLeft=x; node.scrollTop=y; }
       saved.win.scrollTo(saved.x,saved.y);
     };
-    // Status/countdown nodes are updated after paint. A second restoration
-    // prevents browser scroll anchoring from compensating their transient size.
+    // A gesture after this immediate restoration owns the subsequent offsets.
     restore();
-    state.frame=requestAnimationFrame(()=>{restore();if(this._mobileScheduleRestore===state)this._mobileScheduleRestore=null;});
+    const baseline = {x:saved.win.scrollX,y:saved.win.scrollY,
+      ancestors:saved.ancestors.filter(([node])=>node.isConnected).map(([node])=>[node,node.scrollLeft,node.scrollTop])};
+    state.frame=requestAnimationFrame(()=>{
+      const unchanged = saved.win.scrollX===baseline.x && saved.win.scrollY===baseline.y
+        && baseline.ancestors.every(([node,x,y])=>node.isConnected && node.scrollLeft===x && node.scrollTop===y);
+      if (unchanged) restore();
+      if(this._mobileScheduleRestore===state)this._mobileScheduleRestore=null;
+    });
   },
   restoreMobileScheduleScroll() {
     const saved = this._mobileScheduleReturn;
@@ -967,15 +975,20 @@ export const scheduleCardMethods = {
   },
   renderSchedules(styles) {
     this._planningStyles = styles;
+    const previousHtml = this._html;
     const state = this.getScheduleState();
     const pendingToggle = this.scheduleSending?.request?.kind === 'toggle' ? this.scheduleSending.request.id : null;
     const disabled = this.scheduleSending || this._previewDialog;
     const previousList = this.shadowRoot.querySelector('.schedule-list');
     const natural = this.matchesMobilePlanningLayout?.() && !this.hasAttribute('fixed-height');
-    const dashboard = natural && !this._zoneFullscreen && this._paintedView==='schedules'
-      ? (!this.scheduleDialog && this._mobileScheduleReturn) || this.captureMobileScheduleScroll() : null;
+    const sameView = this._paintedView==='schedules';
+    const returning = !this.scheduleDialog && this._mobileScheduleReturn;
+    const dashboard = natural && !this._zoneFullscreen && sameView
+      ? returning || this.captureMobileScheduleScroll() : null;
     if (dashboard && this.scheduleDialog && !this._mobileScheduleReturn) this._mobileScheduleReturn=dashboard;
-    const scrollTop = natural ? 0 : this.manualHeightScroller?.()?.scrollTop ?? previousList?.scrollTop ?? this.scheduleScrollTop ?? 0;
+    const scrollTop = natural ? 0 : sameView
+      ? this.manualHeightScroller?.()?.scrollTop ?? previousList?.scrollTop ?? this.scheduleScrollTop ?? 0
+      : this.scheduleScrollTop ?? 0;
     const previousHeight = !natural && state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
     const menu = this.scheduleMenuHtml(state);
     const rows = state.schedules.slice().sort((a,b) => a.time.localeCompare(b.time) || String(a.id).localeCompare(String(b.id))).map(schedule => `<section class="schedule-row ${schedule.enabled ? 'enabled' : ''}" data-schedule-id="${schedule.id}" data-schedule-source="${schedule.source ?? 'dyson'}">
@@ -999,6 +1012,6 @@ export const scheduleCardMethods = {
       if (!list.isConnected || this.shadowRoot.querySelector('.schedule-list') !== list) return;
       this.scheduleScrollTop = list.scrollTop; this.updateScheduleMenu();
     };
-    if (dashboard) this.queueMobileScheduleScroll(dashboard);
+    if (dashboard && (previousHtml!==this._html || returning)) this.queueMobileScheduleScroll(dashboard);
   },
 };

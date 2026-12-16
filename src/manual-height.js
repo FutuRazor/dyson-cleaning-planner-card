@@ -95,6 +95,7 @@ export const manualHeightCardMethods = {
       main.classList.add('manual-main');
       let layout = this._manualHeightLayout;
       const created = !layout || layout.main !== main;
+      const changingView = !!layout && layout.view!==this._paintedView;
       if (created) {
         this._manualHeightObserver?.disconnect();
         layout?.main.removeEventListener('scroll',layout.scrolled);
@@ -112,6 +113,11 @@ export const manualHeightCardMethods = {
         layout.scrolled = scrolled;
         main.addEventListener('scroll',scrolled,{passive:true});
         content.addEventListener('scroll',scrolled,{passive:true});
+      }
+      if (changingView) {
+        // The outer fallback node survives tab changes. Do not inherit its
+        // previous view's offset before applying view-specific saved scrolling.
+        content.scrollTop=0; main.scrollTop=0;
       }
       const zone = content.querySelector('dyson-planner-zone'), map = content.querySelector('dyson-planner-map');
       zone?.setManualHeight?.(true); map?.setManualHeight?.(true);
