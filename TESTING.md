@@ -1,5 +1,27 @@
 # Testing v1.12.0
 
+## Closed fullscreen start confirmation - 17 December 2026
+
+An accepted fullscreen Zone request keeps its 30-second confirmation lifetime
+after the overlay closes. Reported cleaning within that window retains the
+submitted zone dimensions in the regular cleaning view without reopening
+fullscreen. After expiry, later external cleaning must inherit neither the old
+zone chip nor its timeout warning. Definite map/configuration changes and card
+removal retire owned metadata; temporarily missing map reports remain
+inconclusive. Cleanup must preserve replacement plans and unrelated feedback.
+
+`tests/fullscreen-start-lifecycle-browser.mjs` extends the closed-overlay cases
+to both Spot+Scrub and hass-dyson, including deadline expiry, timely confirmation,
+replacement requests, map/configuration changes and missing-map recovery.
+`tests/session-fullscreen-browser.mjs` also checks that closing before timely
+confirmation retains the requested dimensions without reopening the overlay.
+These are offline simulated Edge regressions, separate from physical acceptance.
+
+Verification passed: `npm.cmd run check` with **448 unit tests**, the rebuilt
+v1.12.0 bundle and its smoke check, plus the complete extended
+`fullscreen-start-lifecycle-browser` and `session-fullscreen-browser` suites in
+Edge. No physical-device acceptance is claimed for this follow-up.
+
 ## v1.12.0 release verification - 16 December 2026
 
 The current unit suite contains **448 tests**. `npm run check` checks source

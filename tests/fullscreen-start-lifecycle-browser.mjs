@@ -19,7 +19,7 @@ try {
     return map?.objectUrl&&!map.abortController;
   });
   const frames=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  const fresh=async()=>{
+  const fresh=async(adapter='dyson_spot_scrub')=>{
     const page=await browser.newPage({viewport:{width:1250,height:1000},reducedMotion:'reduce'}),errors=[];
     page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.stack));
     await page.addInitScript(()=>{
@@ -30,6 +30,26 @@ try {
     });
     await page.goto(address);
     const card=page.locator('#card');await card.locator('.room').first().waitFor();
+    if(adapter!=='dyson_spot_scrub') {
+      await page.selectOption('#adapter',adapter);
+      await page.waitForFunction(adapter=>demo.adapter===adapter&&demo.card.model?.rooms.length>0,adapter);
+      await page.evaluate(async()=>{
+        // The general hass-dyson demo only has a coverage image. Add its optional
+        // Zone capability using the same verified local floor-plan PNGs.
+        const maps=await fetch('/preview/maps.json').then(response=>response.json());
+        demo.floor='image.lifecycle_floor_plan';
+        demo.registry.push({entity_id:demo.floor,unique_id:'HD_floor_plan',platform:'hass_dyson',device_id:'hd-device'});
+        demo.hass.entities=Object.fromEntries(demo.registry.map(row=>[row.entity_id,row]));
+        demo.hass.services.hass_dyson.start_target_clean={};
+        const update=demo.updateMapImage;
+        demo.updateMapImage=()=>{
+          update();const source=demo.currentMap===demo.maps[1].map_id?maps.upper:maps.ground;
+          demo.hass.states[demo.floor]={state:'2026-12-17T00:00:00Z',attributes:{
+            entity_picture:`/api/image_proxy/${demo.floor}`,map_calibration:{...source.calibration,map_id:demo.currentMap}}};
+        };
+        demo.updateMapImage();demo.card.hass={...demo.hass};await demo.card.loadRegistry();
+      });
+    }
     await page.evaluate(()=>{
       document.querySelector('.preview-stage').style.cssText='width:510px;transition:none';
       demo.card.setConfig({...demo.card.config,theme:'modern',language:'en'});
@@ -40,8 +60,9 @@ try {
     await page.waitForFunction(()=>demo.card._zoneFullscreen?.mode==='zone');
     return {page,card,zone,errors};
   };
-  const run=async(title,test)=>{
-    const context=await fresh();
+  const run=async(title,test,adapter)=>{
+    if(process.env.START_LIFECYCLE_CASE&&!title.includes(process.env.START_LIFECYCLE_CASE))return;
+    const context=await fresh(adapter);
     try {await test(context);assert.deepEqual(context.errors,[],`${title}: no browser errors`);}
     finally {await context.page.close();}
   };
@@ -78,13 +99,26 @@ try {
     await page.evaluate(()=>{
       const call=demo.hass.callService;
       const wrapper=async(domain,service,...args)=>{
-        if(service==='clean_zone')return;
+        if(['clean_zone','start_target_clean'].includes(service))return;
         return call(domain,service,...args);
       };
       demo.hass.callService=wrapper;demo.card._hass.callService=wrapper;
     });
     await zone.locator('[data-do="start"]').click();
     await page.waitForFunction(()=>demo.card._zoneFullscreen?.start?.accepted);
+  };
+  const dimensions=async(zone,widthCm=300,heightCm=200)=>{
+    await zone.evaluate((zone,{widthCm,heightCm})=>{
+      const pixels=zone.calibration.pixels_per_metre;
+      zone.rect=[.15,.15,.15+widthCm*pixels/100/zone.width,.15+heightCm*pixels/100/zone.height];
+      zone.draw();
+    },{widthCm,heightCm});
+  };
+  const closeAccepted=async({page,zone,card})=>{
+    await zone.locator('.zone-fullscreen-exit').click();
+    await page.waitForFunction(()=>!demo.card._zoneFullscreen);await frames(page);
+    assert.equal(await card.locator('.zone-fullscreen-dialog').count(),0,'closing the accepted start releases the modal');
+    assert.match(await card.locator('.requested').innerText(),/300\s*×\s*200\s*cm/,'the pending job initially owns the accepted dimensions');
   };
 
   for(const invalidation of ['disconnect','map']) await run(`stale saved-zone preflight: ${invalidation}`,async context=>{
@@ -188,7 +222,102 @@ try {
     await mapReady(page);
     assert.equal(await page.evaluate(()=>demo.card.message),'Unrelated user-visible operation error','retiring an old timeout does not erase another error');
   });
-  console.log('Fullscreen start lifecycle passed: invalid saved-zone preflight cleanup, attempt ownership, known/unknown map changes, timeout draft/metadata and warning isolation.');
+
+  for(const adapter of ['dyson_spot_scrub','hass_dyson']) {
+    await run(`closed start: timely confirmation preserves dimensions (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await page.clock.install();await dimensions(zone);await acceptWithoutCleaning(context);await closeAccepted(context);
+      await page.clock.fastForward(10000);await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),false,'timely confirmation does not reopen a manually closed fullscreen');
+      assert.match(await card.locator('.requested').innerText(),/300\s*×\s*200\s*cm/,'confirmed cleaning retains its actual requested zone');
+      await page.clock.fastForward(22000);await frames(page);
+      assert.match(await card.locator('.requested').innerText(),/300\s*×\s*200\s*cm/,'the old deadline cannot retire a confirmed job');
+      assert.doesNotMatch(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/);
+    },adapter);
+
+    await run(`closed start: expiry cannot label later external cleaning (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await page.clock.install();await dimensions(zone);await acceptWithoutCleaning(context);await closeAccepted(context);
+      await page.clock.fastForward(31000);await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.pendingStart),false,'the original start confirmation window has expired');
+      assert.match(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/,'an unconfirmed closed start still reports its timeout');
+      await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),false,'external cleaning does not reopen the closed overlay');
+      assert.deepEqual({chips:await card.locator('.requested li').allTextContents(),
+        timeout:/not reported|not confirmed/.test(await card.locator('.header-notice-copy').innerText())},
+      {chips:[],timeout:false},'external cleaning must not inherit the expired zone chip or its warning');
+    },adapter);
+
+    await run(`closed start: timeout cleanup preserves unrelated feedback (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await page.clock.install();await dimensions(zone);await acceptWithoutCleaning(context);await closeAccepted(context);
+      await page.clock.fastForward(31000);await frames(page);
+      await page.evaluate(()=>{demo.card.message='Unrelated user-visible operation error';demo.card.error=true;demo.setScenario('vacuuming');});
+      await mapReady(page);
+      assert.equal(await page.evaluate(()=>demo.card.message),'Unrelated user-visible operation error','cleanup only owns the timeout message it created');
+      assert.equal(await page.evaluate(()=>demo.card.error),true,'unrelated error severity remains intact');
+      assert.equal(await card.locator('.requested li').count(),0,'unrelated feedback does not keep the expired dimensions alive');
+    },adapter);
+
+    await run(`closed start: an older deadline cannot retire a newer request (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await page.clock.install();await dimensions(zone);await acceptWithoutCleaning(context);await closeAccepted(context);
+      await page.clock.fastForward(15000);
+      // Re-enter the normal editor as in the other lifecycle scenarios. The new
+      // start uses its real UI and has its own thirty-second confirmation window.
+      await card.evaluate(card=>{card.zoneView=true;card.render();});await zoneReady(page);
+      await dimensions(zone,450,250);await zone.locator('[data-do="start"]').click();
+      await page.waitForFunction(()=>demo.card.pendingStart&&!demo.card.zonePlanner()?.sending);
+      await page.clock.fastForward(16000);await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.pendingStart),true,'the newer request is still inside its own deadline');
+      assert.match(await card.locator('.requested').innerText(),/450\s*×\s*250\s*cm/,'the older deadline cannot clear the new dimensions');
+      assert.doesNotMatch(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/,'the older deadline cannot warn about the newer request');
+      await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),false,'normal-card confirmation does not reopen fullscreen');
+      assert.match(await card.locator('.requested').innerText(),/450\s*×\s*250\s*cm/,'confirmation retains the newer request');
+    },adapter);
+
+    for(const change of ['map','config'])await run(`closed start: definite ${change} change retires attribution (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await page.clock.install();await dimensions(zone);await acceptWithoutCleaning(context);await closeAccepted(context);
+      await page.evaluate(change=>{
+        if(change==='map')demo.setMap(demo.maps[1].map_id);
+        else demo.card.setConfig({...demo.card.config,title:'Changed pending card context'});
+      },change);await frames(page);
+      await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),false,'a changed context cannot reopen the manually closed overlay');
+      assert.equal(await card.locator('.requested li').count(),0,'a changed context cannot confirm the old zone dimensions');
+      await page.clock.fastForward(31000);await frames(page);
+      assert.doesNotMatch(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/,'the cancelled old deadline cannot warn about another context');
+    },adapter);
+
+    await run(`closed start: missing map holds attribution until known-map recovery (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await page.clock.install();await dimensions(zone);await acceptWithoutCleaning(context);await closeAccepted(context);
+      await page.evaluate(()=>{
+        if(demo.adapter==='hass_dyson') {
+          window.closedStartMapState=structuredClone(demo.hass.states[demo.mapSensor]);
+          demo.hass.states[demo.mapSensor]={state:'unavailable',attributes:{}};
+        } else {
+          window.closedStartMapId=demo.hass.states[demo.entity].attributes.map_id;
+          delete demo.hass.states[demo.entity].attributes.map_id;
+        }
+        demo.hass.connected=false;demo.card.hass={...demo.hass};
+      });await frames(page);await page.clock.fastForward(10000);
+      assert.equal(await page.evaluate(()=>demo.card.pendingStart),true,'inconclusive reconnect telemetry retains the confirmation window');
+      assert.ok(await page.evaluate(()=>!!demo.card.requestedPlan?.zone),'a temporarily unknown map does not discard its requested zone');
+      await page.evaluate(()=>{
+        if(demo.adapter==='hass_dyson')demo.hass.states[demo.mapSensor]=closedStartMapState;
+        else demo.hass.states[demo.entity].attributes.map_id=closedStartMapId;
+        demo.hass.connected=true;demo.setScenario('vacuuming');
+      });await mapReady(page);
+      assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),false,'recovery does not reopen fullscreen');
+      assert.match(await card.locator('.requested').innerText(),/300\s*×\s*200\s*cm/,'same-map recovery confirms the original dimensions');
+      await page.clock.fastForward(22000);await frames(page);
+      assert.doesNotMatch(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/,'confirmed recovery retires the old timeout');
+    },adapter);
+  }
+  console.log('Fullscreen start lifecycle passed: invalid preflight cleanup, attempt ownership, map changes, timeout metadata/warnings, and closed-overlay deadlines for both map adapters.');
 } finally {
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));

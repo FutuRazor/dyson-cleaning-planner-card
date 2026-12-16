@@ -197,8 +197,13 @@ try {
   await close();await scenario('paused');assert.equal(await isOpen(),false,'manual close never reopens later in the same job');
   await scenario('ready');await card.evaluate(c=>{c.zoneView=true;c.render();});await zoneReady();await openZone();
   // Close while service success is still waiting for a real state confirmation.
+  await zone.evaluate(z=>{
+    const pixels=z.calibration.pixels_per_metre;
+    z.rect=[.15,.15,.15+3*pixels/z.width,.15+2*pixels/z.height];z.draw();
+  });
   await zone.locator('[data-do="start"]').click();await page.waitForFunction(()=>!demo.card.shadowRoot.querySelector('dyson-planner-zone#planning-panel-zones')?.sending);
   await closeZone();await scenario('vacuuming');await mapReady();assert.equal(await isOpen(),false,'late confirmation never reopens manually closed fullscreen');
+  assert.match(await card.locator('.requested').innerText(),/300\s*×\s*200\s*cm/,'confirmation within the deadline retains the requested zone after closing');
   await scenario('ready');await card.evaluate(c=>{c.zoneView=true;c.render();});await zoneReady();await openZone();
   const rejectedPlan=await zonePlan();
   await page.evaluate(()=>{demo.hass.callService=async(domain,service,data)=>{if(service==='clean_zone')throw new Error('Rejected fullscreen start');return realCallService(domain,service,data);};demo.card.hass={...demo.hass};});

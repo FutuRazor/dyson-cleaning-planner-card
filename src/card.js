@@ -576,6 +576,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       this.update(); return;
     }
     this.closeZoneFullscreen({focus:false});
+    this.failFullscreenStart(this._pendingFullscreenStart);
     this._fullscreenStartWarning=null;
     this.clearMobileScheduleViewport?.({discardReturn:true});
     if (this.config?.entity !== config.entity || (this.config?.integration ?? 'auto') !== (config.integration ?? 'auto')) {
@@ -623,6 +624,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   disconnectedCallback() {
     this.clearMobileScheduleViewport?.({discardReturn:true});
     this.closeZoneFullscreen({focus:false});
+    this.failFullscreenStart(this._pendingFullscreenStart);
     this._detachRevision = (this._detachRevision ?? 0) + 1;
     document.removeEventListener('pointerdown',this._mapOutside);
     this.cancelMapSwitch();
@@ -750,7 +752,11 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.model = this.getModel();
     if (this.adapter.resetDraftOnContextChange && this.initialized
       && this.draftContext !== this.adapter.roomContext(this._hass,this.config.entity,this.registry)) {
-      this.resetDraft(false); this.expanded.clear(); this.requestedPlan = null;
+      this.resetDraft(false); this.expanded.clear();
+      const start = this._pendingFullscreenStart;
+      // Missing map telemetry may change room discovery during reconnect, but
+      // must not discard the accepted zone plan while its context is inconclusive.
+      if (!start || this.requestedPlan!==start.plan || !this.fullscreenStartContextMatches(start)) this.requestedPlan = null;
     }
     if (this.zoneDraft?.calibration && String(this.adapter.mapId(this._hass,this.config.entity,this.registry)) !== String(this.zoneDraft.calibration.map_id)) {
       this.zoneDraft = null;
@@ -762,6 +768,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       return matches.length === 1 ? roomKey(matches[0]) : entity;
     });
     const reported = this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry);
+    this.reconcileFullscreenStartConfirmation(reported);
     this.retireFullscreenStartWarning(reported);
     if (reported.active || this.busy || this.pendingStart
         || (this._cleaningEstimate && this.adapter.estimateTelemetry?.(this._hass,this.config.entity)?.holdForDock)) this.clearSessionEnd();
@@ -1460,16 +1467,18 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       this.failFullscreenStart(attempt); return false;
     }
     if (attempt) attempt.settled=true;
+    if (this._pendingFullscreenStart && this._pendingFullscreenStart!==attempt) this.failFullscreenStart(this._pendingFullscreenStart);
     this.clearCleaningEstimate();
     const valid = dimensions && ['widthCm','heightCm'].every(key => Number.isFinite(dimensions[key]) && dimensions[key] > 0);
     const fullscreenWaiting = this.acceptFullscreenStart(attempt);
     this.zoneView = fullscreenWaiting; this.zoneDraft = fullscreenWaiting ? this.zonePlanner().snapshot() : null;
     this.requestedPlan = valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null; this.message = ''; this.error = false;
-    if (attempt) attempt.plan=this.requestedPlan;
+    if (attempt) { attempt.accepted=true; attempt.plan=this.requestedPlan; }
     this.clearPendingStart();
+    if (attempt) this.beginFullscreenStartConfirmation(attempt);
     if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
       this.pendingStart = true;
-      this._startTimer = setTimeout(() => {
+      if (!attempt) this._startTimer = setTimeout(() => {
         this.pendingStart = false;
         if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
           this.error = true;

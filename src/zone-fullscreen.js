@@ -188,22 +188,56 @@ export const zoneFullscreenCardMethods = {
     start.accepted = true;
     full.zone.note = '';
     full.zone.setFullscreenNotice(this.t('Starting clean'));
-    // Same confirmation window as the normal start path. This token only owns
-    // the presentation transition; it never sends or retries a robot action.
+    return true;
+  },
+  beginFullscreenStartConfirmation(start) {
+    if (this._pendingFullscreenStart && this._pendingFullscreenStart!==start) this.failFullscreenStart(this._pendingFullscreenStart);
+    this._pendingFullscreenStart=start;
+    // The accepted request owns its deadline even after the dialog closes.
+    // It only manages presentation and never sends or retries a robot action.
     start.timer = setTimeout(()=>{
-      if (this._zoneFullscreen!==full || full.start!==start) return;
-      this.failFullscreenStart(start); this.clearPendingStart(); this.zoneView=true;
+      if (this._pendingFullscreenStart!==start) return;
+      const ownsPlan = this.requestedPlan===start.plan;
+      const current = this.fullscreenStartContextMatches(start);
+      const inFullscreen = this._zoneFullscreen?.start===start;
+      this.failFullscreenStart(start);
+      if (!ownsPlan) return;
+      this.clearPendingStart();
+      if (!current) { this.update(); return; }
+      if (inFullscreen) this.zoneView=true;
       this.error=true;
       this.message=uiMessage('The start was sent, but the robot has not reported an active session. Check its status before trying again.');
       this._fullscreenStartWarning={start,message:this.message};
       this.render();
     },30000);
-    return true;
+  },
+  clearFullscreenStartConfirmation(start) {
+    clearTimeout(start?.timer);
+    if (this._pendingFullscreenStart===start) this._pendingFullscreenStart=null;
+  },
+  reconcileFullscreenStartConfirmation(view) {
+    const start = this._pendingFullscreenStart;
+    if (!start) return;
+    if (!this.fullscreenStartContextMatches(start)) {
+      const full = this._zoneFullscreen?.start===start ? this._zoneFullscreen : null;
+      this.failFullscreenStart(start); this.clearPendingStart();
+      if (full) full.failed=false;
+      return;
+    }
+    const mapId = this.fullscreenStartMapId();
+    if (this._hass?.connected!==false && view.live
+        && ['cleaning','paused'].includes(this._hass?.states?.[this.config.entity]?.state)
+        && (start.mapId===null || mapId===start.mapId)) {
+      start.confirmed=true;
+      this.clearFullscreenStartConfirmation(start);
+    }
   },
   failFullscreenStart(start = this._zoneFullscreen?.start) {
     const full = this._zoneFullscreen;
     if (!start) return false;
-    clearTimeout(start.timer); start.invalidated=true;
+    const ownsPending = this._pendingFullscreenStart===start && this.requestedPlan===start.plan;
+    this.clearFullscreenStartConfirmation(start); start.invalidated=true;
+    if (ownsPending) this.clearPendingStart();
     this.retireFullscreenStartPlan(start);
     // An old asynchronous preflight may finish after another attempt began.
     // Its cleanup must not release the newer editor lock or timer.
@@ -246,7 +280,7 @@ export const zoneFullscreenCardMethods = {
     if (!full) return;
     if (full.mode==='zone' && view==='session' && full.start?.accepted && full.start.confirmed
         && this.showSessionMap && this.model.cameraEntity) {
-      clearTimeout(full.start.timer); full.start=null;
+      this.clearFullscreenStartConfirmation(full.start); full.start=null;
       full.zone.setFullscreenPending(false); full.zone.setFullscreen(false); full.zone.setFullscreenNotice('');
       moveEditor(full.zone,()=>full.placeholder.replaceWith(full.zone));
       full.zone=null; full.placeholder=null; full.element=null; full.mode='session-opening';
@@ -302,7 +336,7 @@ export const zoneFullscreenCardMethods = {
     this._zoneFullscreen = null;
     const {dialog,zone,placeholder,overlays,element} = full, document = this.ownerDocument;
     const acceptedStart = full.start?.accepted;
-    clearTimeout(full.start?.timer);
+    if (!acceptedStart) this.clearFullscreenStartConfirmation(full.start);
     document.defaultView.removeEventListener('resize',full.resize);
     document.defaultView.visualViewport?.removeEventListener('resize',full.resize);
     document.defaultView.visualViewport?.removeEventListener('scroll',full.resize);
