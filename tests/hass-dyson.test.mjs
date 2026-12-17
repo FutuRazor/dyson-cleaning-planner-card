@@ -9,6 +9,64 @@ import { batchFixture } from './fixture.mjs';
 
 const request = f => ({ hass:f.hass, registry:f.registry, config:f.config, model:adapter.discover(f.hass,f.registry,f.config), context:adapter.roomContext(f.hass,f.entity,f.registry) });
 
+test('hass-dyson mid-job charging confirms cleaning without making return or faults positive', () => {
+  const f=hassDysonFixture(),vacuum=f.hass.states[f.entity];
+  vacuum.state='docked';vacuum.attributes.raw_state='FULL_CLEAN_CHARGING';
+  assert.equal(adapter.cleaningView(f.hass,f.entity,false,f.registry).live,true,'the existing charging session remains live');
+  assert.equal(adapter.confirmsCleaning(f.hass,f.entity,f.registry),true,'mid-job charging confirms the accepted request');
+  for(const [state,raw] of [['cleaning','FULL_CLEAN_RUNNING'],['paused','FULL_CLEAN_PAUSED'],['idle','FULL_CLEAN_CHARGING']]) {
+    vacuum.state=state;vacuum.attributes.raw_state=raw;
+    assert.equal(adapter.confirmsCleaning(f.hass,f.entity,f.registry),true,`${state}/${raw}`);
+  }
+  for(const state of ['returning','error','unknown','unavailable']) {
+    vacuum.state=state;vacuum.attributes.raw_state='FULL_CLEAN_CHARGING';
+    assert.equal(adapter.confirmsCleaning(f.hass,f.entity,f.registry),false,state);
+  }
+  for(const raw of ['FULL_CLEAN_FINISHED','FULL_CLEAN_ABORTED']) for(const state of ['cleaning','paused','docked']) {
+    vacuum.state=state;vacuum.attributes.raw_state=raw;
+    assert.equal(adapter.confirmsCleaning(f.hass,f.entity,f.registry),false,`${state}/${raw}`);
+  }
+  vacuum.state='docked';vacuum.attributes.raw_state='FULL_CLEAN_CHARGING';f.hass.connected=false;
+  assert.equal(adapter.confirmsCleaning(f.hass,f.entity,f.registry),false,'disconnected');
+  f.hass.connected=true;vacuum.attributes.restored=true;
+  assert.equal(adapter.confirmsCleaning(f.hass,f.entity,f.registry),false,'restored');
+});
+
+test('hass-dyson completion requires finished resting state or qualified inactive readiness', () => {
+  const f=hassDysonFixture(),vacuum=f.hass.states[f.entity];
+  for(const state of ['idle','docked']) {
+    vacuum.state=state;Object.assign(vacuum.attributes,{raw_state:'FULL_CLEAN_FINISHED',ready_to_start:false});
+    assert.equal(adapter.completedCleaning(f.hass,f.entity,f.registry),true,`${state}: finished job is distinct from permission to start`);
+    for(const raw of ['INACTIVE_CHARGED','INACTIVE_CHARGING','INACTIVE_DISCHARGING']) for(const dock of ['IDLE','DRYING_MOP']) for(const ready of [undefined,true]) {
+      Object.assign(vacuum.attributes,{raw_state:raw,ready_to_start:ready});f.hass.states[f.dock].state=dock;
+      assert.equal(adapter.completedCleaning(f.hass,f.entity,f.registry),true,`${state}/${raw}/${dock}/${ready}`);
+    }
+  }
+  for(const state of ['cleaning','paused','returning','error','unknown','unavailable']) {
+    vacuum.state=state;vacuum.attributes.raw_state='FULL_CLEAN_FINISHED';
+    assert.equal(adapter.completedCleaning(f.hass,f.entity,f.registry),false,state);
+  }
+});
+
+test('hass-dyson temporary idle, mid-job charging and unknown readiness do not finish a tracked job', () => {
+  const f=hassDysonFixture(),vacuum=f.hass.states[f.entity];
+  for(const state of ['idle','docked']) for(const raw of ['FULL_CLEAN_RUNNING','FULL_CLEAN_CHARGING','FULL_CLEAN_NEEDS_CHARGE','FULL_CLEAN_ABORTED','MAPPING_RUNNING','unknown',undefined]) {
+    vacuum.state=state;Object.assign(vacuum.attributes,{raw_state:raw,ready_to_start:true});
+    assert.equal(adapter.completedCleaning(f.hass,f.entity,f.registry),false,`${state}/${raw}`);
+  }
+  Object.assign(vacuum.attributes,{raw_state:'INACTIVE_CHARGING',ready_to_start:true});
+  for(const dock of ['WASHING_MOP','COLLECTING_DUST','unknown','unavailable','OTHER']) {
+    f.hass.states[f.dock].state=dock;
+    assert.equal(adapter.completedCleaning(f.hass,f.entity,f.registry),false,dock);
+  }
+  f.hass.states[f.dock].state='IDLE';vacuum.attributes.ready_to_start=false;
+  assert.equal(adapter.completedCleaning(f.hass,f.entity,f.registry),false,'explicit readiness veto');
+  vacuum.attributes.ready_to_start=true;f.hass.connected=false;
+  assert.equal(adapter.completedCleaning(f.hass,f.entity,f.registry),false,'disconnected');
+  f.hass.connected=true;vacuum.attributes.restored=true;
+  assert.equal(adapter.completedCleaning(f.hass,f.entity,f.registry),false,'restored');
+});
+
 test('automatic initial choice prefers Spot+Scrub; configured offline robot and explicit choice remain authoritative', () => {
   const f = hassDysonFixture(), spot = batchFixture(), registry = [...f.registry,...spot.registry];
   const hass = {...f.hass,entities:Object.fromEntries(registry.map(e=>[e.entity_id,e]))};

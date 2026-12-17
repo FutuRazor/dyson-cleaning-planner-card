@@ -251,6 +251,20 @@ function startBlockReason(hass, entity, registry = []) {
   if (!['INACTIVE_CHARGED','INACTIVE_CHARGING','INACTIVE_DISCHARGING'].includes(raw)) return 'Waiting for the robot to be ready';
   return ['docked','idle'].includes(state.state) ? null : 'Waiting for the robot to be ready';
 }
+function confirmsCleaning(hass, entity) {
+  const state = hass?.states?.[entity];
+  if (hass?.connected === false || !available(state)
+      || ['FULL_CLEAN_FINISHED','FULL_CLEAN_ABORTED'].includes(state.attributes?.raw_state)) return false;
+  return spotScrubAdapter.confirmsCleaning(hass,entity)
+    || (['idle','docked'].includes(state.state) && state.attributes?.raw_state === 'FULL_CLEAN_CHARGING');
+}
+function completedCleaning(hass, entity, registry = []) {
+  const state = hass?.states?.[entity];
+  if (hass?.connected === false || !available(state) || !['idle','docked'].includes(state.state)) return false;
+  // A finished job is distinct from permission to start another. Otherwise use
+  // the existing explicit inactive/raw/dock facts, including legacy readiness.
+  return state.attributes?.raw_state === 'FULL_CLEAN_FINISHED' || !startBlockReason(hass,entity,registry);
+}
 function cleaningView(hass, entity, pendingStart = false, registry = []) {
   // A finished job can still be returning to the dock. Keep that session
   // visible, but never use its old completion telemetry to confirm a new Start.
@@ -645,7 +659,7 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
   defaultEntity:hass => vacuumEntries(Object.values(hass.entities ?? {}))[0]?.entity_id ?? '',
   roomSelectionState:() => 'off', hasRoomList:() => true,
   roomActionAvailable:(hass, start) => !!hass?.services?.[DOMAIN]?.[start ? 'start_zone_clean' : 'set_room_cleaning_modes'],
-  startBlockReason, cleaningView, robotTelemetry, canControl, controlCleaning, consumableStatus,
+  startBlockReason, cleaningView, confirmsCleaning, completedCleaning, robotTelemetry, canControl, controlCleaning, consumableStatus,
   batteryStatus:spotScrubAdapter.batteryStatus,
   activityStatus:(hass, entity, pendingStart, registry = []) => {
     if (hass?.connected === false || !available(hass?.states?.[entity])) return { text:'Robot unavailable', icon:'mdi:alert-circle-outline', drying:false };

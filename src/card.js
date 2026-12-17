@@ -1,4 +1,8 @@
 import { sessionEstimateCardMethods } from './session-estimate.js';
+import { roomLayoutStyles, roomLayoutCardMethods } from './room-layout.js';
+import { planningHeightStyles, planningHeightCardMethods } from './planning-height.js';
+import { manualHeightStyles, manualHeightCardMethods } from './manual-height.js';
+import { zoneFullscreenStyles, zoneFullscreenCardMethods } from './zone-fullscreen.js';
 import { zoneDimensionText } from './zone-geometry.js';
 import { resolveLanguage, translate, uiMessage, UiError } from './localize.js';
 import { STATUS_BAR_ITEMS, available, escapeHtml, normalizeConfig } from './core.js';
@@ -160,7 +164,7 @@ header,.station-rows{--hud-red:var(--error-color,#db4437);--hud-blue:var(--blue-
 
 .mode-spacer{display:none}
 :host([data-theme=modern]) .pick input{position:absolute;width:1px;height:1px;opacity:0}
-.selection-circle{display:flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;border:2px solid var(--dp-muted);border-radius:50%;font-weight:650;color:var(--primary-text-color)}
+.selection-circle,.room-marker-measure{display:flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;border:2px solid var(--dp-muted);border-radius:50%;font-weight:650;color:var(--primary-text-color)}
 .selection-circle{background:var(--dp-bg)}
 .selected .selection-circle{border:3px solid var(--room-color);color:var(--primary-text-color)}
 .selected[data-room-split] .selection-circle{border-color:transparent;background:linear-gradient(var(--dp-bg),var(--dp-bg)) padding-box,var(--room-ring) border-box}
@@ -214,12 +218,12 @@ header,.station-rows{--hud-red:var(--error-color,#db4437);--hud-blue:var(--blue-
 @container (min-width:480px) and (max-width:620px){
   :host([data-theme=modern]) .room-head{padding:8px;gap:4px}
   :host([data-theme=modern]) .pick{gap:8px}
-  :host([data-theme=modern]) .selection-circle{width:28px;height:28px}
+  :host([data-theme=modern]) .selection-circle,:host([data-theme=modern]) .room-marker-measure{width:28px;height:28px}
   :host([data-theme=modern]) .room-settings-toggle{padding:0;min-height:44px}
 }
 @container(min-width:480px){
-  :host([data-theme=modern]) .modern-rooms{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);column-gap:18px;row-gap:0;grid-template-rows:repeat(var(--room-count),max-content) minmax(0,1fr);align-items:start}
-  :host([data-theme=modern]) .modern-rooms:not(:has(.room.open)){grid-template-columns:1fr}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout){display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);column-gap:18px;row-gap:0;grid-template-rows:repeat(var(--room-count),max-content) minmax(0,1fr);align-items:start}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):not(:has(.room.open)){grid-template-columns:1fr}
   :host([data-theme=modern]) .modern-rooms .room{display:contents}
   :host([data-theme=modern]) .modern-rooms .room-head{grid-column:1;grid-row:var(--room-row);margin-bottom:10px;border:1px solid var(--dp-line);border-radius:16px;background:var(--dp-modern-surface)}
   :host([data-theme=modern]) .modern-rooms .room:last-child .room-head{margin-bottom:0}
@@ -234,17 +238,24 @@ header,.station-rows{--hud-red:var(--error-color,#db4437);--hud-blue:var(--blue-
 }
 
 /* Compact only the tiles, not their 10px gaps, when five or more rooms are shown. */
-:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)) .room-head{min-height:52px;padding-block:3px}
-:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)) .name{margin-bottom:2px;line-height:1.2}
-:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)) .summary{line-height:1.25}
+:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5),>.room-list>.room:nth-child(5)) .room-head{min-height:52px;padding-block:3px}
+:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5),>.room-list>.room:nth-child(5)) .name{margin-bottom:2px;line-height:1.2}
+:host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5),>.room-list>.room:nth-child(5)) .summary{line-height:1.25}
 
 @container(min-width:480px){
   /* With exactly five rooms, share the settings height equally between tiles. */
-  :host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open){grid-template-rows:repeat(5,minmax(52px,1fr));row-gap:10px}
-  :host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .room-head{margin-bottom:0;align-self:stretch}
-  :host([data-theme=modern]) .modern-rooms:has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .fields{grid-row:1 / span 5}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open){grid-template-rows:repeat(5,minmax(52px,1fr));row-gap:10px}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .room-head{margin-bottom:0;align-self:stretch}
+  :host([data-theme=modern]) .modern-rooms:not(.wide-room-layout):has(>.room:nth-child(5)):not(:has(>.room:nth-child(6))):has(.room.open) .fields{grid-row:1 / span 5}
+}
+@container(max-width:479.99px){
+  :host([data-theme=modern]:not([fixed-height])) .session:not(:has(.requested>li)):not(.has-countdown){display:none}
 }
 
+${roomLayoutStyles}
+${planningHeightStyles}
+${manualHeightStyles}
+${zoneFullscreenStyles}
 `;
 
 const registryRefreshEvents = new EventTarget();
@@ -331,6 +342,7 @@ class DysonRegistryElement extends HTMLElement {
     } finally { this._loadingRegistry = false; this.update?.(); }
   }
   paint(html, view = null) {
+    this.prepareFullscreenPaint?.(view);
     if (html === this._html) return;
     cancelAnimationFrame(this._plannerScrollFrame);
     cancelAnimationFrame(this._scheduleScrollFrame);
@@ -340,7 +352,18 @@ class DysonRegistryElement extends HTMLElement {
     const previous = this.shadowRoot.querySelector('.planner-content');
     const keepPlanner = view === 'planner' && this._paintedView === 'planner' && previous;
     const keepSchedules = view === 'schedules' && this._paintedView === 'schedules' && previous;
-    const keptZone = view === 'zone' && this._paintedView === 'zone' && previous?.querySelector('dyson-planner-zone');
+    const keepPlanningFrame = previous && ['planner','schedules','zone','session'].includes(view)
+      && ['planner','schedules','zone','session'].includes(this._paintedView)
+      && (this._zoneFullscreen || this.matchesWidePlanningLayout?.() || this.matchesManualHeightLayout?.());
+    const keptZone = view === 'zone' && this._paintedView === 'zone' && (this._zoneFullscreen?.zone ?? previous?.querySelector('#planning-panel-zones'));
+    const keptMap = view === 'session' && this._paintedView === 'session'
+      && this.showSessionMap && previous?.querySelector('.map-section');
+    const keptView = keptZone || keptMap;
+    const keptAnchor = keptZone && this._zoneFullscreen ? this._zoneFullscreen.placeholder : keptView;
+    const manualPlanner = this.matchesManualHeightLayout?.();
+    const roomScroll = keepPlanner || (manualPlanner && this._paintedView==='planner')
+      ? this.captureRoomPlannerScroll?.() : manualPlanner ? this._roomPlannerScroll ?? null : null;
+    this._roomPlannerScroll = roomScroll;
     const scrollTop = keepPlanner || keptZone ? previous.scrollTop : 0;
     const active = this.shadowRoot.activeElement;
     const focused = active?.dataset.focus;
@@ -348,21 +371,36 @@ class DysonRegistryElement extends HTMLElement {
     this._html = html;
     this._paintedView = view;
     this._paintedScheduleDialog = dialog;
-    if (keepPlanner || keepSchedules || keptZone || keepScheduleDialog) {
+    if (keepPlanner || keepSchedules || keepPlanningFrame || keptView || keepScheduleDialog) {
       // Retain HA's mounted card/slot for local planning updates.
       // Recreating its asynchronous Lit slot briefly removes all measurable
       // content and makes schedule menu positioning close a just-opened menu.
       const template = document.createElement('template');
       template.innerHTML = html;
       const incoming = template.content.querySelector('.planner-content');
-      if (keptZone) {
-        // Header/menu updates must not disconnect the frozen zone component.
-        // Keep it in place and replace only its surrounding siblings.
-        for (const node of [...previous.childNodes]) if (node !== keptZone) node.remove();
-        let beforeZone = true;
+      if (keptView) {
+        // Retain frozen zones and live image polling when surrounding controls
+        // change. Moving either component would invoke its disconnect cleanup.
+        const incomingView = incoming.querySelector(keptZone ? 'dyson-planner-zone' : '.map-section');
+        if (keptMap) {
+          const map = keptMap.querySelector(':scope > dyson-planner-map');
+          const incomingMap = incomingView?.querySelector(':scope > dyson-planner-map');
+          if (map && incomingMap) {
+            // Reconcile theme/language labels without moving the live map or
+            // replacing its wrapper's current manual-height state.
+            for (const node of [...keptMap.childNodes]) if (node !== map) node.remove();
+            let beforeMap = true;
+            for (const node of [...incomingView.childNodes]) {
+              if (node === incomingMap) { beforeMap = false; continue; }
+              if (beforeMap) keptMap.insertBefore(node,map); else keptMap.append(node);
+            }
+          }
+        }
+        for (const node of [...previous.childNodes]) if (node !== keptAnchor) node.remove();
+        let beforeView = true;
         for (const node of [...incoming.childNodes]) {
-          if (node.nodeName === 'DYSON-PLANNER-ZONE') { beforeZone = false; continue; }
-          if (beforeZone) previous.insertBefore(node,keptZone);
+          if (node === incomingView) { beforeView = false; continue; }
+          if (beforeView) previous.insertBefore(node,keptAnchor);
           else previous.append(node);
         }
       } else previous.replaceChildren(...incoming.childNodes);
@@ -410,16 +448,25 @@ class DysonRegistryElement extends HTMLElement {
       this.shadowRoot.innerHTML = html;
       this._paintedScheduleHtml = this.shadowRoot.querySelector('.schedule-overlay')?.outerHTML ?? null;
     }
-    if (focused) {
+    this.syncZoneFullscreen?.();
+    const restoreFocus = () => {
+      if (!focused) return;
       const next = Array.from(this.shadowRoot.querySelectorAll('[data-focus]')).find(e => e.dataset.focus === focused);
-      if (keepScheduleDialog || keepPlanner || keptZone || view === 'schedules') next?.focus({ preventScroll: true });
+      if (keepScheduleDialog || keepPlanner || keepPlanningFrame || keptZone || view === 'schedules') next?.focus({ preventScroll: true });
       else next?.focus();
       if (selection) next?.setSelectionRange(...selection);
-    }
+    };
+    // Wide rooms and manual-height wrappers move controls during assembly.
+    // Restore focus only after those moves have finished.
+    if (view === 'planner') this._restorePlannerFocus = restoreFocus;
+    else restoreFocus();
     if (keepPlanner || keptZone) {
-      previous.scrollTop = scrollTop;
+      if (!(keepPlanner && this.matchesManualHeightLayout?.())) previous.scrollTop = scrollTop;
       this._plannerScrollFrame = requestAnimationFrame(() => {
-        if (previous.isConnected && this._paintedView === view) previous.scrollTop = scrollTop;
+        if (previous.isConnected && this._paintedView === view && !(keepPlanner && this.matchesManualHeightLayout?.())) previous.scrollTop = scrollTop;
+        if (previous.isConnected && this._paintedView === 'planner') {
+          this.restoreRoomPlannerScroll?.(roomScroll); this.positionModernPointer?.();
+        }
       });
     }
     this.updateScheduleDialog?.();
@@ -444,7 +491,26 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     };
 
     this.shadowRoot.addEventListener('planner-notice', () => this.updateHeaderNotice());
-    this.shadowRoot.addEventListener('zone-started', event => this.zoneStarted(event.detail));
+    this.shadowRoot.addEventListener('planner-layout', () => this.queueManualHeightLayout());
+    this.shadowRoot.addEventListener('zone-started', event => this.zoneStarted(event.detail,event.detail.fullscreenStart ?? null));
+    this.shadowRoot.addEventListener('zone-starting', event => {
+      if (event.target!==this.zonePlanner()) return;
+      const attempt=this.armFullscreenStart();
+      event.detail.fullscreenStart=attempt ?? null;
+      // The command outlives its editor if robot activity replaces that view.
+      event.detail.complete=dimensions=>attempt ? this.zoneStarted(dimensions,attempt) : false;
+      event.detail.reject=error=>attempt ? this.zoneStartFailed(error,attempt) : false;
+    });
+    this.shadowRoot.addEventListener('zone-start-failed', event => {
+      if (event.target===this.zonePlanner()) this.failFullscreenStart(event.detail?.fullscreenStart ?? null);
+    });
+    this.shadowRoot.addEventListener('session-fullscreen', event => {
+      if (event.target===this.shadowRoot.querySelector('dyson-planner-map')) this.openSessionFullscreen();
+    });
+    this.shadowRoot.addEventListener('zone-fullscreen', event => {
+      if (event.target !== this.zonePlanner()) return;
+      if (event.detail?.open) this.openZoneFullscreen(); else this.closeZoneFullscreen();
+    });
     this.shadowRoot.addEventListener('zone-schedule-create', event => this.openHaZoneSchedule(undefined,event.detail));
     this.shadowRoot.addEventListener('zone-library-open',()=>this.openSavedZones());
     this.shadowRoot.addEventListener('zone-editor-change', event => {
@@ -503,6 +569,22 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       // Keep the configuration identity used by in-flight save/start requests.
       this.config.language = normalized.language; this.update(); return;
     }
+    const layoutKeys = ['language','grid_options','layout_options','map_selector_style','excluded_maps','map_order'];
+    const withoutLayout = value => JSON.stringify({...value,...Object.fromEntries(layoutKeys.map(key=>[key,undefined]))});
+    if (this.config?.theme==='modern' && withoutLayout(this.config)===withoutLayout(normalized)) {
+      // HA sizing and map navigation are presentation only. Keep draft/operation identity.
+      for (const key of layoutKeys) {
+        if (normalized[key]===undefined) delete this.config[key]; else this.config[key]=normalized[key];
+      }
+      const rows = normalized.grid_options?.rows ?? normalized.layout_options?.grid_rows;
+      this.toggleAttribute('fixed-height',typeof rows==='number' && Number.isFinite(rows) && rows>0);
+      this.update(); return;
+    }
+    this.closeZoneFullscreen({focus:false});
+    this.failFullscreenStart(this._zoneStart);
+    this.retireRoomPlan();
+    this._fullscreenStartWarning=null;
+    this.clearMobileScheduleViewport?.({discardReturn:true});
     if (this.config?.entity !== config.entity || (this.config?.integration ?? 'auto') !== (config.integration ?? 'auto')) {
       this.clearSessionEnd(); this.clearCleaningEstimate();
       this.clearPendingStart(); this.requestedPlan = null; this.sessionObserved = false;
@@ -530,7 +612,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._previewChanged ??= () => this.update();
     this._previewDialog?.addEventListener(previewViewChanged, this._previewChanged);
     super.connectedCallback();
-    this._modernObserver ??= new ResizeObserver(() => { this.positionModernPointer(); this.updateScheduleListLayout(); });
+    this._modernObserver ??= new ResizeObserver(() => { this.updateRoomPlannerLayout(); this.positionModernPointer(); this.refreshPlanningHeightLayout(); });
     this._modernObserver.observe(this);
     this.update();
     clearInterval(this._dockTimer);
@@ -546,6 +628,10 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     }, 1000);
   }
   disconnectedCallback() {
+    this.clearMobileScheduleViewport?.({discardReturn:true});
+    this.closeZoneFullscreen({focus:false});
+    this.failFullscreenStart(this._zoneStart);
+    this.clearRoomStart();
     this._detachRevision = (this._detachRevision ?? 0) + 1;
     document.removeEventListener('pointerdown',this._mapOutside);
     this.cancelMapSwitch();
@@ -556,6 +642,9 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._previewDialog?.removeEventListener(previewViewChanged, this._previewChanged);
     this._previewDialog = null;
     this._modernObserver?.disconnect();
+    this._roomLayoutObserver?.disconnect();
+    this.clearManualHeightLayout();
+    this.clearPlanningHeightLayout();
     clearInterval(this._dockTimer);
     super.disconnectedCallback(); this.clearPendingStart(); this.clearSessionEnd();
   }
@@ -569,6 +658,8 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._sessionEndTimer = setTimeout(() => {
       this._sessionEndTimer = null;
       if (!this.isConnected || this.config.entity !== entity || this.busy || this.pendingStart || this.view.active) return;
+      if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
+      this.clearRoomStart();
       this.requestedPlan = null; this.sessionObserved = false;
       this.clearCleaningEstimate();
       this.render();
@@ -580,6 +671,44 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       return { active: true, live: true, simulated: true };
     }
     return view;
+  }
+  isReportedCleaning(view, entity = this.config.entity) {
+    if (this._hass?.connected===false) return false;
+    if (this.adapter.confirmsCleaning) return this.adapter.confirmsCleaning(this._hass,entity,this.registry);
+    return this._hass?.connected!==false && view?.live===true
+      && ['cleaning','paused'].includes(this._hass?.states?.[entity]?.state);
+  }
+  observeLocalPlanCompletion(start, view) {
+    const cleaning = this.isReportedCleaning(view);
+    const observed = start.confirmed || start.activityObserved;
+    const returning = view.returning===true || this._hass?.states?.[this.config.entity]?.state==='returning';
+    // A resumed clean ends the preceding return/station phase. Unexplained
+    // brief idle gaps still use the ordinary five-second grace.
+    if (cleaning && this._hass?.states?.[this.config.entity]?.state==='cleaning') start.returnObserved=false;
+    else if (observed && returning) start.returnObserved=true;
+    if (cleaning) start.activityObserved=true;
+    return !!(start.accepted && observed && start.returnObserved && this.requestedPlan===start.plan
+      && this.adapter.completedCleaning?.(this._hass,this.config.entity,this.registry));
+  }
+  clearRoomStart(start = this._roomStart) {
+    if (!start) return;
+    start.invalidated=true;
+    if (this._roomStart===start) this._roomStart=null;
+  }
+  retireRoomPlan(start = this._roomStart) {
+    if (!start) return;
+    const owned = this._roomStart===start && this.requestedPlan===start.plan;
+    this.clearRoomStart(start);
+    if (!owned) return;
+    this.requestedPlan=null; this.clearPendingStart(); this.clearSessionEnd();
+    this.clearCleaningEstimate(); this.sessionObserved=false;
+    if (this.message===start.progress) this.message='';
+  }
+  reconcileRoomStart(view) {
+    const start = this._roomStart;
+    if (!start) return;
+    if (this.requestedPlan!==start.plan || !this.fullscreenStartContextMatches(start)
+        || this.observeLocalPlanCompletion(start,view)) this.retireRoomPlan(start);
   }
   get showSessionMap() { return this.config?.show_camera && this.adapter.supportsSessionMap !== false; }
   getCardSize() { return this.view.active ? (this.showSessionMap ? 9 : 5) : 3 + (this.model?.rooms.length ?? 3); }
@@ -670,7 +799,12 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.model = this.getModel();
     if (this.adapter.resetDraftOnContextChange && this.initialized
       && this.draftContext !== this.adapter.roomContext(this._hass,this.config.entity,this.registry)) {
-      this.resetDraft(false); this.expanded.clear(); this.requestedPlan = null;
+      this.retireRoomPlan();
+      this.resetDraft(false); this.expanded.clear();
+      const start = this._zoneStart;
+      // Missing map telemetry may change room discovery during reconnect, but
+      // must not discard the accepted zone plan while its context is inconclusive.
+      if (!start || this.requestedPlan!==start.plan || !this.fullscreenStartContextMatches(start)) this.requestedPlan = null;
     }
     if (this.zoneDraft?.calibration && String(this.adapter.mapId(this._hass,this.config.entity,this.registry)) !== String(this.zoneDraft.calibration.map_id)) {
       this.zoneDraft = null;
@@ -682,9 +816,12 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       return matches.length === 1 ? roomKey(matches[0]) : entity;
     });
     const reported = this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry);
+    this.reconcileFullscreenStartConfirmation(reported);
+    this.reconcileRoomStart(reported);
+    this.retireFullscreenStartWarning(reported);
     if (reported.active || this.busy || this.pendingStart
         || (this._cleaningEstimate && this.adapter.estimateTelemetry?.(this._hass,this.config.entity)?.holdForDock)) this.clearSessionEnd();
-    if (reported.live) {
+    if (this.isReportedCleaning(reported)) {
       this.clearPendingStart(); this.sessionObserved = true;
     } else if (!reported.active && !this.busy && !this.pendingStart && (this.sessionObserved || this._cleaningEstimate)
         && !(this._cleaningEstimate && this.adapter.estimateTelemetry?.(this._hass,this.config.entity)?.holdForDock)) {
@@ -796,10 +933,10 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     if (['zones','rooms','schedules'].includes(el.dataset.action) && !this.view.active) {
       if (el.dataset.action === 'zones' && !this.supportsZone) return;
       if (el.dataset.action === 'schedules' && !this.getScheduleState().supported) return;
-      const zone = this.shadowRoot.querySelector('dyson-planner-zone');
+      const zone = this.zonePlanner();
       if (zone?.sending) return;
       if (zone) this.zoneDraft = zone.snapshot();
-      this.zoneView = el.dataset.action === 'zones'; this.schedulesView = el.dataset.action === 'schedules'; this.requestedPlan = null; this.render(); return;
+      this.zoneView = el.dataset.action === 'zones'; this.schedulesView = el.dataset.action === 'schedules'; this.retireRoomPlan(); this.requestedPlan = null; this.render(); return;
     }
     if (el.dataset.control) { this.control(el.dataset.control); return; }
     if (this.view.active) return;
@@ -818,11 +955,15 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   async start() {
     if (this._mapRequest) return;
     if (this._previewDialog || this.busy || this.view.active || !this.isConnected) return;
+    if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
+    this.retireRoomPlan();
     this.clearSessionEnd();
     this.clearCleaningEstimate();
+    this.sessionObserved = false;
     this.busy = true; this.error = false;
     const config = this.config, context = this.draftContext;
     const detachRevision = this._detachRevision ?? 0;
+    let request;
     try {
       if (this.registryError) throw new UiError(this.registryError);
       const model = this.getModel();
@@ -836,43 +977,51 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
         const room = model.rooms.find(candidate => roomKey(candidate) === entity);
         return { entity_id: room?.entity, room_id: room?.roomId, name: room?.name ?? entity };
       }) };
-      this.message = this.adapter.roomStartMessage ?? 'Start clean'; this.render();
+      request=this._roomStart={config,entity:config.entity,adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),
+        detach:detachRevision,plan:this.requestedPlan,accepted:false,progress:this.adapter.roomStartMessage ?? 'Start clean'};
+      this.message = request.progress; this.render();
       const plan = await this.adapter.sendRoomDraft({ hass: this._hass, model, config, selected: submitted.selected, draft: submitted.settings,
         planningDraft:submitted.planning, start: true, context, registry:this.registry,
         getCurrent:() => ({ hass:this._hass, registry:this.registry, config:this.config,
-          active:this.isConnected && !this._previewDialog && (this._detachRevision ?? 0) === detachRevision }) });
-      if (this.config !== config || !this.isConnected) return;
+          active:this.isConnected && !this._previewDialog && (this._detachRevision ?? 0) === detachRevision
+            && this._roomStart===request && !request.invalidated }) });
+      if (this.config !== config || !this.isConnected || this._roomStart!==request || request.invalidated
+          || this.requestedPlan!==request.plan) return;
       if (context !== this.adapter.roomContext(this._hass, config.entity, this.registry)) {
         // The command may already be accepted; clear only its stale presentation.
-        this.message = '';
-        this.clearPendingStart(); this.clearSessionEnd();
-        this.requestedPlan = null; this.sessionObserved = false;
+        this.retireRoomPlan(request);
         return;
       }
       this._submittedReadback = this.captureSubmittedReadback(model, submitted);
       this.settingDraft = {}; this.planningDraft = {};
-      this.requestedPlan = plan;
-      this.beginCleaningEstimate(estimateMinutes);
-      this.sessionObserved = this.adapter.cleaningView(this._hass, config.entity, false, this.registry).live;
-      if (!this.sessionObserved) {
+      this.requestedPlan = request.plan = plan; request.accepted=true;
+      const reported = this.adapter.cleaningView(this._hass,config.entity,false,this.registry);
+      this.reconcileRoomStart(reported);
+      if (this._roomStart===request) this.beginCleaningEstimate(estimateMinutes);
+      if (this._roomStart===request) this.sessionObserved ||= this.isReportedCleaning(reported,config.entity);
+      if (this._roomStart===request && !this.sessionObserved) {
         this.pendingStart = true;
         this._startTimer = setTimeout(() => {
+          if (this._roomStart!==request || this.requestedPlan!==request.plan) return;
           this.pendingStart = false;
-          if (!this.adapter.cleaningView(this._hass, config.entity, false, this.registry).active) {
-            this.requestedPlan = null; this.clearCleaningEstimate(); this.error = true;
+          if (!this.sessionObserved && !this.isReportedCleaning(this.adapter.cleaningView(this._hass, config.entity, false, this.registry),config.entity)) {
+            this.retireRoomPlan(request); this.error = true;
             this.message = 'The start was sent, but the robot has not reported an active session. Check its status before trying again.';
           }
           this.update();
         }, 30000);
       }
-      this.message = '';
+      if (this.message===request.progress) this.message = '';
       this.dirty = true;
       // Retain the submitted room order without warning about its own readback.
       this._draftSubmitted = true;
       this.baseline = this.liveSignature();
       this.reconcileSubmittedReadback();
     } catch (error) {
-      if (!this.adapter.cleaningView(this._hass, config.entity, false, this.registry).active) this.requestedPlan = null;
+      if (request && (this._roomStart!==request || request.invalidated)) return;
+      if (!this.adapter.cleaningView(this._hass, config.entity, false, this.registry).active) {
+        if (request) this.retireRoomPlan(request); else this.requestedPlan = null;
+      } else this.clearRoomStart(request);
       this.error = true;
       if (this.config === config) this.message = uiMessage('{error} No automatic retry will be made.', { error });
     } finally { this.busy = false; this.render(); }
@@ -1184,10 +1333,13 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const root = this.shadowRoot;
     const overlay = root.querySelector('.header-notice');
     if (!overlay) return;
-    const child = root.querySelector('dyson-planner-zone, dyson-planner-map');
+    const child = this.zonePlanner() ?? root.querySelector('dyson-planner-map');
     const text = this.t(this.message) || child?.headerMessage || this._activityNotice || this._plannerNotice || '';
     if (text !== this._noticeText) { this._noticeText = text; this._dismissedNotice = ''; }
     const faultOpen = root.querySelector('.header-fault')?.hidden === false;
+    this.updateFullscreenNotice(this.t(this.message)
+      || (faultOpen ? root.querySelector('.header-fault-copy')?.textContent : '')
+      || (this._zoneFullscreen?.mode==='session' ? child?.headerMessage : '') || this._activityNotice || '', !!this.error || faultOpen);
     const open = !!text && text !== this._dismissedNotice && !faultOpen;
     overlay.hidden = !open;
     overlay.classList.toggle('error', !!this.message && !!this.error);
@@ -1318,16 +1470,21 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       button.title = supported ? button.dataset.control === 'skip_current_room' ? this.t('Skip current room') : ''
         : this.t('This action is not available in the current robot state.');
     }
-    root.querySelector('dyson-planner-map')?.setOptions(this._hass, this.model.cameraEntity, this.mapRotation, view.live, this.language, this.adapter);
+    root.querySelector('dyson-planner-map')?.setOptions(this._hass, this.model.cameraEntity, this.mapRotation, view.live || view.returning === true, this.language, this.adapter);
+    root.querySelector('dyson-planner-map')?.setFullscreenAvailable(this.config.theme==='modern' && !this._previewDialog && !!this.model.cameraEntity);
+    this.syncZoneFullscreen();
+    this.updatePlanningHeightLayout(styles);
   }
   positionModernPointer() {
     if (this.config?.theme !== 'modern') return;
     const scope = this.scheduleDialog ? this.shadowRoot.querySelector('.schedule-room-list') : this.shadowRoot.querySelector('.modern-rooms');
-    const panel = scope?.querySelector('.fields:not([hidden])');
+    const panel = scope?.querySelector(scope.classList.contains('wide-room-layout') ? '.room-panels>.fields:not([hidden])' : '.fields:not([hidden])');
     const head = scope?.querySelector('.room.open .room-head');
     if (!panel || !head) return;
     const target = head.getBoundingClientRect(), bounds = panel.getBoundingClientRect();
-    panel.style.setProperty('--pointer-y', `${target.top + target.height / 2 - bounds.top}px`);
+    const list = (scope.classList.contains('manual-room-layout') ? this.manualHeightScroller() : scope.querySelector('.room-list'))?.getBoundingClientRect();
+    panel.toggleAttribute('data-pointer-hidden', !!list && (target.bottom <= list.top + 2 || target.top >= list.bottom - 2));
+    panel.style.setProperty('--pointer-y', `${Math.max(10,Math.min(bounds.height - 10,target.top + target.height / 2 - bounds.top))}px`);
     const fields = [...panel.children].filter(el => !el.classList.contains('mode-spacer'));
     fields.forEach(el => el.style.removeProperty('--field-shift'));
     const spacer = panel.querySelector('.mode-spacer');
@@ -1363,23 +1520,37 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const index = options.indexOf(value);
     return `<div class="modern-control">${scope === 'planning' ? '' : `<label class="field-label" for="${slider}">${label}</label>`}<div class="stepped-slider ${blocked ? 'disabled' : ''} ${field.alwaysWrite && !valid ? 'unset' : ''}"><div class="slider-ticks" aria-hidden="true">${options.map((_, i) => `<span class="slider-tick" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}"></span>`).join('')}</div><input id="${slider}" type="range" min="0" max="${options.length - 1}" step="1" value="${Math.max(0, index)}" aria-label="${h(name)}" aria-valuetext="${this.ht(valid ? value : unknown)}" ${attrs} data-focus="${focus}" ${blocked || options.length < 2 ? 'disabled' : ''}></div><div class="slider-options" style="--options:${options.length}">${options.map((option, i) => `<button ${attrs} data-option="${h(option)}" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}" data-focus="${focus}-${i}" aria-pressed="${value === option}" ${disabled ? 'disabled' : ''}>${this.ht(option)}</button>`).join('')}</div>${!valid ? `<span class="badge">${this.ht(unknown)}</span>` : ''}</div>`;
   }
-  zoneStarted(dimensions) {
+  zoneStarted(dimensions, attempt = null) {
+    attempt ??=this.armFullscreenStart(false);
+    if (!attempt) return false;
+    if (attempt?.settled) return false;
+    if (attempt.invalidated || this._zoneStart!==attempt || !this.isConnected || !this.fullscreenStartContextMatches(attempt)) {
+      this.failFullscreenStart(attempt); return false;
+    }
+    if (attempt) attempt.settled=true;
+    if (this._pendingFullscreenStart && this._pendingFullscreenStart!==attempt) this.failFullscreenStart(this._pendingFullscreenStart);
     this.clearCleaningEstimate();
     const valid = dimensions && ['widthCm','heightCm'].every(key => Number.isFinite(dimensions[key]) && dimensions[key] > 0);
-    this.zoneView = false; this.zoneDraft = null; this.requestedPlan = valid ? { zone: { ...dimensions } } : null; this.message = ''; this.error = false;
+    const fullscreenWaiting = this.acceptFullscreenStart(attempt);
+    this.zoneView = fullscreenWaiting; this.zoneDraft = fullscreenWaiting ? this.zonePlanner().snapshot() : null;
+    this.requestedPlan = valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null; this.message = ''; this.error = false;
+    attempt.accepted=true; attempt.plan=this.requestedPlan;
     this.clearPendingStart();
-    if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
-      this.pendingStart = true;
-      this._startTimer = setTimeout(() => {
-        this.pendingStart = false;
-        if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
-          this.error = true;
-          this.message = 'The start was sent, but the robot has not reported an active session. Check its status before trying again.';
-        }
-        this.update();
-      }, 30000);
-    }
+    this.beginFullscreenStartConfirmation(attempt);
+    if (!this.isReportedCleaning(this.adapter.cleaningView(this._hass,this.config.entity,false,this.registry))) this.pendingStart=true;
     this.update();
+    return true;
+  }
+  zoneStartFailed(error, attempt) {
+    if (!attempt) return false;
+    const current = attempt && this._zoneStart===attempt && !attempt.invalidated
+      && this.isConnected && this.fullscreenStartContextMatches(attempt);
+    this.failFullscreenStart(attempt);
+    if (!current) return false;
+    this.error=true;
+    this.message=uiMessage('{error} No automatic retry will be made.',{error});
+    this.update();
+    return true;
   }
   get supportsZone() { return this.adapter.supportsZoneDevice(this.registry, this.devices, this.config.entity, this._hass); }
   get zoneCamera() { return this.adapter.zoneCameraEntity ? this.adapter.zoneCameraEntity(this.registry,this.config.entity) : this.model.cameraEntity; }
@@ -1404,9 +1575,11 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.updateBattery(); this.updateConsumables(); this.updateStatus('');
     const camera = this.zoneCamera;
     const trusted = this.adapter.trustedCamera(this.registry, this.config.entity, camera);
-    this.shadowRoot.querySelector('dyson-planner-zone').setOptions({ hass:this._hass, vacuum:this.config.entity, registry:this.registry, devices:this.devices,
+    this.zonePlanner().setOptions({ hass:this._hass, vacuum:this.config.entity, registry:this.registry, devices:this.devices,
       adapter:this.adapter, camera, trusted, dimensionUnit:this.config.zone_dimension_unit, supported:this.supportsZone, capabilities:this.adapter.zoneDeviceOptions(this.model.rooms), draft:this.zoneDraft, theme:this.config.theme, rotation:this.mapRotation, language:this.language, preview:!!this._previewDialog,
       haSchedules:this.haZoneScheduleSupport(),haScheduleWritable:this.haZoneScheduleWritable() });
+    this.syncZoneFullscreen();
+    this.updatePlanningHeightLayout(styles);
   }
   planningSummaryHtml(total) {
     const context = this.adapter.roomContext(this._hass, this.config.entity, this.registry);
@@ -1420,19 +1593,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     return `<span class="planning-count with-estimate"><span class="count-full" title="${count}">${count}</span><span class="count-compact" title="${count}">${compact}</span><span class="planning-estimate" title="${this.ht('Estimated duration')}"> \u00b7 ${this.ht('approx. {minutes} min', {minutes})}</span></span>`;
   }
 
-  render() {
-    if (!this.model) return;
-    const view = this.view;
-    if (this._previewDialog && zonePreviewOwners.has(this._previewDialog) && this.supportsZone) { this.renderZone(); return; }
-    if (view.active && ((!this.zoneView && !this.schedulesView) || view.live)) {
-      // Session status temporarily overrides the selected tab, as for Schedules.
-      // A local zone start explicitly leaves the editor in zoneStarted().
-      if (view.live) this.zoneDraft = null;
-      this.renderSession(view); return;
-    }
-    if (this.zoneView) { this.renderZone(); return; }
-    if (this.schedulesView && this.getScheduleState().supported) { this.renderSchedules(styles); return; }
-    this.schedulesView = false;
+  roomPlannerContent(reference = false) {
     const h = escapeHtml, model = this.model;
     const rooms = model.rooms.filter(r => !r.excluded);
     const external = this.dirty && !this._draftSubmitted && !this.busy && this.baseline !== this.liveSignature();
@@ -1442,7 +1603,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const roomHtml = rooms.map((room, n) => {
       const key = roomKey(room);
       const selected = this.selected.includes(key), order = this.selected.indexOf(key) + 1;
-      const open = this.expanded.has(key || room.name);
+      const open = !reference && this.expanded.has(key || room.name);
       const disabled = this.busy || !room.available || !key;
       const valueOf = key => this.settingDraft[room.roomId]?.[key] ?? room.settings?.[key]?.value;
       const presentation = this.adapter.roomPresentation(room, this.settingDraft[room.roomId] ?? {}, this.config);
@@ -1468,17 +1629,37 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       }
       return `<section class="room ${selected ? 'selected' : ''}" ${split} style="${colorStyle}"><div class="room-head"><label class="pick"><input type="checkbox" data-focus="room-${n}" data-room="${h(key)}" ${selected ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${this.phaseDotsHtml(appearance.colors)}<span><span class="name">${h(room.name)} ${selected && planning.ordered ? `<span class="status">(${order})</span>` : ''}</span><span class="summary">${summary}</span></span></label><button class="expand" data-focus="expand-${n}" data-expand="${h(key || room.name)}" aria-expanded="${open}" aria-controls="fields-${n}" aria-label="${this.ht('Settings for {name}', { name: room.name })}"><span>${this.ht("Settings")}</span> ${open ? '⌃' : '⌄'}</button></div><div class="fields" id="fields-${n}" ${open ? '' : 'hidden'}>${fields}${issue}</div></section>`;
     }).join('');
-    this.paint(`<style>${styles}</style><ha-card><div class="planner-content">${this.headerHtml()}${this.statusHtml()}${this.planningTabsHtml()}${this.supportsZone ? '<div id="planning-panel-zones" role="tabpanel" aria-labelledby="planning-tab-zones" hidden></div>' : ''}${this.getScheduleState().supported ? '<div id="planning-panel-schedules" role="tabpanel" aria-labelledby="planning-tab-schedules" hidden></div>' : ''}<div ${this.supportsZone || this.getScheduleState().supported ? 'id="planning-panel-rooms" role="tabpanel" aria-labelledby="planning-tab-rooms"' : ''} class="rooms ${modern ? 'modern-rooms' : ''}" style="--room-count:${rooms.length}">${roomHtml}</div><div class="planning-settings">${this.planningSettingsHtml()}</div>${!rooms.length ? `<p class="empty">${this.ht("No enabled rooms found. Check the card configuration and room discovery.")}</p>` : ''}<footer>${(planning.hint ?? this.adapter.planningHint) ? `<p class="integration-hint notice">${this.ht(planning.hint ?? this.adapter.planningHint)}</p>` : ''}<div class="summary-line">${this.planningSummaryHtml(rooms.length)}<span class="status ${this.dirty ? 'draft-status' : ''}">${this.dirty ? `<button class="discard-draft" data-focus="reset" data-action="reset" ${this.busy ? 'disabled' : ''} title="${this.ht("Discard draft")}" aria-label="${this.ht("Discard draft")}"><ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon></button>${this.ht('Local draft')}` : this.ht('From Home Assistant')}</span></div><div class="actions ${this.canOfferScheduleCreation() ? 'with-schedules' : ''}">${this.canOfferScheduleCreation() ? `<div class="room-secondary-actions"><button class="schedule-create" data-action="schedule-create" data-focus="schedule-create" aria-label="${this.ht('Create schedule')}" title="${this.ht('Create schedule')}" ${this._previewDialog || this.busy || !this.scheduleCreationReady() ? 'disabled' : ''}><ha-icon icon="mdi:calendar-plus" aria-hidden="true"></ha-icon></button>` : ''}${planning.supportsSave ? `<button data-action="save" data-focus="save" ${this._previewDialog || !hasChanges || this.busy || !planning.canSave ? 'disabled' : ''}>${this.ht(this.saving ? 'Saving …' : 'Save settings')}</button>` : ''}${this.canOfferScheduleCreation() ? '</div>' : ''}${planning.supportsStart ? `<button class="start" data-focus="start" data-action="start" ${this._previewDialog || this.selected.length === 0 || this.busy || !planning.canStart ? 'disabled' : ''}>${this.ht("Start clean")}</button>` : ''}</div></footer></div>${this.consumablesHtml()}${this.scheduleOverlayHtml()}</ha-card>`, 'planner');
+    return {html:`<div ${this.supportsZone || this.getScheduleState().supported ? 'id="planning-panel-rooms" role="tabpanel" aria-labelledby="planning-tab-rooms"' : ''} class="rooms ${modern ? 'modern-rooms planner-rooms' : ''}" style="--room-count:${rooms.length}">${roomHtml}</div><div class="planning-settings">${this.planningSettingsHtml()}</div>${!rooms.length ? `<p class="empty">${this.ht("No enabled rooms found. Check the card configuration and room discovery.")}</p>` : ''}<footer>${(planning.hint ?? this.adapter.planningHint) ? `<p class="integration-hint notice">${this.ht(planning.hint ?? this.adapter.planningHint)}</p>` : ''}<div class="summary-line">${this.planningSummaryHtml(rooms.length)}<span class="status ${this.dirty ? 'draft-status' : ''}">${this.dirty ? `<button class="discard-draft" data-focus="reset" data-action="reset" ${this.busy ? 'disabled' : ''} title="${this.ht("Discard draft")}" aria-label="${this.ht("Discard draft")}"><ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon></button>${this.ht('Local draft')}` : this.ht('From Home Assistant')}</span></div><div class="actions ${this.canOfferScheduleCreation() ? 'with-schedules' : ''}">${this.canOfferScheduleCreation() ? `<div class="room-secondary-actions"><button class="schedule-create" data-action="schedule-create" data-focus="schedule-create" aria-label="${this.ht('Create schedule')}" title="${this.ht('Create schedule')}" ${this._previewDialog || this.busy || !this.scheduleCreationReady() ? 'disabled' : ''}><ha-icon icon="mdi:calendar-plus" aria-hidden="true"></ha-icon></button>` : ''}${planning.supportsSave ? `<button data-action="save" data-focus="save" ${this._previewDialog || !hasChanges || this.busy || !planning.canSave ? 'disabled' : ''}>${this.ht(this.saving ? 'Saving …' : 'Save settings')}</button>` : ''}${this.canOfferScheduleCreation() ? '</div>' : ''}${planning.supportsStart ? `<button class="start" data-focus="start" data-action="start" ${this._previewDialog || this.selected.length === 0 || this.busy || !planning.canStart ? 'disabled' : ''}>${this.ht("Start clean")}</button>` : ''}</div></footer>`, notice:planning.notice ? this.t(planning.notice)
+      : external ? this.t('Settings changed outside this card. Your edited values remain in the local draft.') : ''};
+  }
+
+  render() {
+    if (!this.model) return;
+    const view = this.view;
+    if (this.fullscreenRenderView(view)==='zone') { this.renderZone(); return; }
+    if (this._previewDialog && zonePreviewOwners.has(this._previewDialog) && this.supportsZone) { this.renderZone(); return; }
+    if (view.active && ((!this.zoneView && !this.schedulesView) || view.live || view.returning)) {
+      // Session status temporarily overrides the selected tab, as for Schedules.
+      // A local zone start explicitly leaves the editor in zoneStarted().
+      if (view.live) this.zoneDraft = null;
+      this.renderSession(view); return;
+    }
+    if (this.zoneView) { this.renderZone(); return; }
+    if (this.schedulesView && this.getScheduleState().supported) { this.renderSchedules(styles); return; }
+    this.schedulesView = false;
+    const planner = this.roomPlannerContent();
+    this.paint(`<style>${styles}</style><ha-card><div class="planner-content">${this.headerHtml()}${this.statusHtml()}${this.planningTabsHtml()}${this.supportsZone ? '<div id="planning-panel-zones" role="tabpanel" aria-labelledby="planning-tab-zones" hidden></div>' : ''}${this.getScheduleState().supported ? '<div id="planning-panel-schedules" role="tabpanel" aria-labelledby="planning-tab-schedules" hidden></div>' : ''}${planner.html}</div>${this.consumablesHtml()}${this.scheduleOverlayHtml()}</ha-card>`, 'planner');
     this.updateBattery();
     this.updateConsumables();
-    const plannerNotice = planning.notice ? this.t(planning.notice)
-      : external ? this.t('Settings changed outside this card. Your edited values remain in the local draft.') : '';
-    this.updateStatus(plannerNotice);
+    this.updateStatus(planner.notice);
+    this.clearPlanningHeightLayout();
+    if (!this.updateManualHeightLayout()) this.updateRoomPlannerLayout();
     this.positionModernPointer();
+    this._restorePlannerFocus?.(); this._restorePlannerFocus = null;
   }
 }
 
-Object.assign(DysonCleaningPlannerCard.prototype, scheduleCardMethods, haScheduleCardMethods, savedZoneCardMethods, mapSelectionCardMethods, sessionEstimateCardMethods);
+Object.assign(DysonCleaningPlannerCard.prototype, scheduleCardMethods, haScheduleCardMethods, savedZoneCardMethods, mapSelectionCardMethods, sessionEstimateCardMethods, roomLayoutCardMethods, planningHeightCardMethods, manualHeightCardMethods, zoneFullscreenCardMethods);
 
 if (!customElements.get('dyson-cleaning-planner-card')) customElements.define('dyson-cleaning-planner-card', DysonCleaningPlannerCard);
 window.customCards = window.customCards || [];

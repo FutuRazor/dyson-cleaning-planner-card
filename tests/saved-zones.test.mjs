@@ -19,6 +19,7 @@ function fixture(){
   return f;
 }
 const create=async f=>{await writeHaZoneScript(f.hass,{kind:'create',id,plan:f.plan});return f.scripts.get(id);};
+const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};};
 
 test('saved zone translations preserve accents and loading punctuation', () => {
   assert.equal(translate('de','Delete saved zone'),'Gespeicherte Zone löschen');
@@ -81,6 +82,93 @@ test('direct starts target the renamed script and revalidate map, readiness, ser
   await writeHaZoneScript(f.hass,{kind:'start',id,baseline:raw});
   assert.deepEqual(f.calls[0],{domain:'script',service:'turn_on',data:{entity_id:'script.renamed'}});
   assert.equal(f.calls[1].service,'clean_zone');
+});
+
+test('saved start dispatch callback waits for GET and registry validation and precedes synchronous service activity',async()=>{
+  const f=fixture(),raw=await create(f),read=f.hass.callApi,registry=f.hass.callWS;
+  const gotRead=deferred(),releaseRead=deferred(),gotRegistry=deferred(),releaseRegistry=deferred(),sent=deferred(),response=deferred();
+  const token={dispatched:false},events=[];let callbacks=0,observedDispatch=false,finished=false;
+  f.hass.callApi=async(...args)=>{events.push('get');gotRead.resolve();await releaseRead.promise;return read(...args);};
+  f.hass.callWS=async(...args)=>{events.push('registry');gotRegistry.resolve();await releaseRegistry.promise;return registry(...args);};
+  f.hass.callService=(domain,service,data)=>{
+    events.push('service');observedDispatch=token.dispatched;f.calls.push({domain,service,data:structuredClone(data)});
+    f.hass.states[f.entity].state='cleaning';sent.resolve();return response.promise;
+  };
+  const operation=writeHaZoneScript(f.hass,{kind:'start',id,baseline:raw},()=>true,()=>f.hass,()=>{
+    callbacks++;events.push('dispatch');token.dispatched=true;
+  }).then(()=>{finished=true;});
+  try{
+    await gotRead.promise;
+    assert.equal(callbacks,0,'GET preflight does not count as dispatch');assert.equal(f.calls.length,0);
+    releaseRead.resolve();await gotRegistry.promise;
+    assert.equal(callbacks,0,'registry preflight does not count as dispatch');assert.equal(f.calls.length,0);
+    releaseRegistry.resolve();await sent.promise;
+    assert.equal(observedDispatch,true,'synchronous activity inside callService observes the dispatched phase');
+    assert.equal(callbacks,1);assert.equal(finished,false,'dispatch is distinct from service acceptance');
+    assert.ok(events.indexOf('registry')<events.indexOf('dispatch')&&events.indexOf('dispatch')<events.indexOf('service'));
+    assert.deepEqual(f.calls,[{domain:'script',service:'turn_on',data:{entity_id:'script.'+id}}]);
+    response.resolve();await operation;
+    assert.equal(finished,true);assert.equal(callbacks,1);assert.equal(f.calls.length,1);
+  }finally{releaseRead.resolve();releaseRegistry.resolve();response.resolve();await operation.catch(()=>{});}
+});
+
+test('withdrawing the latest saved start during either read gate remains authoritative after readiness recovers',async()=>{
+  for(const gate of ['GET','registry']){
+    const f=fixture(),raw=await create(f),read=f.hass.callApi,registry=f.hass.callWS,entered=deferred(),release=deferred();
+    const token={invalidated:false};let latest=token,callbacks=0;
+    if(gate==='GET')f.hass.callApi=async(...args)=>{entered.resolve();await release.promise;return read(...args);};
+    else f.hass.callWS=async(...args)=>{entered.resolve();await release.promise;return registry(...args);};
+    const current=()=>latest===token&&!token.invalidated;
+    const operation=writeHaZoneScript(f.hass,{kind:'start',id,baseline:raw},current,()=>f.hass,()=>{callbacks++;});
+    try{
+      await entered.promise;
+      f.hass.states[f.entity].state='cleaning';token.invalidated=true;latest={};
+      // The old frontend owner stays withdrawn even when a later HA snapshot
+      // looks ready again before the asynchronous preflight finishes.
+      f.hass={...f.hass,states:{...f.hass.states,[f.entity]:{...f.hass.states[f.entity],state:'docked',attributes:{...f.hass.states[f.entity].attributes,ready_to_start:true}}}};
+      release.resolve();await assert.rejects(operation,/context changed|not available/,gate);
+      assert.equal(callbacks,0,gate);assert.deepEqual(f.calls,[],gate);
+      assert.deepEqual(f.scripts.get(id),raw,'a withdrawn Start never rewrites its script');
+    }finally{release.resolve();await operation.catch(()=>{});}
+  }
+});
+
+test('dispatch callback is absent from saved-zone create edit and delete operations',async()=>{
+  const f=fixture();let callbacks=0;
+  const dispatched=()=>{callbacks++;};
+  await writeHaZoneScript(f.hass,{kind:'create',id,plan:f.plan},()=>true,()=>f.hass,dispatched);
+  const raw=structuredClone(f.scripts.get(id));
+  await writeHaZoneScript(f.hass,{kind:'edit',id,plan:{...f.plan,name:'Updated saved zone'},baseline:raw},()=>true,()=>f.hass,dispatched);
+  await writeHaZoneScript(f.hass,{kind:'delete',id,baseline:structuredClone(f.scripts.get(id))},()=>true,()=>f.hass,dispatched);
+  assert.equal(callbacks,0);assert.deepEqual(f.calls,[]);assert.equal(f.scripts.size,0);
+});
+
+test('failed saved-start preflight never announces dispatch or invokes a service',async()=>{
+  for(const failure of ['admin','metadata','readiness','map','registry','script state','service']){
+    const f=fixture(),raw=await create(f);let callbacks=0;
+    if(failure==='admin')f.hass.user.is_admin=false;
+    if(failure==='metadata')f.scripts.set(id,{...raw,sequence:[...raw.sequence,{action:'light.turn_on'}]});
+    if(failure==='readiness')f.hass.states[f.entity].attributes.ready_to_start=false;
+    if(failure==='map')f.hass.states[f.entity].attributes.map_id='456';
+    if(failure==='registry')f.registry.find(row=>row.unique_id===id).disabled_by='user';
+    if(failure==='script state')f.hass.states['script.'+id].state='on';
+    if(failure==='service')delete f.hass.services.script.turn_on;
+    await assert.rejects(writeHaZoneScript(f.hass,{kind:'start',id,baseline:raw},()=>true,()=>f.hass,()=>{callbacks++;}),undefined,failure);
+    assert.equal(callbacks,0,failure);assert.deepEqual(f.calls,[],failure);
+  }
+});
+
+test('rejected or uncertain saved-start service responses keep exactly one dispatch and never retry',async()=>{
+  for(const message of ['Script rejected the request','Service response was lost']){
+    const f=fixture(),raw=await create(f),failure=new Error(message);let callbacks=0,dispatched=false;
+    f.hass.callService=(domain,service,data)=>{
+      assert.equal(dispatched,true,'the dispatch hook runs before the service even when it rejects');
+      f.calls.push({domain,service,data:structuredClone(data)});return Promise.reject(failure);
+    };
+    await assert.rejects(writeHaZoneScript(f.hass,{kind:'start',id,baseline:raw},()=>true,()=>f.hass,()=>{callbacks++;dispatched=true;}),error=>error===failure);
+    assert.equal(callbacks,1);assert.deepEqual(f.calls,[{domain:'script',service:'turn_on',data:{entity_id:'script.'+id}}]);
+    assert.deepEqual(f.scripts.get(id),raw,'an uncertain Start does not rewrite or retry the saved script');
+  }
 });
 
 test('context or permission changes during asynchronous reads prevent script writes and starts',async()=>{

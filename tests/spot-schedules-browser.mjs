@@ -205,7 +205,13 @@ try {
     attrs.unknown=1;attrs.in_sync=false;spot.hass.states[spot.sensor].state='6';demo.card.hass={...spot.hass};
   });
   assert.match(await card.locator('.schedule-warning').innerText(),/incomplete/);
-  assert.equal(await card.locator('.schedule-list').evaluate(el=>el.scrollHeight>el.clientHeight),true);
+  assert.equal(await card.locator('.schedule-row').count(),5);
+  assert.equal(await card.locator('.schedule-list').evaluate(el=>el.scrollHeight>el.clientHeight+1),false,'Modern Mobile automatic height exposes all five natural rows');
+  const lastSchedule=card.locator('.schedule-row').last();
+  await lastSchedule.scrollIntoViewIfNeeded();
+  await lastSchedule.locator('.schedule-menu-trigger').click();
+  assert.equal(await card.locator('.schedule-menu-panel').isVisible(),true,'the last natural row remains reachable and its menu works');
+  await page.keyboard.press('Escape');
   await card.screenshot({path:'artifacts/spot-schedules/overview-mobile.png'});
   await page.evaluate(()=>{spot.hass.states[spot.sensor].attributes.can_change=false;demo.card.hass={...spot.hass};});
   assert.equal(await card.locator('[data-schedule-toggle]').first().isDisabled(),true);

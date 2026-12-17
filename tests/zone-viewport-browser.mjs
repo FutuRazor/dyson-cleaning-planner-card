@@ -89,8 +89,10 @@ try {
         await zone.evaluate(async el=>{await el.loadSavedPlan({mapId:'123',rectangle:[2.375,3,3.625,4.25],settings:el.adapter.zoneSettingsPayload('vacuum','auto','low',1)});});
       }
       await zone.locator('.area').scrollIntoViewIfNeeded();
-      const before=await zone.evaluate(el=>({rect:[...el.rect],view:[...el.viewport],width:el.width,height:el.height,svgWidth:el.svg.getBoundingClientRect().width}));
-      const box=await zone.locator('.area').boundingBox(),scale=before.svgWidth/((before.view[2]-before.view[0])*before.width);
+      const before=await zone.evaluate(el=>({rect:[...el.rect],view:[...el.viewport],width:el.width,height:el.height,
+        svgWidth:el.svg.getBoundingClientRect().width,svgHeight:el.svg.getBoundingClientRect().height}));
+      const box=await zone.locator('.area').boundingBox();
+      const scale=Math.min(before.svgWidth/((before.view[2]-before.view[0])*before.width),before.svgHeight/((before.view[3]-before.view[1])*before.height));
       await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
       await page.mouse.move(box.x+box.width/2+12,box.y+box.height/2+8);await page.mouse.up();
       const expected=before.rect.map((v,i)=>v+(i%2?8/scale/before.height:12/scale/before.width));

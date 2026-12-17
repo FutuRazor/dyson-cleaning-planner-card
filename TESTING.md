@@ -1,4 +1,519 @@
-# Testing v1.11.1
+# Testing v1.12.0
+
+## Room request completion - 17 December 2026
+
+Both Dyson adapters reproduced room chips from a locally accepted, confirmed
+request appearing on an external run one second after return and explicit
+completion. Spot+Scrub also retained that request's in-memory and stored
+countdown. The six-second controls passed on the previous bundle, confirming
+that the ordinary five-second session grace caused the attribution leak.
+
+Room and Zone requests share the observed-return and adapter-completion rule.
+A lightweight room owner follows the provisional and accepted plan identities;
+positive completion retires only its exact current plan and associated estimate.
+It does not own unrelated feedback. Actual resumed cleaning resets the preceding
+return observation. Unexplained brief idle gaps retain their existing grace;
+pauses, charging, station work, connection loss and uncertain robot states are
+not new completion evidence. HA Rooms has no synthetic completion hook.
+
+`tests/room-session-lifecycle-browser.mjs` exercises real local room starts with
+both Dyson adapters, one/six-second external follow-ups, brief idle recovery,
+return/station/resume, pause/disconnection/unknown telemetry, newer requests,
+unrelated errors and hass-dyson in-job charging. It also checks HA Rooms' unchanged
+five-second fallback, return/completion before the service response, and a
+hass-dyson map round trip during the settings write preceding Start. The existing
+adapter preflight callback now also requires the exact unretired room owner.
+Spot cases verify room chips, in-memory estimates and the original seeded
+session-storage keys together. Every local Start checks the actual initiating
+command count, with no additional command from lifecycle telemetry. All fixtures
+and commands are offline, with Clock installed before navigation.
+
+Validation passed: `npm.cmd run check` with **458 unit tests**, rebuild and
+bundle smoke check; all **19** room lifecycle cases and the complete start
+lifecycle suite in Edge. Existing room planning, HA Rooms, session estimates,
+disconnect/reload, room badges and session height suites also pass. The shared
+map-context lookup tolerates mapless room-only adapters. No release version,
+layout, height/scroll policy or service payload was changed.
+
+## Saved-Zone dispatch phases - 17 December 2026
+
+Controlled script-config reads reproduced stale `script.turn_on` and native Zone
+commands after a map round trip or an external clean completed during preflight.
+Delayed service responses also reproduced lost dimensions with an unknown map
+and a swallowed rejection while disconnected. Unchanged-context controls and
+the existing stale-response protections passed before the correction.
+
+A saved request now retains its exact card-owned token through preflight. The
+shared script helper marks dispatch synchronously after its final strict checks,
+immediately before the single service invocation; this marker is neither service
+acceptance nor robot confirmation. Positive external activity before dispatch
+withdraws the request permanently. After dispatch, result ownership tolerates
+unknown map/connection telemetry while definite context changes, newer requests
+and card removal still invalidate it. Fullscreen attribution still requires the
+existing positive cleaning and matching-map checks.
+
+Five new unit cases cover gated GET/registry phases, synchronous dispatch order,
+withdrawn ownership, failed guards, unaffected CRUD and rejection without retry.
+The lifecycle browser suite adds both-adapter normal/fullscreen saved starts,
+map/activity round trips, exact script/native payload counts, temporary telemetry
+loss on success/rejection and stale outcomes after newer requests, map changes,
+configuration changes or detach. Clock is installed before navigation.
+
+Validation passed: `npm.cmd run check` with **458 unit tests**, rebuild and
+bundle smoke check; the complete start lifecycle, Live fullscreen, regular Zone,
+saved-Zone and hass-dyson Zone suites in offline Edge. Maintainer live acceptance
+remains separate.
+
+## Independent HA room test sentinel - 17 December 2026
+
+The full HA room-schedule browser suite exposed an obsolete visibility wait on
+the empty `.session` information strip after simulated external dispatch in
+Modern Mobile. That strip is deliberately hidden; a readonly interception with
+the unchanged `7b9840f` bundle reproduced the same timeout before this pass.
+
+The test now waits for visible cleaning controls and asserts actual cleaning
+state, active session rendering and no invented local requested plan. It also
+requires the empty strip to remain hidden and retains the single-action check.
+The complete `ha-room-schedules-browser` suite passes in Modern/Classic at
+320/900 px. This is a test-only correction; application behavior, payloads,
+release version and generated bundle are unchanged by this group.
+
+## Schedule scroll-owner stability pass - 17 December 2026
+
+`tests/schedule-owner-browser.mjs` creates unsupported HA automation
+configurations through the real offline API. The resulting diagnostics survive
+paint, so the Wide automatic-height section fallback is exercised with actual
+content rather than a temporary DOM insertion. Ten focused cases cover identical
+and changed HTML, native toggle, menu/dialog return and clipping, diagnostic and
+width-only owner handovers, deliberate zero scrolling, newer user movement,
+manual workspace/outer fallback and natural-Mobile dashboard gestures.
+
+A single resolver supplies capture, synchronous restoration, the passive shadow
+root scroll listener and menu bounds. Only the current physical owner records
+scrolling; detached, inactive and form scrollports do not participate. Natural
+Mobile retains its existing dashboard snapshots and delayed-restore gesture
+guard. No new nested scroll area or layout-height policy is introduced.
+
+Validation passed: `npm.cmd run check` with **453 unit tests**, rebuild and bundle
+smoke check; all **10** new scroll-owner cases, the seven prior scroll
+regressions, native Spot schedules, planning/manual/Mobile heights, the 13 prior
+layout cases, schedule layout/editor, hass-dyson native schedules and HA Zone
+schedules in Edge. The older unknown-map inactivity warning and zero/sub-row
+schedule viewport findings remain covered and fixed; no additional runtime
+change was needed for either older finding.
+
+## Start lifecycle stability pass - 17 December 2026
+
+Both Dyson adapters expose positive session evidence separately from retained
+display states. Five new unit cases cover confirmation and explicit completion,
+including hass-dyson `FULL_CLEAN_CHARGING`, readiness vetoes, station processing,
+faults, connection loss and uncertain telemetry. The generic HA Rooms path keeps
+its standard connected cleaning/paused fallback.
+
+Normal, fullscreen and saved Zone starts now use a card-owned request token from
+dispatch through service completion. A captured callback remains valid when robot
+activity removes the editor, while latest-token, configuration, robot, adapter,
+known-map and detach checks reject obsolete success and failure results. Accepted
+normal starts share the existing owned 30-second timeout, exact-plan retirement
+and structured-warning cleanup. No payload, calibration or retry policy changes.
+
+The lifecycle browser suite first reproduced charging, detached callback, normal
+timeout and completed-return leaks against the previous bundle. New cases cover
+both adapters, service response before/after activity, normal/fullscreen/saved
+starts, stale outcomes, unknown-map recovery, unchanged dispatch payloads and
+exactly one action. Observed return followed by explicit adapter completion
+retires old Zone information immediately; a brief unexplained idle gap still uses
+the existing five-second grace. The same completion rule applies when cleaning
+was observed but map attribution remained inconclusive. The lack of upstream job
+IDs and concurrent same-context attribution limit remain accepted.
+
+Validation passed: `npm.cmd run check` with **453 unit tests**, rebuild and bundle
+smoke check; full start lifecycle, Live fullscreen, normal Zone, hass-dyson Zone,
+saved Zone, hass-dyson compatibility, room planning, session estimate and session
+height browser suites in Edge. Additional controls cover a stale saved-script
+rejection and resumed cleaning after a station visit. These are offline fixture
+checks, separate from maintainer desktop/iPhone acceptance.
+
+## CodeRabbit browser assertions - 17 December 2026
+
+The independent test-maintenance group strengthens five existing browser suites:
+
+| Suite | Assertion change |
+| --- | --- |
+| `mobile-height-browser` | Measure the actual SVG image screen bounds against independent fixture dimensions and rotation, checking aspect, containment and the width-bounded short-side minimum. |
+| `schedules-layout-browser` | Assert the expected Modern/Classic mode from the measured content width before selecting sizing and scrolling checks. |
+| `session-fullscreen-browser` | Hold an actual intercepted refresh across presentation moves, require a live controller and unchanged old image, then prove a newly displayed image. Anchor polling to a completed refresh under Clock, check 4999/5000 ms, and count requests while the response is held. |
+| `session-height-browser` | Gate the header-repaint image request until its controller and retained image have been checked, release in cleanup, then prove the refreshed image is displayed. |
+| `zone-fullscreen-browser` | Check zero geometry-related service calls inside each adapter iteration before replacing its fixture. |
+
+All five full suites passed in offline Edge. Deliberately broken controls also
+failed at their intended assertions: a stretched image, disabled Modern layout
+classification, an unexpected action in the first adapter, a skipped header
+refresh, a duplicate poll and a skipped presentation refresh. This supplements
+the Start group's Clock-before-navigation correction and the layout group's new
+regressions; it does not claim additional physical-device acceptance. No runtime
+code, release version or generated bundle changes are introduced by this group.
+
+## CodeRabbit layout transitions - 17 December 2026
+
+`tests/coderabbit-layout-browser.mjs` covers automatic Wide room-list scrolling
+handing over to a manually sized workspace and its outer fallback, then back to
+the automatic list while retaining the same DOM and HTML. It checks deliberate
+zero scrolling, an untouched Mobile manual-to-auto transition, focus through
+wrapper moves and both directions across the 480 px breakpoint, followed by real
+keyboard input. Diagnostic boundaries cover zero, one pixel, half a row and both
+sides of a natural row, plus an empty-list control, repeated recalculation and
+exactly one usable schedule scroller.
+
+The implementation snapshots before reparenting, restores after the final scroll
+owner is chosen, and distinguishes a clamped viewport from a saved user offset.
+Only connected, visible, enabled room controls regain focus with preventScroll.
+The schedule fallback uses natural content measurements independent of its own
+assigned list height, preserving the outer reference height.
+
+Validation passed: `npm.cmd run check` with **448 unit tests**, rebuild and bundle
+smoke check, all **13** new layout cases, and the existing room input, room
+layout, manual height, planning height and Mobile height browser coverage in
+Edge. The original defects were reproduced before the fixes. Checks use local
+HA fixtures and do not establish new physical-device acceptance.
+
+## CodeRabbit Start feedback - 17 December 2026
+
+Positive start confirmation now requires a connected cleaning/paused report,
+independently of the adapter keeping return, fault or unavailable views visible.
+Room starts retain their deadline through return travel. Closing and reopening
+an empty Zone fullscreen does not discard an already sent response or transfer
+its automatic handoff permission to the replacement dialog.
+
+When actual cleaning is observed but map identity remains unknown, the deadline
+ends the automatic handoff without a false no-activity warning. The submitted
+dimensions remain owned while map context recovers; a different known context
+retires them, and ordinary session-end cleanup releases unresolved attribution.
+No job/request ID is supplied by either map adapter, so same-context concurrent
+external activity cannot be distinguished reliably from an accepted local start.
+Early telemetry before the service response remains supported.
+
+Both fullscreen browser suites install Clock before navigation, following the
+[Playwright Clock guidance](https://playwright.dev/docs/clock), so application
+intervals and controlled deadlines use the same timer API. The extended lifecycle
+regressions cover both map adapters and prove the three defects against the prior
+bundle. `npm.cmd run check` passed with **448 unit tests**, rebuild and bundle
+smoke check; both complete fullscreen lifecycle and Live suites passed in Edge.
+These are simulated offline checks, separate from physical-device acceptance.
+
+## Closed fullscreen start confirmation - 17 December 2026
+
+An accepted fullscreen Zone request keeps its 30-second confirmation lifetime
+after the overlay closes. Reported cleaning within that window retains the
+submitted zone dimensions in the regular cleaning view without reopening
+fullscreen. After expiry, later external cleaning must inherit neither the old
+zone chip nor its timeout warning. Definite map/configuration changes and card
+removal retire owned metadata; temporarily missing map reports remain
+inconclusive. Cleanup must preserve replacement plans and unrelated feedback.
+
+`tests/fullscreen-start-lifecycle-browser.mjs` extends the closed-overlay cases
+to both Spot+Scrub and hass-dyson, including deadline expiry, timely confirmation,
+replacement requests, map/configuration changes and missing-map recovery.
+`tests/session-fullscreen-browser.mjs` also checks that closing before timely
+confirmation retains the requested dimensions without reopening the overlay.
+These are offline simulated Edge regressions, separate from physical acceptance.
+
+Verification passed: `npm.cmd run check` with **448 unit tests**, the rebuilt
+v1.12.0 bundle and its smoke check, plus the complete extended
+`fullscreen-start-lifecycle-browser` and `session-fullscreen-browser` suites in
+Edge. No physical-device acceptance is claimed for this follow-up.
+
+## v1.12.0 release verification - 16 December 2026
+
+The current unit suite contains **448 tests**. `npm run check` checks source
+syntax, runs that suite, rebuilds the generated bundle and runs its smoke check.
+Use the following separate Playwright commands for the responsive height and
+fullscreen interaction regressions; they are not included in `npm run check`:
+
+```powershell
+npm.cmd run check
+$env:BROWSER_CHANNEL = 'msedge'
+node tests/fullscreen-start-lifecycle-browser.mjs
+node tests/schedule-scroll-regressions-browser.mjs
+node tests/spot-schedules-browser.mjs
+node tests/zone-launcher-browser.mjs
+node tests/zone-fullscreen-browser.mjs
+node tests/manual-height-browser.mjs
+node tests/mobile-height-browser.mjs
+node tests/session-fullscreen-browser.mjs
+node tests/room-input-browser.mjs
+node tests/session-theme-browser.mjs
+```
+
+All ten browser suites above passed during the review. The fixtures use
+simulated HA state, local image responses and an offline Edge browser; touch
+regressions use Chromium's CDP input. They do not establish physical
+iPhone/Safari acceptance of those newly added cases.
+
+| Suite | Focused coverage |
+| --- | --- |
+| `fullscreen-start-lifecycle-browser` | Stale saved-zone preflight, disconnect/map invalidation, superseded attempts, missing map telemetry, timeout ownership and unrelated feedback. |
+| `schedule-scroll-regressions-browser` | Scroll offsets changed in the same task as HA telemetry before restoration's animation frame, separate manual view offsets, root-document versus nested-menu clipping, and restoration from a deeply scrolled dialog. |
+| `spot-schedules-browser` | Primary-adapter schedule controls and Modern's available-height list, alongside existing Classic behavior. |
+| `zone-launcher-browser` | Actual mouse/touch resizing at the formerly covered handle, 40 px target clearance, corner hysteresis, drag stability, caption priority, width/height/rotation cases and unchanged image/coordinates/fullscreen exit. |
+| `zone-fullscreen-browser` | Shared draft and verified image, adapters, map proportions/rotations, pointer input, dialogs, service results, viewport changes and modal ownership. |
+| `manual-height-browser` / `mobile-height-browser` | Actual-slot sizing, natural Mobile, real wheel/touch dashboard chaining, short/long content, the single-scroller fallback, responsive transitions and automatic-height restoration. |
+| `session-fullscreen-browser` | Normal/fullscreen Live transitions, shared polling/image ownership, controls, confirmation order and lifecycle cleanup. |
+| `room-input-browser` | Checkbox keyboard focus after selection/repaint and one update per physical room-scroll event. |
+| `session-theme-browser` | Theme/translation updates to current titles and captions, retained map/image/object URL and in-flight request, and one real five-second polling refresh for both adapters. |
+
+The maintainer reported live desktop and iPhone acceptance of the base height
+work: Wide/Mobile with automatic and manually assigned HA heights, very short
+and very tall slots, short content leaving clean free space, long content
+scrolling, and both fullscreen views. Earlier incremental live checks confirmed
+the tested 510 × 673 px Wide reference, Zone rotation/scaling/pointer conversion
+and the retained Spot+Scrub return view. These reports preceded the PR review
+corrections. Long-term device coverage and the new injected lifecycle, gesture,
+focus and theme cases remain separate from that live evidence.
+
+## Historical development and release records
+
+The chronological records below retain their original release versions, test
+counts and acceptance status. Phrases such as "version remains v1.11.1" describe
+the build at that stage, not the current release. The scoped maintainer feedback
+above supplements those records; it does not imply every historical checklist
+or injected failure scenario has been exercised on physical hardware.
+
+## Modern Mobile natural and manual heights - 16 December 2026
+
+Run the new Mobile matrix and the existing Wide/fullscreen regressions with
+Playwright and an installed browser:
+
+```powershell
+npm.cmd run check
+$env:BROWSER_CHANNEL = 'msedge'
+node tests/mobile-height-browser.mjs
+node tests/manual-height-browser.mjs
+node tests/planning-height-browser.mjs
+node tests/zone-height-browser.mjs
+node tests/session-height-browser.mjs
+node tests/zone-fullscreen-browser.mjs
+node tests/session-fullscreen-browser.mjs
+node tests/schedule-dialog-scroll-browser.mjs
+```
+
+The intended four-case behavior is unchanged reference sizing for automatic
+Modern Wide, natural per-view sizing for automatic Modern Mobile, and the shared
+actual-slot manual-height mechanism for both widths. The breakpoint is **480 px
+of available card content width**, independently of device or browser width.
+Classic retains its existing sizing. There are no new configuration options or
+adapter/service changes; the release remains v1.11.1.
+
+The Mobile coverage targets 1/2/5/10 rooms with closed and inline-open settings,
+different cleaning modes, natural tile sizes, and 0/1/4/5/10/15 native/HA schedules.
+Automatic Mobile must have no list cap, internal list scroller or reserved
+scrollbar gutter. Verify dashboard touch/scroll chaining and edit/delete menus
+after scrolling to the last row of a long card. Dialogs must stay within the
+visible card/screen area and return to the dashboard position after closing.
+
+Manual tests use large, ordinary and extremely small actual parent slots. There
+must be at most one active vertical scrollport in the regular card: the common
+main area, or the whole-content fallback when a usable content unit cannot fit.
+Settings remain inside their Mobile room; they do not become Wide panels.
+Controls and the last row remain reachable without shrinking their natural size.
+All four Zone/Live rotations retain proportional full-image fitting, the existing
+preferred 120 CSS px shorter-side minimum and the available-width upper bound.
+
+Exercise both sides of the actual 480 px breakpoint, automatic/manual changes,
+device orientation, map-chip visibility and schedule-count changes without
+reloading. Height-only configuration updates must preserve selection, order,
+edited settings, expanded rooms and known zone coordinates. Check deep manual
+room scrolling through telemetry/redraws and late natural geometry changes.
+Opening/closing either fullscreen workspace must restore the correct Mobile
+layout, dashboard position and retained manual scroll position when the
+view/context is unchanged. Hidden measurement trees and open dialogs are excluded
+from the regular-card scrollport audit.
+
+These are offline checks using simulated state and service responses. Live
+Home Assistant/iPhone acceptance remains required:
+
+- Compare natural room/settings behavior before and after the change, including
+  switching expanded rooms without an added compensation or animation.
+- Swipe through long schedule lists in Auto; open Edit and Delete near the last
+  entry. Test the iPhone keyboard, browser/app viewport, and return position.
+- Assign very small and very large HA heights in each main view. Reach every
+  setting/action and confirm there are no competing nested vertical scrollers.
+- Rotate the phone and change width across the breakpoint while editing a room
+  or zone. Preserve local changes and verify Wide's established behavior.
+- Reopen and close Zone/Live fullscreen from a deeply scrolled fixed-height
+  Mobile card. Check both the dashboard and the card's internal return position.
+- Compare empty Live information, map loading/refresh, long thin maps and touch
+  zone movement/resizing; no new image polling or robot commands should occur.
+
+## Shared Zone/Live fullscreen - 16 December 2026
+
+Run the offline browser coverage with Playwright and an installed browser:
+
+```powershell
+$env:BROWSER_CHANNEL = 'msedge'
+node tests/session-fullscreen-browser.mjs
+node tests/zone-fullscreen-browser.mjs
+```
+
+The new Live coverage targets manual opening from the regular cleaning view,
+repeated transitions with the same map/image/poll owner, pause/resume/Home/skip
+availability, compact existing status/chips/countdown, viewport changes and
+automatic/manual HA heights. Exercise the shared overlay through a Zone start
+with the service response and cleaning status arriving in both orders. Only a
+successful response plus reported cleaning/paused state may switch it to Live.
+Service resolution, returning/error states, schedule creation and external starts
+must not independently confirm that transition. Check rejection, the 30-second
+unconfirmed-start timeout and manual closing during the wait; each must invalidate
+the automatic transition without retrying a robot command or losing the Zone
+draft on a failed pending start.
+
+Completion behavior deliberately follows the card's existing normal cleaning
+display logic. This step adds no adapter contract or separate station/job-end
+heuristic. Simulated state sequences can verify that the overlay follows that
+logic, but cannot prove that every integration reports all real intermediate
+station visits or final completion in the same way. Preserve this distinction in
+test results. Version remains v1.11.1; no Live fullscreen acceptance is inferred
+from the previous Zone-only live checks.
+
+Live Home Assistant/iPhone acceptance:
+
+- Start room, zone and externally scheduled cleans normally. Verify fullscreen
+  stays closed until manually opened, including after a dashboard reload. Test
+  Classic, camera display disabled and an adapter without a session map.
+- Open Live fullscreen from a scrolled dashboard, with automatic and small/large
+  fixed HA heights. Check portrait/landscape, safe areas, contained image and
+  reachable actions. Closing must restore size, position, focus and scrolling
+  without sending a command; later telemetry must not reopen it.
+- Start from fullscreen Zone and wait for actual robot cleaning status. Confirm
+  the same overlay changes to Live with its own image source and rotation, with
+  no dashboard flash. Exercise immediate rejection, no confirmation/timeout and
+  manual closure before confirmation. Saving a schedule/script must leave Zone
+  open and must not arm a transition.
+- Start externally while fullscreen Zone is open. Verify the normal cleaning
+  view appears and Live fullscreen does not open automatically.
+- Compare the normal and fullscreen views through pauses, room/mode changes,
+  return travel, roller washing, dust collection, intermediate charging, faults,
+  temporary unavailability and final completion/cancellation. Record any case
+  where the current normal display logic ends too early for the real job.
+- With hass-dyson, compare the separate calibrated floor plan and coverage image
+  with different rotations. During delayed/failed image updates, check loading
+  and last-image notices, stable geometry and recovery. No preview can prove
+  that an upstream image belongs to the current job without integration metadata.
+- Repeat opening/closing during active image requests and remove/reconfigure the
+  card. Verify one refresh owner, no duplicate intervals, proper cleanup and
+  restored dashboard input/scrolling.
+
+## Interactive fullscreen zone planning - 16 December 2026
+
+Run the dedicated offline browser checks with Playwright and an installed browser:
+
+```powershell
+$env:BROWSER_CHANNEL = 'msedge'
+node tests/zone-fullscreen-browser.mjs
+```
+
+The regression scope includes opening with a known metric target, repeated
+normal/fullscreen transitions without changing that target or refetching its
+verified image, all four configured rotations, different map proportions,
+desktop/mobile viewport changes, touch/mouse editing, and automatic/manual HA
+heights. Check that the normal card keeps its assigned dimensions, that only
+the visible presentation is interactive, and that closing restores dashboard
+scrolling and focus. Child settings, saved-zone and schedule dialogs must remain
+above fullscreen; Escape closes only their topmost layer. Loading/error messages
+use additional height while present, preserving the 30 px map clearances.
+
+This is a presentation change. With the shared Live extension, a successful HA
+service call alone no longer closes fullscreen Zone: its local pending start also
+requires reported cleaning/paused status before the same overlay switches to
+Live. A rejected or unconfirmed request keeps the editor open with its draft.
+The offline fixtures simulate actions; they do not prove Home Assistant or iPhone
+acceptance. Version remains v1.11.1.
+
+Live Home Assistant/iPhone acceptance remains required:
+
+- Open from a dashboard scrolled below the top, at narrow and wide card widths
+  and with automatic, large and small manually assigned heights. Verify the
+  overlay fills the browser/app area, escapes card clipping, blocks dashboard
+  interaction and restores the original position and dimensions when closed.
+- Move and resize a known zone at every map edge in both presentations. Repeat
+  several round trips and compare the exported robot coordinates. Test all four
+  configured map rotations and a long, narrow floor plan.
+- Rotate the iPhone between portrait and landscape with fullscreen open. Check
+  that the draft survives, the badge/handle remain reachable, and the action bar
+  and exit button respect the notch, home indicator and browser/app viewport.
+- Open settings/YAML, the saved-zone library and both Schedule/Saved zone editors.
+  Save or cancel, verify the retained fullscreen draft, and check Escape/focus
+  order on desktop. Check that background telemetry and image updates do not
+  dismiss fullscreen or reset active controls.
+- Exercise an allowed start and a rejected start. Confirm the shared overlay
+  waits for the accepted request and reported cleaning state before switching
+  to Live, while failures and timeouts remain in Zone without a retry or lost
+  draft. Check map-loading failures and recovery, including a long wrapped message.
+- Close/reopen, navigate away and remove/reconfigure the card. Verify dashboard
+  scrolling and input recover and that Classic, normal planning and live
+  cleaning retain their existing behavior.
+
+## Manual HA height in Modern Wide - 16 December 2026
+
+`node tests/manual-height-browser.mjs` (Playwright; `BROWSER_CHANNEL=msedge` on Windows) exercises actual assigned parent heights, including values larger than/equal to/below the natural reference and a 120 px slot smaller than the header. Room counts 1/2/3/4/5/6/10 and schedule counts 0/1/3/4/5/10 cover natural control/row sizes, more than five visible rooms, no four-row schedule limit, short-list free space and access to the last controls. A deep physical-scroller audit excludes hidden measurements and overlays and requires at most one base-content vertical scroller. A natural row taller than the entire card must have both ends reachable sequentially. Square, landscape, portrait and ultrawide maps exercise all rotations, width/height changes, known saved metric targets, the preferred 120 px shorter-side minimum, width-bounded fitting, no image refetch on resize and retained live polling. Automatic/narrow/Classic restoration is included. These are offline checks; no integration commands are dispatched.
+
+`src/manual-height.js` owns the independent manual mode and selects the shared workspace or whole-content fallback from actual available height, visible chrome and a measured usable content unit. No HA row-to-pixel conversion or automatic room-planner height constraint is applied. Room tiles reuse the natural settings/tile probes; their sizing divisor remains 3-5 while viewport capacity is unrestricted. Room list and settings share a scroller, newly opened settings are revealed, and stable scrollbar space avoids row wrapping changes as lists overflow. The manual map minimum is shared by Zone and Live and leaves verified viewports, calibration and coordinate conversion intact. Resize work is coalesced and existing image nodes remain connected. Overlays keep their existing separate scrolling behavior. Version remains v1.11.1; live HA acceptance is pending.
+
+Additional regression coverage checks long room names, selecting settings for a near-last room, telemetry scroll retention, natural plain-room tile sizes and exact automatic-height restoration for the room-only adapter. Forced traditional scrollbar gutters keep the same text widths/heights as overlay scrollbars. Near the observed fallback threshold, 4:1 Zone/Live images settle over 36 consecutive frames at adjacent heights with either scrollbar behavior. The five `map-minimum.test.mjs` cases cover rotation, portrait/landscape/square minimums, width bounds, missing-image placeholders and unmeasurable containers.
+
+Validation passed: `npm run check` (via `npm.cmd` on Windows), **448 unit tests**, regenerated v1.11.1 bundle and standalone smoke check. Seven offline Edge suites passed: `manual-height-browser`, `room-layout-browser`, `planning-height-browser`, `zone-height-browser`, `session-height-browser`, `layout-browser` and `editor-session-preview-browser`. The legacy layout harness now opens the real preview URL so its injected fixed slot retains valid asset paths. A separate 50-snapshot smoke check covers hass-dyson and the room-only adapter at 1400/620/340/120 px, natural controls, one base scroller, image retention, no resize fetches and exact automatic restoration. No integration actions were sent. Review images in `artifacts/manual-height/` were visually inspected.
+
+For live HA acceptance, vary the native Layout height while each main view is open, including a large slot, the original reference height, a smaller slot and a slot shorter than the header. Check real pointer/touch scrolling, opening a low room's settings, last schedule/settings reachability, map controls and live image refresh, visible/hidden map chips, map/rotation changes and restoring automatic height. A control or row taller than the entire assigned slot is reached by scrolling its parts into view; it is not shrunk. Actual HA grid assignment and the chosen map usability minimum still need the maintainer's live assessment.
+
+## Spot+Scrub return travel retains the cleaning view - 16 December 2026
+
+Spot+Scrub can report `ready_to_start: false` / `start_block_reason: returning_or_finishing` while HA's main state already says `idle` or `docked`. The card now keeps the cleaning view and live image in that combination. Previously the status text explained return travel but the room planner was already visible. The view returns to the selected planning tab when the explicit return condition clears or a known station cycle is reported. Start vetoes and service logic remain unchanged; return travel is deliberately not treated as confirmation of a new pending cleaning Start.
+
+Two additional `activity.test.mjs` cases cover both early main states, unchanged status text, blocked Start with no dispatch, pending-start separation, readiness recovery, known dock cycles and stale/unrelated reasons. The positive regression failed before the correction. `session-height-browser` additionally covers Rooms/Zone/Schedules as the previous tab, retaining the actual map/image nodes and polling permission through both early main states, unchanged card height and returning to the selected tab at station processing. These are offline checks; physical return/arrival acceptance remains pending. Version remains v1.11.1.
+
+Validation passed: `npm run check` (via `npm.cmd` on Windows), **443 unit tests**, regenerated v1.11.1 bundle and standalone smoke check. Three offline Edge suites passed: `session-height-browser`, `browser` and `session-estimate-browser`.
+
+## Live cleaning height matched to the wide room planner - 16 December 2026
+
+`node tests/session-height-browser.mjs` (Playwright; `BROWSER_CHANNEL=msedge` on Windows) checks both Dyson adapters at 482/510/760 px with map chips, menu selection and a single visible map. It compares immediate and settled heights through planning/live transitions, pause/resume, mode changes, return, faults and dock self-cleaning. A freshly mounted live card must derive its reference without first rendering visible Rooms. Further cases cover the primary adapter's countdown and overrun, four image proportions/resolutions, all four rotations, complete centered images, resizing without extra requests, an in-flight refresh during header replacement, image failures/recovery, the unchanged five-second refresh, disabled camera/status bar, font changes, narrow/Classic layouts, fixed HA `rows: 11` and the room-only adapter without a map, multi-map selector or Info button. No integration commands are dispatched. Review images are saved under `artifacts/session-height/`.
+
+The shared measurement reference preserves configured header visibility and restores the room-planning title, then reconstructs the compact resting status row and planning navigation while Live is open. It includes the map selector only as the normal planner would display it; hidden live navigation does not reduce the reference. Existing room/settings measurement remains shared. The live map uses an internal presentation mode with both width and height bounds; `fitMap()` retains its original width-only behavior for other callers. The actual HA frame survives wide view transitions, and an existing live map section remains connected across surrounding HTML changes. Image refresh, visibility gating, abort handling, last-good-image retention and adapter/service logic are unchanged. Without a map, free space remains above the footer. Version remains v1.11.1; live HA acceptance of this step is pending.
+
+Validation passed: `npm run check` (via `npm.cmd` on Windows), **441 unit tests**, regenerated v1.11.1 bundle and standalone smoke check. The new bounded-map geometry case checks explicit fitting expectations, enlargement/reduction, all quarter turns and empty height bounds. Seven offline Edge suites passed: `session-height-browser`, `planning-height-browser`, `zone-height-browser`, `session-estimate-browser`, `browser`, `hass-dyson-browser` and `editor-session-preview-browser`. Room/live comparison images were visually reviewed. The live and Zone height suites were repeated after the header-visibility correction and passed.
+
+The maintainer subsequently confirmed the live card's **510 x 673 px** height. A cosmetic follow-up makes the fitted live image viewport transparent, so proportional fitting margins show the card background instead of the theme's secondary background. A temporary Edge comparison in light/dark themes confirms identical card, viewport and image rectangles and the same image URL. Narrow, Classic and explicitly fixed HA layouts retain their previous viewport background. Review images are saved as `artifacts/session-height/live-background-{light,dark}.png`. The follow-up passes `npm run check` with 441 unit tests, the rebuilt bundle and smoke check; full-cycle live acceptance retains the scope below.
+
+For live HA acceptance, compare the card edge before Start and through preparation, locating, cleaning, pause/resume, return, intermediate self-cleaning and completion. Repeat with visible/hidden map chips, a dashboard reload during an existing job, countdown present/absent, different maps and rotations, a width change while live, camera disabled/unavailable/recovered and a fixed 11-row layout. Check that regular image updates keep the previous image visible and that Pause/Resume/Home/Skip and status/error overlays remain reachable. The offline fixtures do not establish physical robot or full HA frontend acceptance.
+
+## Zone height matched to the wide room planner - 16 December 2026
+
+`node tests/zone-height-browser.mjs` (Playwright; `BROWSER_CHANNEL=msedge` on Windows) checks both Dyson adapters with square, landscape, portrait and higher-resolution PNGs, all four card rotations and 482/510/760 px widths. Known saved metric targets are loaded through the existing projection path, then compared across display sizes. Independent contain-scale expectations check mouse/touch movement, resizing, image-edge bounds and letterbox offsets; image bytes, calibration, stable crop bounds and constant-size handles are also checked. Resizing and crossing the narrow breakpoint must not reload the frozen image. Further cases cover telemetry without SVG mutations, loading/error heights, three-tab transitions, differing room/zone title lengths, map changes, directly opened Zone, fixed HA height and editor isolation. No integration commands are dispatched. Review images are saved under `artifacts/zone-height/`.
+
+The regular wide Zone planner opts into an internal `fit-height` presentation mode. The shared reference remains the room planner, including its configured title; the displayed Zone title does not redefine it. The original verified SVG viewBox, viewport/crop, coordinate transforms, calibration and persistent data remain unchanged. The available map area uses SVG's proportional centered mapping. The existing observer additionally watches the map frame only while fitted, so changes in internal available height update screen-size handles and labels. Rotation retains its existing reload/context-reset behavior. Narrow/Classic/fixed-height views, embedded zone editors, existing dialogs and the session map keep their previous behavior. Version remains v1.11.1; live HA acceptance of this step is pending.
+
+Validation passed: `npm run check` (via `npm.cmd` on Windows), **440 unit tests**, regenerated v1.11.1 bundle and standalone smoke check. Five offline Edge suites passed: `zone-height-browser`, `zone-viewport-browser`, `zone-browser`, `ha-zone-schedules-browser` and `planning-height-browser`. The viewport regression covers all sixteen combinations of upstream/card orientation in Modern/Classic at 375/900 px. Fitted portrait and rotated landscape screenshots were visually reviewed.
+
+The maintainer subsequently confirmed a **510 x 673 px** Zone card, matching Rooms and Schedules, and successful initial live checks of rotation, scaling and coordinate conversion. A spacing follow-up reduces only the fitted wide map frame's vertical padding from 20 to 16 px on each side. Horizontal padding remains 20 px, with unchanged navigation and action spacing. A temporary browser comparison confirms 8 px more available map height, fixed gaps reduced from 34 to 30 px above/below, identical outer card and action positions, unchanged target coordinates/viewBox/image URL/handle size, and the original 20 px padding in the narrow layout. The follow-up passes `npm run check` with 440 unit tests, the rebuilt bundle/smoke check and `zone-height-browser`. The maintainer subsequently accepted the reduced spacing in the live setup.
+
+For live HA acceptance, compare all three tabs at the same width, including loading/retry states and saved-map changes; resize while Zone is open and verify the selected rectangle stays over the same physical area. Check touch movement and resizing on a long, narrow floor plan, settings/YAML dialogs, saved-zone loading and an explicitly fixed 11-row HA layout. Proportional fitting can make a very narrow floor plan small, although the existing 26 px grip and 40 px hit area remain unchanged; no zoom or new mobile interaction is introduced. Verify a known saved target and exported YAML against the existing calibration before a physical cleaning trial. The browser fixtures do not establish live HA or robot acceptance. Zone interaction still starts from the existing rectangle and supports movement/resizing; this step does not introduce freehand drawing.
+
+## Schedule height matched to the wide room planner - 16 December 2026
+
+`node tests/planning-height-browser.mjs` (Playwright; `BROWSER_CHANNEL=msedge` on Windows) checks 0, 1, 3, 4, 5, 10 and 15 schedules with variable row heights at 482/510/760 px. It compares card heights synchronously during tab switches and after layout, verifies unchanged row heights, blank space for short lists, list-only scrolling, last-row reachability, retained scroll/menu state, repeated switches and reference reuse when adding/removing schedules. Further cases cover the narrow breakpoint, all five languages, font family/size/line-height/spacing changes while Schedules is open, a directly mounted schedule view with no prior visible planner, saved-map chips and catalogue changes, both Dyson adapters, fixed HA `rows: 11`, Classic and oversized diagnostics. It models HA's asynchronously mounted card slot. No integration commands are dispatched; review images are in `artifacts/planning-height/`.
+
+The reference reuses `roomPlannerContent()` and the room-layout helper in a closed, inert measurement shadow root. It has no card instance or backend subscriptions. Unchanged reference content is retained; size observers only update the height constraint. The real HA frame remains mounted across wide Rooms/Schedules switches. Normal mode scrolls only the list; exceptionally tall diagnostics use a single schedule-section scroller to preserve access. Fixed HA heights, narrow views, Classic, dialogs, Zone and sessions retain their existing layout. Version remains v1.11.1. Live acceptance of this step is pending the maintainer's tests.
+
+Validation passed: `npm run check` (via `npm.cmd` on Windows), **440 unit tests**, regenerated v1.11.1 bundle and standalone smoke check. Four offline Edge suites passed: `planning-height-browser`, `room-layout-browser`, `schedules-layout-browser` and `schedule-editor-browser`. Empty and long-list screenshots were visually reviewed.
+
+## Wide room planner height - 16 December 2026
+
+`node tests/room-layout-browser.mjs` (with Playwright and a browser installed; on Windows, set `BROWSER_CHANNEL=msedge`) exercises 1, 2, 3, 4, 5, 6 and 10 rooms at 482/560/760 px. It checks the reference height before opening settings, equal tile heights and unchanged gaps, empty space for short lists, five fully visible rows for long lists, fixed settings/footer positions, room and mode changes, and scroll retention across telemetry and edits. It models HA's asynchronously mounted card slot. Additional cases cover a closed-view resize, returning to inline settings below the breakpoint, long names measured at the narrower settings-open width, late registry data, saved-map changes, both Dyson adapters, the HA room adapter without settings, Classic and an explicitly sized HA slot with `rows: 11`. No integration commands are dispatched. Review images are saved under `artifacts/room-layout/`.
+
+The new layout is limited to the main Modern room planner with automatic HA height. Its settings and tile references are inert, hidden from accessibility, and carry no duplicate IDs or action bindings. Tile measurements reserve both chevrons, every translated cleaning-mode summary and native scrollbar space, so wrapping does not depend on the open room or mode. Explicit fixed HA heights keep the existing outer scroll area. Zone, Schedules, session views and schedule dialogs retain their layout.
+
+Validation passed: `npm run check` (via `npm.cmd` on Windows), **440 unit tests**, regenerated bundle and standalone smoke check. Four offline Edge browser suites passed: `room-layout-browser`, `compact-theme-browser`, `themes-browser` and `schedule-editor-browser`. The new suite also covers all five languages and telemetry arriving before a native scroll event. Version remains v1.11.1; real HA/device acceptance is pending the maintainer's live checks.
+
+The maintainer subsequently reported a constant **510 x 673 px** card in the wide layout with different room counts and settings open/closed. This confirms height stability for those live cases; longer-term observation remains ongoing.
 
 ## PR #61 confirmation and empty-selection follow-up - 14 December 2026
 

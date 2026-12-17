@@ -192,6 +192,17 @@ function activityStatus(hass, entity, pendingStart = false) {
   return view.active ? result(view.title) : notice ? {notice} : null;
 }
 
+// Confirmation and completion use positive telemetry, independently of views
+// retained for a return trip, fault or temporary loss of robot status.
+function confirmsCleaning(hass, entity) {
+  const state = hass?.states?.[entity];
+  return hass?.connected !== false && available(state) && ['cleaning','paused'].includes(state.state);
+}
+function completedCleaning(hass, entity) {
+  const state = hass?.states?.[entity];
+  return hass?.connected !== false && available(state) && ['idle','docked'].includes(state.state)
+    && state.attributes?.ready_to_start === true && !dockBlocksStart(hass,entity);
+}
 function cleaningView(hass, entity, pendingStart = false) {
   const state = hass?.states?.[entity];
   if (!available(state) || hass?.connected === false) return { active: true, title: 'Robot unavailable', detail: 'Waiting for a connection to the robot.', live: false };
@@ -210,7 +221,13 @@ function cleaningView(hass, entity, pendingStart = false) {
   }
   if (states[state.state]) return { active: true, title: states[state.state][0], detail: states[state.state][1], live: true };
   if (pendingStart) return { active: true, title: 'Starting clean', detail: 'Waiting for the robot to report its status.', live: false };
-  if (['docked', 'idle'].includes(state.state)) return { active: false, live: false };
+  if (['docked', 'idle'].includes(state.state)) {
+    // HA can already report idle/docked while the integration still reports
+    // return travel. Keep its view and map, without confirming a new Start.
+    if (state.attributes?.ready_to_start === false && state.attributes?.start_block_reason === 'returning_or_finishing'
+      && !dockBusy(hass,entity)) return { active:true, live:false, returning:true, title:'Robot returning', detail:'' };
+    return { active: false, live: false };
+  }
   return { active: true, title: 'Waiting for robot status', detail: 'The robot is not reporting a ready state.', live: false };
 }
 
@@ -686,7 +703,7 @@ async function deleteSchedule({ hass, registry, config, id }) {
 return Object.freeze({ id: DOMAIN, label:'Dyson Spot+Scrub', shortLabel:'Spot+Scrub', deviceLabel:'Dyson device',
   editorHint:'Per-room settings are detected automatically. Saving and starting use the Dyson integration batch actions.',
   roomStartMessage:'Sending room settings and start request …',
-  estimateTelemetry, planningEstimate, roomPlanningState, roomPresentation:dysonRoomPresentation, roomContext, discover, batteryStatus, sendRoomDraft, dockBusy, dockBlocksStart, startBlockReason, activityStatus, cleaningView, dryingRemainingTime, dryingRemainingPercent, canControl, controlCleaning, CONSUMABLES, consumableStatus, ROBOT_FIELDS, robotSettings, changeRobotSetting, STATION_FIELDS, STATION_ACTIONS, stationActions, pressStationAction, stationSettings, changeStationSetting, supportsZoneDevice, ZONE_CHOICES, zoneDeviceOptions, vacuumEntries, cameraEntries, defaultEntity, roomSelectionState, hasRoomList, roomActionAvailable, mapId, mapPicture, mapCalibration, trustedCamera, robotTelemetry, dockActivity, zoneReady, startZone, zoneSettingsPayload,
+  estimateTelemetry, planningEstimate, roomPlanningState, roomPresentation:dysonRoomPresentation, roomContext, discover, batteryStatus, sendRoomDraft, dockBusy, dockBlocksStart, startBlockReason, activityStatus, cleaningView, confirmsCleaning, completedCleaning, dryingRemainingTime, dryingRemainingPercent, canControl, controlCleaning, CONSUMABLES, consumableStatus, ROBOT_FIELDS, robotSettings, changeRobotSetting, STATION_FIELDS, STATION_ACTIONS, stationActions, pressStationAction, stationSettings, changeStationSetting, supportsZoneDevice, ZONE_CHOICES, zoneDeviceOptions, vacuumEntries, cameraEntries, defaultEntity, roomSelectionState, hasRoomList, roomActionAvailable, mapId, mapPicture, mapCalibration, trustedCamera, robotTelemetry, dockActivity, zoneReady, startZone, zoneSettingsPayload,
   zoneAutomationYaml, scheduleState, scheduleRoomOptions, setSchedule, deleteSchedule, mapSelectionState, selectMap, supportsRoomSkip,
   cleaningPathColors, cleaningModeActions:dysonCleaningModeActions,
   mapPictureAllowed:picture => typeof picture === 'string' && picture.startsWith('/api/camera_proxy/'),

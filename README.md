@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/planner-banner.svg?v=1.11.1" alt="Dyson Cleaning Planner — room and zone planning, weekly schedules, live map and dock controls for Home Assistant" width="1100">
+  <img src="docs/images/planner-banner.svg?v=1.12.0" alt="Dyson Cleaning Planner — room and zone planning, weekly schedules, live map and dock controls for Home Assistant" width="1100">
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
   Plan room or zone cleaning, manage weekly schedules, and follow your Dyson's progress in Home Assistant.
 </p>
 
-**Version 1.11.1**
+**Version 1.12.0**
 
 <p align="center">
   <a href="#installation">Installation</a> &middot;
@@ -219,6 +219,10 @@ The primary Spot+Scrub adapter supplies this workflow. The experimental hass-dys
 
 Choose **Zone** below the header to clean a specific area instead of whole rooms. A blue rectangle appears on the map: drag it to move it and use the corner handle to resize it. The circular resize handle stays anchored to the corner and has an enlarged touch target. A floating badge shows the dimensions without covering small zones. The card limits the selection to a minimum of **55 × 55 cm**. Whether the selected area can be reached and cleaned depends on the robot and any obstacles.
 
+In **Modern**, the fullscreen icon near the upper right of the map opens a larger workspace on desktop, tablet or phone, independently of the card's width and automatic/manual HA height. In the regular Zone planner it moves to the upper left when needed to keep the resize handle reachable, and also avoids the size label when the opposite corner is free. Its position stays fixed during a drag. It uses the same zone draft and settings. The map stays proportional and complete, with space for its dimension badge and resize handle; notices receive additional space only while needed. The existing bottom actions and their dialogs remain available. Use the exit icon or **Escape** to return without applying or discarding anything; Escape closes a child dialog first. With live maps supported and enabled, a start from fullscreen Zone waits for a successful service response and reported cleaning/paused state, then switches to Live in the same fullscreen overlay. A rejected or unconfirmed start preserves the Zone draft. See [fullscreen zone planning](docs/zone-cleaning.md#fullscreen-zone-planning) for details.
+
+The regular **Modern cleaning view** also offers fullscreen when its live map is enabled and supported. It shows the same live image, current actions and compact existing status/room/zone/countdown information. Opening or closing does not start, pause or stop the robot, and image refresh keeps one owner and its existing interval. Fullscreen follows the card's normal cleaning-view logic and closes when that logic returns to planning. External starts and page reloads never open it automatically. See [fullscreen live cleaning](docs/zone-cleaning.md#fullscreen-live-cleaning) for start, closing and adapter limits.
+
 <p align="center">
   <a href="docs/images/zone-cleaning.gif"><img src="docs/images/zone-cleaning.gif" alt="Zone planner with a selection rectangle, a corner resize handle and a badge showing its dimensions on the floor plan" width="600"></a>
 </p>
@@ -236,7 +240,7 @@ Administrators can choose **Save zone**, above the YAML export, then select **Sc
 <details>
 <summary>Zone details: saved plans, map changes and dimensions</summary>
 
-Switching between **Rooms** and **Zone** keeps your local plans and verifies a fresh map when returning to Zone. The rectangle is preserved when the map and its coordinates are unchanged. The folder replaces the permanent Reload button; **Try again** appears only after a map-loading error. Map rotation also applies to zone selection. One rectangular zone is supported at a time; zone cleaning has been hardware-tested on the Spot+Scrub AI, while other models still need confirmation.
+Switching between **Rooms** and **Zone** keeps your local plans and verifies a fresh map when returning to Zone. The rectangle is preserved when the map and its coordinates are unchanged. In Modern's wide layout with automatic HA height, Zone shares the room planner's height and proportionally centers the verified floor-plan view in the remaining space. Resizing keeps the image, calibration and target coordinates. Changing the configured map rotation remains a context change and may reset the local rectangle; rotating the phone only changes the available display area. Modern Mobile with automatic height uses the natural proportional map height. Both Modern widths adapt to a manually assigned HA height; Classic and embedded zone editors retain their existing sizing. The folder replaces the permanent Reload button; **Try again** appears only after a map-loading error. Map rotation also applies to zone selection. One rectangular zone is supported at a time; zone cleaning has been hardware-tested on the Spot+Scrub AI, while other models still need confirmation.
 
 Loading a saved zone sends no robot commands. Moving it or changing its settings in the planner changes only the local draft; use its **Edit** menu to update the stored zone. Saved-zone scripts can also be called from other HA automations or buttons. Every start requires the saved map to be active and the robot to be ready; there is no automatic map switch. Existing entries keep their type while editing. See [saved zones](docs/zone-cleaning.md#saved-zones) for persistence and execution details.
 
@@ -263,7 +267,7 @@ Choose **Schedules** beside Rooms and Zone to see your weekly **Dyson room sched
 
 Weekday order follows the **First day of the week** preference in your Home Assistant profile (`hass.locale.first_weekday`) throughout the overview and all schedule dialogs. Choose an explicit day or let HA's language/region determine it, such as Sunday for `en-US` or Monday for `en-GB`/`de-DE`. The card's translation override changes labels independently; saved cleaning days remain unchanged.
 
-A small green badge on the tab counts enabled plans; grey means none are enabled. Four entries fit before the list becomes scrollable. Both sources use the same controls: tap the circular checkbox on the left to enable or disable a plan, or tap the rest of the card, including the **three-dot icon**, to open the **Edit/Delete menu**. Deletion asks for confirmation. The list, count and countdown follow the active map; switching maps does not change a plan's saved enabled state.
+A small green badge on the tab counts enabled plans; grey means none are enabled. In Modern's wide layout with automatic HA height, Schedules matches the room planner's dynamic card height. Entries keep their natural size and the list scrolls when the available space is filled; short and empty lists retain the same card height. Modern Mobile with automatic height displays every entry and lets the dashboard scroll; with a fixed HA height, both Modern layouts use the available workspace. Classic keeps its existing four-entry limit. On Mobile, menus and edit/delete dialogs stay within the visible card/screen area after dashboard scrolling. Both sources use the same controls: tap the circular checkbox on the left to enable or disable a plan, or tap the rest of the card, including the **three-dot icon**, to open the **Edit/Delete menu**. Deletion asks for confirmation. The list, count and countdown follow the active map; switching maps does not change a plan's saved enabled state.
 
 <p align="center">
   <a href="docs/images/schedules.png"><img src="docs/images/schedules.png" alt="Shared weekly schedule overview with Dyson room plans, an HA zone automation, circular enable controls and cleaning-mode colour markers" width="600"></a>
@@ -311,6 +315,8 @@ Older builds retain the stored-selection warning or the unfiltered multi-map lis
 ### During and after cleaning
 
 The card switches to a cleaning view with robot status, an optional live map, and room badges when known. For Spot+Scrub room starts, room badges and their order are restored after a reload in the same browser tab when the robot, map and reported session still match, even without a time estimate. A zone started from this card shows its dimensions instead. Use **Pause**, **Resume**, or **Home** as available.
+
+For Spot+Scrub, the cleaning view and live map remain visible while the integration reports return travel, including when HA's main state has already changed to idle/docked. The previous planning tab returns when readiness or a known station cycle is reported. This does not enable another cleaning Start during the return.
 
 <p align="center">
   <a href="docs/images/cleaning-session.png"><img src="docs/images/cleaning-session.png" alt="Active cleaning session with a live floor plan, coloured cleaning paths and Skip current room, Pause and Home controls" width="600"></a>
@@ -407,7 +413,22 @@ The **status bar** shows station preferences and battery status. Disable the ent
 
 Interacting with **Map camera**, map visibility or rotation in the editor opens a simulated cleaning view in that preview only. Room visibility/order and room-setting display options return it to the planner. This preview sends no cleaning commands and does not switch other dashboard cards.
 
-Where Home Assistant offers the **Layout** tab, height is automatic by default. A fixed height enables scrolling inside the card. Room edits preserve your scroll position; switching between planner and cleaning views starts at the top.
+Where Home Assistant offers the **Layout** tab, height is automatic by default. A fixed height enables scrolling inside the card. In Modern, Rooms and Schedules preserve their own manual workspace scroll positions through ordinary updates and tab switches; opening a new view does not inherit another view's offset.
+
+Modern selects Wide or Mobile from the card's available content width, not the device: Wide starts at **480 px**. No layout selector or additional configuration option is needed.
+
+| Modern layout | Automatic HA height | Manually assigned HA height |
+| --- | --- | --- |
+| Wide | Main views share the room planner's dynamic reference height. | The actual HA-assigned height determines the available workspace. |
+| Mobile | Each view uses its natural content height; the dashboard scrolls. | The same manual-height workspace/fallback rules apply, with inline mobile room settings. |
+
+In **Modern Mobile with automatic height**, all rooms and schedules are displayed without an internal list-height limit. Room settings expand directly beneath their room and naturally change the card height; switching expanded rooms does not add a position-compensation animation. Schedule rows retain their existing sizes and spacing, with no reserved scrollbar gutter. Their menus and edit/delete dialogs use the visible portion of the screen, including after scrolling to the end of a long card. Zone and Live keep their complete, proportional, width-based map sizes. An empty Live room/zone/countdown information area reserves no space.
+
+With automatic HA height, Modern's wide room planner (at least 480 px of card container width) reserves the natural height of the full room settings, including while settings are closed. One or two rooms leave space below; three to five share that height equally. With more rooms, five tiles fit and only the room list scrolls. Opening settings or changing cleaning modes keeps the height stable. Long room names can increase the reserved height to keep the tiles readable. Narrow layouts, Classic and adapters without room settings retain their existing automatic room-planner behavior. In the same automatic wide layout, Schedules, the regular Zone planner and the cleaning-session view use the full room planner height, including its header, configured map selector, navigation and footer. Schedules fills the remaining space with its list without stretching entries; Zone and the live cleaning map fit proportionally and center their complete views without shrinking controls. The reference also works before visiting Rooms, including a dashboard opened during cleaning, and updates after width, language, font or room-data changes. The live view reserves the same height when its map is disabled or unavailable; its normal image refresh and last received image are preserved. Exceptionally long HA diagnostic messages use one scrollable schedule section so that the messages remain reachable without adding an outer card scrollbar. Dialogs keep their own sizing. No additional configuration option is required.
+
+With a manually assigned HA height, **both Modern Wide and Modern Mobile** use the actual available card height. Wide room tiles retain their natural settings-based sizes, and additional height can display more than five rooms. Mobile keeps its natural tiles and expands settings inside their room; it does not adopt the two-column Wide arrangement. Rooms and their settings share one scrolling workspace. Schedules likewise uses its whole workspace without the four-entry cap or stretched rows. The header, status, navigation and lower actions stay in place when enough room is available. If even one usable content unit no longer fits, the entire card content scrolls and inner vertical scroll areas are disabled. Zone and live maps retain proportional centered fitting, with a preferred **120 CSS px** shorter image side bounded by the available width; tall floor plans consequently require more height before the whole-content fallback can be avoided. Extra space remains free when there are few entries or the map already reaches its width limit. Returning to automatic HA height restores the Wide reference height or Mobile natural height as appropriate. Classic, image polling and robot actions retain their existing behavior.
+
+Width, orientation and HA height-only changes preserve room selection/order, edited settings and zone targets. Manual Mobile room scrolling is retained through ordinary redraws. Both fullscreen workspaces remain independent of the normal card size; closing restores the appropriate layout and dashboard position, including the manual card's internal scroll position when its view/context is unchanged.
 
 <details>
 <summary>Advanced YAML options</summary>

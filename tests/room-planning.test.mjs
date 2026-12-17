@@ -75,7 +75,7 @@ function plainPlanner(theme) {
     expanded:new Set(),settingDraft:{},selected:[],isConnected:true,
     getScheduleState:() => ({supported:false}),canOfferScheduleCreation:() => false,
     headerHtml:() => '',statusHtml:() => '',planningTabsHtml:() => '',consumablesHtml:() => '',scheduleOverlayHtml:() => '',
-    updateBattery() {},updateConsumables() {},positionModernPointer() {},
+    updateBattery() {},updateConsumables() {},positionModernPointer() {},updateRoomPlannerLayout() {},
     paint(html) { this.html = html; }, updateStatus(notice) { this.notice = notice; },
   });
   return {card,calls,planning};

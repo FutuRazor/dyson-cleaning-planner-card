@@ -9,12 +9,12 @@ try {
   browser = await chromium.launch({ headless: true, ...(process.env.BROWSER_CHANNEL ? { channel: process.env.BROWSER_CHANNEL } : {}) });
   const page = await browser.newPage();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/', async route => {
+  await page.route('**/preview/index.html', async route => {
     const response = await route.fetch();
     const html = (await response.text()).replace('<dyson-cleaning-planner-card id="card"></dyson-cleaning-planner-card>', '<div id="grid-slot"><dyson-cleaning-planner-card id="card"></dyson-cleaning-planner-card></div>');
     await route.fulfill({ response, body: html });
   });
-  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/preview/index.html`);
   await page.locator('#card .room').first().waitFor();
   assert.deepEqual(await page.evaluate(() => demo.card.getGridOptions()), { columns: 12, min_columns: 9, rows: 'auto', min_rows: 1 });
   const natural = await page.locator('#card ha-card').evaluate(el => el.getBoundingClientRect().height);

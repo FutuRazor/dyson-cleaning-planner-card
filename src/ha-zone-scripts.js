@@ -49,7 +49,7 @@ export function haSavedZoneReady(hass,plan,registry=[]) {
     && hass.services?.dyson_spot_scrub?.clean_zone && hass.services?.script?.turn_on);
 }
 
-export async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=>true,getHass=()=>hass) {
+export async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=>true,getHass=()=>hass,onDispatch=()=>{}) {
   return withHaZoneWrite(hass,'script:'+id,async()=>{
     if(hass?.user?.is_admin!==true || hass.connected===false || typeof hass.callApi!=='function') {
       throw new UiError('Administrator access is required to manage saved zones.');
@@ -71,6 +71,9 @@ export async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=
         || entry?.state!=='off' || !haSavedZoneReady(live,existing,registry) || !current()) {
         throw new UiError('This action is not available for the current robot state.');
       }
+      // Mark the handoff synchronously: callService can publish activity before
+      // its promise resolves. Dispatch is not acceptance or robot confirmation.
+      onDispatch();
       return live.callService('script','turn_on',{entity_id:entry.entity});
     }
     if(kind==='delete')return hass.callApi('DELETE',`config/script/config/${id}`);

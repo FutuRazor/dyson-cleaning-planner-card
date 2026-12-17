@@ -5,6 +5,15 @@ import { newHaRoomId } from './ha-room-schedules.js';
 const weekdays = ['mon','tue','wed','thu','fri','sat','sun'];
 const weekdayNames = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday'];
 
+const scheduleAncestors = element => {
+  const ancestors = [];
+  for (let node=element;node;node=node.parentElement ?? node.getRootNode()?.host) ancestors.push(node);
+  return ancestors;
+};
+const scheduleCssValue = (element, key, value) => {
+  if (element.style.getPropertyValue(key)!==value) element.style.setProperty(key,value);
+};
+
 // Match HA's first_weekday preference without changing canonical schedule data.
 export function scheduleWeekdayOrder(locale = {}, language = 'en') {
   let first = weekdayNames.indexOf(locale?.first_weekday);
@@ -149,10 +158,12 @@ export const scheduleStyles = `
 .schedule-row .schedule-menu-trigger{display:grid;grid-template-columns:minmax(0,1fr) 24px;align-items:center;gap:12px;min-width:0;min-height:44px;padding:18px 4px 18px 0;border:0;border-radius:0;border-top-right-radius:inherit;border-bottom-right-radius:inherit;background:transparent;text-align:left;white-space:normal}
 .schedule-menu-trigger svg{display:block;width:24px;height:24px;fill:currentColor}
 .schedule-list{display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.schedule-list.mobile-natural-schedules{max-height:none;overflow:visible;overscroll-behavior:auto;scrollbar-gutter:auto}
 .schedule-menu-overlay{position:absolute;inset:0;z-index:12;border-radius:inherit}
 .schedule-menu-panel{position:absolute;min-width:160px;max-width:calc(100% - 16px);padding:5px;background:var(--dp-modern-surface,var(--dp-bg));border:1px solid var(--dp-line);border-radius:12px;box-shadow:0 5px 20px #0004;box-sizing:border-box}
 .schedule-menu-panel button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:7px;background:transparent;text-align:left}
 .schedule-menu-panel button:hover,.schedule-menu-panel button:focus-visible{background:var(--dp-soft)}
+.schedule-menu-panel.mobile-schedule-menu{max-width:var(--mobile-menu-width);max-height:var(--mobile-menu-height);overflow-y:auto;overscroll-behavior:contain}
 @container dyson-schedules (max-width:600px){.schedule-row{border-radius:15px}.schedule-row .schedule-menu-trigger{padding-top:14px;padding-bottom:14px;gap:8px}.schedule-main{gap:10px}.schedule-time-value{font-size:25px;padding-right:12px}.schedule-room-selection{margin-top:10px;font-size:12px}.schedule-room-chip{padding:4px 7px}}
 @container dyson-schedule-copy (max-width:296px){.schedule-main{display:grid}.schedule-time-value{padding:0;border:0}.schedule-weekdays{gap:4px}}
 .schedule-delete{color:var(--error-color,#b3261e)}.schedule-dialog .schedule-delete-confirm{background:var(--error-color,#b3261e);border-color:transparent;color:var(--text-primary-color,#fff)}
@@ -172,6 +183,7 @@ export const scheduleStyles = `
 .schedule-time-picker .actions{flex-direction:row;gap:8px}.schedule-time-picker .actions button{min-height:40px;padding:7px;font-size:13px}
 .schedule-dialog .actions{display:flex;margin-top:16px}.schedule-dialog .actions button{min-width:0}.schedule-dialog [role=status]:empty{display:none}
 .schedule-overlay:has(>.schedule-room-editor){padding:4px}
+.schedule-overlay.mobile-schedule-overlay{inset:auto;top:var(--mobile-dialog-top);left:var(--mobile-dialog-left);width:var(--mobile-dialog-width);height:var(--mobile-dialog-height);box-sizing:border-box;overscroll-behavior:contain}
 /* Use the same card container/breakpoint as the planner, not a narrower inner container. */
 .schedule-dialog.schedule-room-editor{max-width:none}
 .schedule-room-heading{font-size:14px;margin:16px 0 8px}
@@ -188,6 +200,142 @@ export const scheduleStyles = `
 
 // Shared schedule UI. Native plans use their adapter; HA room/zone plans use the config API.
 export const scheduleCardMethods = {
+  scheduleScroller() {
+    if (this._paintedView !== 'schedules' || (this.matchesMobilePlanningLayout?.() && !this.hasAttribute('fixed-height'))) return null;
+    if (this._manualHeightLayout?.view === 'schedules') {
+      const manual = this.manualHeightScroller?.();
+      if (manual) return manual;
+    }
+    const root = this.shadowRoot;
+    return root.querySelector('ha-card')?.classList.contains('planning-height-overflow')
+      ? root.querySelector('.schedules') : root.querySelector('.schedule-list');
+  },
+  trackScheduleScroll() {
+    if (this._scheduleScrollListener) return;
+    // Capture follows the current physical owner through list/section/manual
+    // swaps. The listener belongs to this shadow root, never the dashboard.
+    this._scheduleScrollListener = event => {
+      const scroller = this.scheduleScroller();
+      if (!scroller?.isConnected || event.target !== scroller) return;
+      this.scheduleScrollTop = scroller.scrollTop; this.updateScheduleMenu();
+    };
+    this.shadowRoot.addEventListener('scroll',this._scheduleScrollListener,{capture:true,passive:true});
+  },
+  mobileScheduleBounds() {
+    const card = this.shadowRoot.querySelector('ha-card');
+    if (!card) return null;
+    const win = this.ownerDocument.defaultView, viewport = win.visualViewport;
+    const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
+    const visible = {left,top,right:left+(viewport?.width ?? win.innerWidth),bottom:top+(viewport?.height ?? win.innerHeight)};
+    const bounds = card.getBoundingClientRect();
+    visible.left=Math.max(visible.left,bounds.left); visible.top=Math.max(visible.top,bounds.top);
+    visible.right=Math.min(visible.right,bounds.right); visible.bottom=Math.min(visible.bottom,bounds.bottom);
+    for (const ancestor of scheduleAncestors(card).slice(1)) {
+      // Root overflow clips the visual viewport, not a second scrolled box.
+      if (ancestor===this.ownerDocument.scrollingElement) continue;
+      const css = getComputedStyle(ancestor), box = ancestor.getBoundingClientRect();
+      if (/^(auto|scroll|hidden|clip)$/.test(css.overflowX)) {
+        visible.left=Math.max(visible.left,box.left+ancestor.clientLeft);
+        visible.right=Math.min(visible.right,box.left+ancestor.clientLeft+ancestor.clientWidth);
+      }
+      if (/^(auto|scroll|hidden|clip)$/.test(css.overflowY)) {
+        visible.top=Math.max(visible.top,box.top+ancestor.clientTop);
+        visible.bottom=Math.min(visible.bottom,box.top+ancestor.clientTop+ancestor.clientHeight);
+      }
+    }
+    return visible;
+  },
+  clearMobileScheduleViewport({discardReturn=false} = {}) {
+    const state = this._mobileScheduleViewport;
+    if (state) {
+      cancelAnimationFrame(state.frame);
+      for (const target of state.targets) target.removeEventListener('scroll',state.changed,true);
+      state.win.removeEventListener('resize',state.changed);
+      state.win.visualViewport?.removeEventListener('resize',state.changed);
+      state.observer.disconnect();
+      state.overlay?.classList.remove('mobile-schedule-overlay');
+      state.menu?.classList.remove('mobile-schedule-menu');
+      for (const key of ['--mobile-dialog-top','--mobile-dialog-left','--mobile-dialog-width','--mobile-dialog-height']) state.overlay?.style.removeProperty(key);
+      for (const key of ['--mobile-menu-width','--mobile-menu-height']) state.menu?.style.removeProperty(key);
+    }
+    this._mobileScheduleViewport = null;
+    if (discardReturn) {
+      this._mobileScheduleReturn = null;
+      cancelAnimationFrame(this._mobileScheduleRestore?.frame); this._mobileScheduleRestore=null;
+    }
+  },
+  captureMobileScheduleScroll() {
+    const win = this.ownerDocument.defaultView, card = this.shadowRoot.querySelector('ha-card');
+    return {config:this.config,view:this._paintedView,win,x:win.scrollX,y:win.scrollY,
+      ancestors:scheduleAncestors(card).filter(node=>node!==this.ownerDocument.body && node!==this.ownerDocument.documentElement)
+        .map(node=>[node,node.scrollLeft,node.scrollTop])};
+  },
+  queueMobileScheduleScroll(saved) {
+    cancelAnimationFrame(this._mobileScheduleRestore?.frame);
+    const state = this._mobileScheduleRestore = {saved,frame:null};
+    const restore = () => {
+      if (this._mobileScheduleRestore!==state || !this.isConnected || saved.config!==this.config || saved.view!==this._paintedView) return;
+      for (const [node,x,y] of saved.ancestors) if (node.isConnected) { node.scrollLeft=x; node.scrollTop=y; }
+      saved.win.scrollTo(saved.x,saved.y);
+    };
+    // A gesture after this immediate restoration owns the subsequent offsets.
+    restore();
+    const baseline = {x:saved.win.scrollX,y:saved.win.scrollY,
+      ancestors:saved.ancestors.filter(([node])=>node.isConnected).map(([node])=>[node,node.scrollLeft,node.scrollTop])};
+    state.frame=requestAnimationFrame(()=>{
+      const unchanged = saved.win.scrollX===baseline.x && saved.win.scrollY===baseline.y
+        && baseline.ancestors.every(([node,x,y])=>node.isConnected && node.scrollLeft===x && node.scrollTop===y);
+      if (unchanged) restore();
+      if(this._mobileScheduleRestore===state)this._mobileScheduleRestore=null;
+    });
+  },
+  restoreMobileScheduleScroll() {
+    const saved = this._mobileScheduleReturn;
+    this._mobileScheduleReturn = null;
+    if (!saved || !this.isConnected || saved.config!==this.config) return;
+    this.queueMobileScheduleScroll(saved);
+  },
+  syncMobileScheduleViewport() {
+    if (!this.scheduleDialog && this._mobileScheduleReturn) this.restoreMobileScheduleScroll();
+    const overlay = this.shadowRoot.querySelector('.schedule-overlay');
+    const menu = this.shadowRoot.querySelector('.schedule-menu-panel');
+    const mobile = !this._zoneFullscreen && this.matchesMobilePlanningLayout?.();
+    if (!mobile || (!overlay && !menu)) {
+      this.clearMobileScheduleViewport();
+      return;
+    }
+    const card = this.shadowRoot.querySelector('ha-card'), win = this.ownerDocument.defaultView;
+    if (this.scheduleDialog && !this._mobileScheduleReturn) {
+      this._mobileScheduleReturn = this.captureMobileScheduleScroll();
+    }
+    let state = this._mobileScheduleViewport;
+    if (!state || state.overlay!==overlay || state.menu!==menu) {
+      this.clearMobileScheduleViewport();
+      state = this._mobileScheduleViewport = {overlay,menu,win,frame:null};
+      state.changed = () => {
+        if (this._mobileScheduleViewport!==state || !this.isConnected || state.frame) return;
+        state.frame=requestAnimationFrame(()=>{
+          state.frame=null;
+          if (this._mobileScheduleViewport!==state || !this.isConnected) return;
+          this.syncMobileScheduleViewport(); this.updateScheduleMenu();
+        });
+      };
+      state.targets = [...new Set([this.ownerDocument,this.shadowRoot,win.visualViewport,...scheduleAncestors(card)])].filter(Boolean);
+      for (const target of state.targets) target.addEventListener('scroll',state.changed,{capture:true,passive:true});
+      win.addEventListener('resize',state.changed,{passive:true});
+      win.visualViewport?.addEventListener('resize',state.changed,{passive:true});
+      state.observer=new ResizeObserver(state.changed);
+      for (const node of [card,overlay?.querySelector('.schedule-dialog'),menu].filter(Boolean)) state.observer.observe(node);
+    }
+    if (overlay) {
+      const visible = this.mobileScheduleBounds(), bounds = card.getBoundingClientRect();
+      overlay.classList.add('mobile-schedule-overlay');
+      for (const [key,value] of Object.entries({top:Math.max(0,visible.top-bounds.top-card.clientTop),
+        left:Math.max(0,visible.left-bounds.left-card.clientLeft),width:Math.max(1,visible.right-visible.left-2),height:Math.max(1,visible.bottom-visible.top-2)})) {
+        scheduleCssValue(overlay,`--mobile-dialog-${key}`,`${value}px`);
+      }
+    }
+  },
   nativeScheduleState() {
     return this.adapter.scheduleState?.(this._hass, this.registry, this.config.entity) ?? { supported:false, schedules:[] };
   },
@@ -296,15 +444,30 @@ export const scheduleCardMethods = {
     const trigger = this.shadowRoot.querySelector(`[data-schedule-menu="${id}"]`);
     trigger?.setAttribute('aria-expanded','false');
     if (focus) trigger?.focus({preventScroll:true});
+    this.syncMobileScheduleViewport();
   },
   updateScheduleMenu() {
+    this.syncMobileScheduleViewport();
     const panel = this.shadowRoot.querySelector('.schedule-menu-panel');
     if (!panel) return;
     const trigger = this.shadowRoot.querySelector(`[data-schedule-menu="${this.scheduleMenu}"]`);
     if (!trigger || trigger.disabled) { this.closeScheduleMenu(); return; }
     const card = this.shadowRoot.querySelector('ha-card').getBoundingClientRect(), anchor = trigger.getBoundingClientRect();
-    const list = this.shadowRoot.querySelector('.schedule-list').getBoundingClientRect();
+    const list = (this.scheduleScroller() ?? this.shadowRoot.querySelector('.schedule-list')).getBoundingClientRect();
     if (anchor.bottom <= list.top || anchor.top >= list.bottom) { this.closeScheduleMenu(); return; }
+    if (this._mobileScheduleViewport) {
+      const visible = this.mobileScheduleBounds();
+      if (anchor.bottom<=visible.top || anchor.top>=visible.bottom || visible.right<=visible.left) { this.closeScheduleMenu(); return; }
+      panel.classList.add('mobile-schedule-menu');
+      scheduleCssValue(panel,'--mobile-menu-width',`${Math.max(1,visible.right-visible.left-16)}px`);
+      scheduleCssValue(panel,'--mobile-menu-height',`${Math.max(1,visible.bottom-visible.top-16)}px`);
+      const width=panel.offsetWidth, height=panel.offsetHeight;
+      const left=Math.max(visible.left+8,Math.min(anchor.right-width,visible.right-width-8));
+      const below=anchor.bottom+4;
+      const top=Math.max(visible.top+8,Math.min(below+height<=visible.bottom-8 ? below : anchor.top-height-4,visible.bottom-height-8));
+      panel.style.left=`${left-card.left}px`; panel.style.top=`${top-card.top}px`;
+      return;
+    }
     const width = panel.offsetWidth, height = panel.offsetHeight;
     panel.style.left = `${Math.max(8,Math.min(anchor.right-card.left-width,card.width-width-8))}px`;
     const below = anchor.bottom-card.top+4;
@@ -473,6 +636,7 @@ export const scheduleCardMethods = {
     </section></div>`;
   },
   updateScheduleDialog() {
+    this.syncMobileScheduleViewport();
     this.updateScheduleZoneEditor?.();
     this.syncHaScheduleNames?.();
     this.shadowRoot.querySelector('.planner-content')?.toggleAttribute('inert', !!this.scheduleDialog || !!this.consumablesOpen || !!this.savedZonesOpen);
@@ -803,22 +967,54 @@ export const scheduleCardMethods = {
       }
     }
   },
-  updateScheduleListLayout() {
+  updateScheduleListLayout(scrollTop) {
     const list = this.shadowRoot.querySelector('.schedule-list');
     if (!list) return;
-    const rows = [...list.querySelectorAll('.schedule-row')];
-    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
-    const height = rows.length > 4 ? `${Math.ceil(rows.slice(0,4).reduce((total,row) => total + row.getBoundingClientRect().height,0) + 3*gap)}px` : '';
-    if (list.style.maxHeight !== height) list.style.maxHeight = height;
+    this.trackScheduleScroll();
+    // Read before changing overflow: the old owner can be clamped as soon as
+    // the measured layout hands scrolling to its list or section.
+    const top = scrollTop ?? this.scheduleScroller()?.scrollTop;
+    const natural = this.matchesMobilePlanningLayout?.() && !this.hasAttribute('fixed-height');
+    list.classList.toggle('mobile-natural-schedules',!!natural);
+    const matched = this.updatePlanningHeightLayout?.();
+    if (natural) {
+      list.style.removeProperty('max-height'); list.removeAttribute('tabindex');
+      list.scrollTop=0; this.scheduleScrollTop=0;
+      this.updateScheduleMenu(); return;
+    }
+    if (matched) {
+      list.style.removeProperty('max-height');
+      const scrollable = this.scheduleScroller() === list && list.scrollHeight > list.clientHeight + 1;
+      if (scrollable) list.setAttribute('tabindex','0'); else list.removeAttribute('tabindex');
+    } else {
+      const rows = [...list.querySelectorAll('.schedule-row')];
+      const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+      const height = rows.length > 4 ? `${Math.ceil(rows.slice(0,4).reduce((total,row) => total + row.getBoundingClientRect().height,0) + 3*gap)}px` : '';
+      if (list.style.maxHeight !== height) list.style.maxHeight = height;
+      if (rows.length > 4) list.setAttribute('tabindex','0'); else list.removeAttribute('tabindex');
+    }
+    const scroller = this.scheduleScroller();
+    if (scroller && top !== undefined && scroller.scrollTop !== top) scroller.scrollTop = top;
+    this.scheduleScrollTop = scroller?.scrollTop ?? 0;
     this.updateScheduleMenu();
   },
   renderSchedules(styles) {
+    this._planningStyles = styles;
+    const previousHtml = this._html;
     const state = this.getScheduleState();
     const pendingToggle = this.scheduleSending?.request?.kind === 'toggle' ? this.scheduleSending.request.id : null;
     const disabled = this.scheduleSending || this._previewDialog;
     const previousList = this.shadowRoot.querySelector('.schedule-list');
-    const scrollTop = previousList?.scrollTop ?? this.scheduleScrollTop ?? 0;
-    const previousHeight = state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
+    const natural = this.matchesMobilePlanningLayout?.() && !this.hasAttribute('fixed-height');
+    const sameView = this._paintedView==='schedules';
+    const returning = !this.scheduleDialog && this._mobileScheduleReturn;
+    const dashboard = natural && !this._zoneFullscreen && sameView
+      ? returning || this.captureMobileScheduleScroll() : null;
+    if (dashboard && this.scheduleDialog && !this._mobileScheduleReturn) this._mobileScheduleReturn=dashboard;
+    const scrollTop = natural ? 0 : sameView
+      ? this.scheduleScroller()?.scrollTop ?? this.scheduleScrollTop ?? 0
+      : this.scheduleScrollTop ?? 0;
+    const previousHeight = !natural && state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
     const menu = this.scheduleMenuHtml(state);
     const rows = state.schedules.slice().sort((a,b) => a.time.localeCompare(b.time) || String(a.id).localeCompare(String(b.id))).map(schedule => `<section class="schedule-row ${schedule.enabled ? 'enabled' : ''}" data-schedule-id="${schedule.id}" data-schedule-source="${schedule.source ?? 'dyson'}">
       <label class="schedule-toggle-target ${pendingToggle === schedule.id ? 'pending' : ''}"><input type="checkbox" data-schedule-toggle="${schedule.id}" data-focus="schedule-toggle-${schedule.id}" ${schedule.enabled ? 'checked' : ''} ${disabled || !this.scheduleCanWrite(schedule) ? 'disabled' : ''} aria-busy="${pendingToggle === schedule.id}" aria-label="${this.ht('Enable schedule {time} ({days})', {time:schedule.time, days:this.scheduleDaysText(schedule.days)})}"><span class="selection-circle" aria-hidden="true">${pendingToggle === schedule.id ? '' : schedule.enabled ? '✓' : ''}</span><span class="schedule-source">${schedule.source === 'ha' ? 'HA' : 'Dyson'}</span>${pendingToggle === schedule.id ? `<span class="schedule-toggle-spinner" role="status" aria-label="${this.ht('Updating schedule …')}"></span>` : ''}</label>
@@ -829,15 +1025,13 @@ export const scheduleCardMethods = {
       ${this.haScheduleSupport() && this._hass.user?.is_admin !== true ? `<p class="schedule-note">${this.ht('Administrator access is required to manage HA schedules.')}</p>` : ''}
       ${this.haScheduleIssuesHtml()}
       <p class="schedule-countdown"></p>
-      <div class="schedule-list" role="region" aria-label="${this.ht('Schedules')}" ${state.schedules.length > 4 ? 'tabindex="0"' : ''} style="max-height:${previousHeight}">${rows}</div>
+      <div class="schedule-list${natural?' mobile-natural-schedules':''}" role="region" aria-label="${this.ht('Schedules')}" ${!natural && state.schedules.length > 4 ? 'tabindex="0"' : ''} style="max-height:${previousHeight}">${rows}</div>
       ${!rows && state.available ? `<p class="schedule-note">${this.ht(state.mapId && state.inSync === true && (state.robotTotal === 0 || state.haComplete)
         ? 'No schedules for this map.' : 'No known schedules. Create one from the room planner, or turn existing schedules off and on in MyDyson.')}</p>` : ''}
     </section></div>${this.consumablesHtml()}${menu}${this.scheduleOverlayHtml()}</ha-card>`, 'schedules');
     this.updateBattery(); this.updateConsumables(); this.updateStatus(''); this.updateScheduleDialog();
     this.updateScheduleCountdown();
-    const list = this.shadowRoot.querySelector('.schedule-list');
-    list.scrollTop = scrollTop;
-    this.updateScheduleListLayout();
-    list.onscroll = () => { this.scheduleScrollTop = list.scrollTop; this.updateScheduleMenu(); };
+    this.updateScheduleListLayout(scrollTop);
+    if (dashboard && (previousHtml!==this._html || returning)) this.queueMobileScheduleScroll(dashboard);
   },
 };

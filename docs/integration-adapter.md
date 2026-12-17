@@ -1,6 +1,6 @@
 # Integration adapters
 
-Integration behavior is isolated behind internal adapters. The `dyson_spot_scrub` adapter is the recommended primary adapter, with the most extensive testing and the broadest feature coverage. Card **v1.11.1** supports the [experimental hass-dyson adapter](hass-dyson.md) as an alternative backend with integration selection, introduced in v1.5.0. Existing Spot+Scrub YAML and action payloads remain the compatibility baseline.
+Integration behavior is isolated behind internal adapters. The `dyson_spot_scrub` adapter is the recommended primary adapter, with the most extensive testing and the broadest feature coverage. Card **v1.12.0** supports the [experimental hass-dyson adapter](hass-dyson.md) as an alternative backend with integration selection, introduced in v1.5.0. Existing Spot+Scrub YAML and action payloads remain the compatibility baseline.
 
 Current Spot+Scrub setup requires **UNsync3D Dyson Spot+Scrub integration v2.3.0
 or newer**, including interactive map selection and map-scoped schedule
@@ -76,6 +76,7 @@ For hass-dyson, Save and Start are separate steps. If Save succeeds and a subseq
 | Optional global planning controls | `planningSettings(hass, registry, config)` returns descriptors with `key`, `label`, `value`, `options`, `available` and optional `hint`. The card reuses its stepped slider below the tiles; `planningDraft` is separate from native per-room `draft` |
 | Room writes | `sendRoomDraft({hass, model, config, selected, draft, planningDraft, start, context, registry, getCurrent})`; optional `roomStartMessage` supplies pending feedback; `roomActionAvailable(hass, start)` remains a legacy Dyson compatibility helper |
 | Status/readiness | `robotTelemetry(hass, entity, camera, registry)`, `cleaningView(hass, entity, pendingStart, registry)`, `activityStatus(hass, entity, pendingStart, registry)`, `dockActivity(hass, entity, registry)`, `dockBusy(hass, entity, registry)`, `dockBlocksStart(hass, entity, registry)`, `startBlockReason(hass, entity, registry)` |
+| Positive session evidence | Optional `confirmsCleaning(hass, entity, registry)` and `completedCleaning(hass, entity, registry)` distinguish observed cleaning from retained display states and explicit completion from temporary inactivity. The generic fallback confirms connected cleaning/paused states. |
 | Session controls | `canControl(hass, entity, action, registry)`, `controlCleaning(hass, entity, action, registry)`; optional `supportsRoomSkip(hass, entity, registry)` exposes the room-skip control, while `canControl` governs its current availability |
 | Optional reads | `batteryStatus(hass, model)`; `dryingRemainingTime`/`dryingRemainingPercent(hass, entity, registry)`; `consumableStatus`, `robotSettings`, `stationSettings`, `stationActions` (each receives `hass, registry, entity`) |
 | Optional writes | `changeRobotSetting`/`changeStationSetting(hass, registry, entity, key, value)`, `pressStationAction(hass, registry, entity, key)` |
@@ -117,6 +118,16 @@ See the [integration contract](integration-contract.md) for exact entities, valu
 Schedule rendering and dialog behavior live in `src/schedules.js`; each adapter owns its own sensor identities, capability detection, validation and action payloads. Spot+Scrub uses the [schedule contract](spot-scrub-schedules.md), including selected room IDs and `can_change`. Its optional `scheduleRoomOptions(hass, registry, config, schedule)` supplies same-map room choices; explicit `roomPlan` changes stay separate from planner drafts, normalized `roomSettings` supplies saved labels separately from write overrides, and missing saved settings remain unknown. The hass-dyson adapter retains its separate schedule sensor/actions and stored-selection warning. Missing sensors hide schedule UI, while read-only models can show their list without creation controls. Backend identities are not inferred from display names or borrowed from another integration.
 
 ## Regression acceptance
+
+Positive session evidence is separate from view visibility. The hass-dyson
+adapter confirms its explicit `FULL_CLEAN_CHARGING` state as an ongoing job;
+ordinary return travel, station processing, faults and connection loss do not
+confirm a new Start. Completion predicates report only current terminal facts.
+The card additionally requires a locally observed job and return sequence, plus
+identity with its own requested plan, before retiring that plan immediately.
+Unexplained brief inactivity retains the existing five-second continuity grace.
+These facts do not provide an upstream job/request ID or prove which concurrent
+same-context command caused the activity.
 
 `npm run check` runs syntax checks, the existing regression suite, new adapter boundary tests, bundle generation and a standalone-bundle registration/discovery smoke check. Browser fixtures exercise the generated bundle with simulated HA, including room actions, editor behavior, optional controls and rectangle dispatch. None of these calls a real robot.
 

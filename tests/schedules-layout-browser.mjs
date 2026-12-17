@@ -40,16 +40,34 @@ try {
     await page.setViewportSize({width,height:1200});
     await page.evaluate(theme=>demo.card.setConfig({...demo.card.config,theme}),theme);
     await card.locator('[data-action="schedules"]').click();
+    const layout=await card.evaluate(c=>{
+      const frame=c.shadowRoot.querySelector('ha-card'),css=getComputedStyle(frame);
+      return {contentWidth:frame.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight),
+        matched:frame.classList.contains('planning-height-matched'),natural:c.matchesMobilePlanningLayout()&&!c.hasAttribute('fixed-height')};
+    });
+    assert.equal(layout.contentWidth<480,width===375,`${theme}/${width}: fixture exercises the intended content-width breakpoint`);
+    assert.deepEqual({matched:layout.matched,natural:layout.natural},
+      {matched:theme==='modern'&&layout.contentWidth>=480,natural:theme==='modern'&&layout.contentWidth<480},
+      `${theme}/${width}: expected layout mode at ${layout.contentWidth}px content width`);
+    const {matched,natural}=layout;
     await page.evaluate(()=>setScheduleCount(3));const three=await geometry();
     await page.evaluate(()=>setScheduleCount(4));const four=await geometry();
-    assert.ok(four.card.h>three.card.h,'card grows naturally up to four schedules');
-    assert.ok(four.scrollHeight<=four.clientHeight+1,'four schedules fit without scrolling');
+    if(matched) assert.ok(Math.abs(four.card.h-three.card.h)<1,'wide Modern height is independent of schedule count');
+    else {
+      assert.ok(four.card.h>three.card.h,'card grows naturally up to four schedules');
+      assert.ok(four.scrollHeight<=four.clientHeight+1,'four schedules fit without scrolling');
+    }
     await page.evaluate(()=>setScheduleCount(5));const five=await geometry();
     await page.evaluate(()=>setScheduleCount(8));const eight=await geometry();
     for(const measured of [five,eight]) {
-      assert.ok(Math.abs(measured.card.h-four.card.h)<=1,JSON.stringify({theme,width,four:four.card.h,current:measured.card.h}));
-      assert.ok(Math.abs(measured.list.h-measured.firstFour)<=1,'viewport fits the first four schedules');
-      assert.ok(measured.scrollHeight>measured.clientHeight,'only the schedule list overflows');
+      if(natural) {
+        assert.ok(measured.card.h>four.card.h,'automatic Modern Mobile grows beyond four schedules');
+        assert.ok(measured.scrollHeight<=measured.clientHeight+1,'automatic Modern Mobile displays the entire list');
+      } else {
+        assert.ok(Math.abs(measured.card.h-four.card.h)<=1,JSON.stringify({theme,width,four:four.card.h,current:measured.card.h}));
+        if(!matched) assert.ok(Math.abs(measured.list.h-measured.firstFour)<=1,'Classic viewport fits the first four schedules');
+        assert.ok(measured.scrollHeight>measured.clientHeight,'only the schedule list overflows');
+      }
       assert.ok(measured.controls.every(({row,menu,target,circle,dots})=>target.right<=menu.x
         && target.w>=44 && Math.abs(target.h-row.h+2)<1
         && Math.abs(circle.y+circle.h/2-(row.y+row.h/2))<1
@@ -61,11 +79,14 @@ try {
     await card.locator('.schedule-list').hover();
     // Hover may first bring the list into the browser viewport; measure after that.
     const beforeWheel=await geometry();await page.mouse.wheel(0,1800);
-    await page.waitForFunction(()=>demo.card.shadowRoot.querySelector('.schedule-list').scrollTop>0);
-    const scrolled=await geometry();assert.ok(Math.abs(scrolled.header.y-beforeWheel.header.y)<1,'tabs stay in place when scrolling schedules');
-    const saved=await card.locator('.schedule-list').evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop;});
+    if(natural) await page.waitForFunction(()=>scrollY>0);
+    else await page.waitForFunction(()=>demo.card.shadowRoot.querySelector('.schedule-list').scrollTop>0);
+    const scrolled=await geometry();
+    if(!natural) assert.ok(Math.abs(scrolled.header.y-beforeWheel.header.y)<1,'tabs stay in place when scrolling schedules');
+    else assert.equal(scrolled.scrollTop,0,'dashboard owns scrolling for natural Mobile lists');
+    const saved=natural ? await page.evaluate(()=>scrollY) : await card.locator('.schedule-list').evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop;});
     await page.evaluate(()=>{demo.card.hass={...sched.hass};});
-    assert.ok(Math.abs((await geometry()).scrollTop-saved)<2,'HA updates retain scroll position');
+    assert.ok(Math.abs((natural?await page.evaluate(()=>scrollY):(await geometry()).scrollTop)-saved)<2,'HA updates retain the active scroll position');
     await card.locator('[data-schedule-menu="208"]').click();
     const menuBounds=await card.evaluate(el=>{
       const card=el.shadowRoot.querySelector('ha-card').getBoundingClientRect(),menu=el.shadowRoot.querySelector('.schedule-menu-panel').getBoundingClientRect();
@@ -80,10 +101,14 @@ try {
     assert.equal(await card.locator('[data-schedule-edit="208"]').evaluate(el=>el===el.getRootNode().activeElement),true,'ArrowDown opens the menu at Edit');
     await page.evaluate(()=>{demo.card.hass={...sched.hass};});
     assert.equal(await card.locator('.schedule-menu-panel').isVisible(),true,'HA updates preserve an open menu');
+    const beforeEdit=await page.evaluate(()=>scrollY);
     await card.locator('[data-schedule-edit="208"]').click();
     assert.equal(await card.locator('#schedule-time-value').innerText(),'13:00');
     await page.keyboard.press('Escape');
-    assert.ok((await geometry()).scrollTop>0,'closing Edit retains list scroll position');
+    if(natural) {
+      assert.equal((await geometry()).scrollTop,0,'closing Edit leaves the natural list unscrolled');
+      assert.ok(Math.abs(await page.evaluate(()=>scrollY)-beforeEdit)<2,'closing Edit restores dashboard position');
+    } else assert.ok((await geometry()).scrollTop>0,'closing Edit retains list scroll position');
     await page.evaluate(()=>setScheduleCount(2));
     const reduced=await geometry();assert.ok(reduced.scrollHeight<=reduced.clientHeight+1,'short lists expand naturally after deletion');
   }
@@ -98,5 +123,5 @@ try {
   await mkdir('artifacts/schedules',{recursive:true});
   await card.screenshot({path:'artifacts/schedules/scroll-mobile.png'});
   assert.deepEqual(errors,[]);
-  console.log('Schedule layout: centered circles/dots, full-height toggle targets, weekday badges, bounded menus, keyboard, four-row limit, scroll preservation and resizing passed in both themes at mobile/desktop widths.');
+  console.log('Schedule layout passed: centered controls, weekday badges, bounded menus/keyboard, matched Wide height, natural Modern Mobile lists, Classic four-row limit, scroll preservation and resizing.');
 } finally {await browser?.close();server.close();}

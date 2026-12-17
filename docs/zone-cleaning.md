@@ -33,6 +33,124 @@ is ready. Session status temporarily overrides the selected tab, as for Schedule
 once ready, the card returns to Zone. Starting a zone clean from this card still
 leaves the editor and opens the normal session view.
 
+Normal, fullscreen and saved Zone starts share card-owned response tracking.
+Replacing the editor while a command is in flight does not discard its result.
+Only the current robot, adapter, map context and card attachment may accept it;
+older responses cannot overwrite a newer request. An accepted start with no
+reported cleaning expires after 30 seconds, retires only its own requested
+dimensions and leaves a warning that is withdrawn on a later genuine session.
+Timely confirmation retains the requested dimensions. After observed return
+travel, explicit adapter completion retires the old Zone information before a
+new independent clean; ambiguous brief idle transitions keep the existing grace.
+
+### Fullscreen zone planning
+
+In **Modern**, press the fullscreen icon near the upper right of the floor-plan
+area to open an interactive workspace over the dashboard. In the regular Zone
+planner, it moves to the upper left to keep the full resize target reachable,
+and also avoids the size label when the opposite corner is free. The icon stays
+in its chosen corner during dragging and can return right after release when
+there is enough clearance. The fullscreen exit keeps its usual position.
+This works from wide and narrow cards with either automatic or manually assigned
+HA height. It fills the available browser/app area without enabling native
+browser fullscreen. The dashboard underneath is temporarily blocked and cannot
+scroll.
+
+Only the floor plan, its zone rectangle, the existing bottom actions and an exit
+button are shown. The image remains complete, centered and proportional, using
+the configured map rotation. The action bar stays reachable and has a bounded
+width on large screens. A 30 CSS px clearance above and below the map protects
+the dimension badge and resize target; mobile safe areas are also respected.
+Loading/error notices receive additional height only while present. No permanent
+message strip is reserved.
+
+The regular and fullscreen presentations share the same zone editor, verified
+image, calibration and draft. Opening, closing, resizing or rotating the phone
+does not convert the target into a new set of coordinates or require Apply.
+Continue dragging/resizing in either presentation. Changing the configured map
+rotation or the active map follows the existing context-change rules instead.
+
+Settings, YAML export, the saved-zone library and the Schedule/Saved zone editor
+remain available over the fullscreen workspace. Saving or cancelling a child
+dialog returns to the still-open workspace. **Escape** closes the topmost dialog
+first; with no child dialog open, Escape or the fullscreen-exit icon returns to
+the original card. Its dimensions and dashboard scroll position are restored,
+and the local zone remains available.
+
+Start uses the existing adapter and readiness checks. When Live maps are supported
+and enabled, a start submitted from fullscreen Zone keeps the overlay open while
+waiting for both a successful service response and a reported cleaning/paused
+state with matching known map context. The service response alone does not confirm
+cleaning. On confirmation, the same overlay switches to the Live workspace
+described below. A rejected request or a start with no observed cleaning within
+30 seconds leaves Zone open with its draft and an explanation. If cleaning is
+reported while map identity remains unknown, the deadline ends the automatic
+handoff and shows ordinary Live without a false no-activity warning. Submitted
+dimensions remain available while the map context recovers.
+
+Closing fullscreen during that wait cancels the automatic transition; a later
+status update cannot reopen it. Closing and reopening an empty Zone workspace
+while the service is still responding also preserves command follow-up on the
+regular card, without giving the new overlay the old transition permission. The
+robot's accepted command is not cancelled by closing fullscreen.
+
+Saving or cancelling a schedule or saved-zone script does not arm a cleaning
+transition. Outside a pending local Zone start, an externally started clean while
+fullscreen Zone is open follows the normal card transition: Zone fullscreen
+closes and the regular cleaning view appears. Neither adapter supplies a job ID
+that links activity to this request. A successful response and matching robot/map
+activity provide best-effort correlation; a concurrent external clean in that
+same context cannot be distinguished reliably. Status may arrive before the
+service response, which remains supported. With Live maps disabled or unsupported,
+the regular session path remains in use.
+
+Fullscreen adds no configuration option, pinch zoom, image panning or rotation
+control. Very long/narrow maps may still appear narrow because the complete image
+must fit. Classic and embedded zone editors retain their existing presentation.
+
+### Fullscreen live cleaning
+
+In the **Modern cleaning view**, press the fullscreen icon in the live map area
+to follow a clean in the same fullscreen container used by Zone. It is available
+for any clean that the regular card can display, including external, scheduled,
+room and zone starts, provided a supported live map is enabled. Classic, disabled
+camera display and adapters without a session map do not offer this action.
+
+The workspace contains the proportional, centered, complete live map, a compact
+bottom action bar and the fullscreen-exit button. Existing current status,
+room/zone chips and countdown/progress are reused when available. They do not
+imply knowledge of an external clean's requested rooms or add new metrics,
+sensors or data sources. Pause/Resume, Home and supported room-skip controls keep
+their existing availability, translations, validation and service behavior.
+
+The live map keeps the regular session's own entity and rotation. These may
+differ from the calibrated Zone map, particularly with hass-dyson's separate floor
+plan and coverage image. Moving between normal and fullscreen retains the same
+map component, last received image, polling owner and in-flight request. It does
+not create another refresh timer or change the existing refresh interval. The
+Zone-to-Live transition starts with the correct Live component and a loading
+indicator until its image arrives; it does not display the old Zone image as a
+Live image. A fresh request cannot prove which job an upstream image depicts if
+the integration supplies no corresponding freshness information.
+
+Fullscreen follows the **existing normal-card cleaning display logic**. It stays
+open while that logic displays the cleaning view and closes when that logic
+returns to planning. This step adds no new inference about intermediate station
+visits, completed jobs or cancelled jobs. Paused, returning, fault, disconnection
+and dock behavior depend on the adapter's existing state interpretation. The
+maintainer's normal-view observations are the starting point; station sequences
+and actual completion must still be verified live with each integration. The
+fullscreen state itself does not prove that the robot has completed a job.
+
+Exit or **Escape** returns to the normal cleaning view without a service call or
+an automatic reopening later in the same clean. Dashboard scrolling, position,
+focus and the card's normal automatic/manual sizing are restored. Reopen manually
+at any time while the supported cleaning map is displayed. A normal-card start,
+external start or dashboard reload never opens fullscreen automatically. Only an
+explicit, still-pending fullscreen Zone start can switch an already open overlay
+to Live. Failure, timeout, manual closure, robot/configuration changes and removal
+of the card invalidate that permission.
+
 ### Create a Home Assistant zone schedule
 
 Administrators can use **Save zone**, above **YAML for automation** in
