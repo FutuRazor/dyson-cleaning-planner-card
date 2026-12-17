@@ -47,9 +47,23 @@ try {
   }),shapes)).map(data=>Buffer.from(data,'base64'));
   let shape=0,failImage=false,delay=15,requests=0,imageGate=null;
   await page.route('**/test/live-map.png*',async route=>{
-    requests++;if(imageGate)await imageGate;await new Promise(resolve=>setTimeout(resolve,delay));
+    requests++;const gate=imageGate;if(gate){gate.started();await gate.wait;}
+    await new Promise(resolve=>setTimeout(resolve,delay));
     await route.fulfill(failImage?{status:503,body:'Unavailable'}:{contentType:'image/png',body:pngs[shape]});
   });
+  const holdImage=()=>{
+    let markStarted,release;
+    const entered=new Promise(resolve=>{markStarted=resolve;});
+    const gate={wait:new Promise(resolve=>{release=resolve;}),started:markStarted};imageGate=gate;
+    return {
+      async waitStarted(){
+        let timeout;
+        try {await Promise.race([entered,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('The gated live image request did not start')),15000);})]);}
+        finally {clearTimeout(timeout);}
+      },
+      release(){if(imageGate===gate)imageGate=null;release();},
+    };
+  };
   for(const adapter of ['dyson_spot_scrub','hass_dyson']) {
     await page.selectOption('#adapter',adapter);await page.waitForFunction(adapter=>demo?.adapter===adapter&&demo.card.model?.rooms.length>0,adapter);
     await page.evaluate(()=>{
@@ -110,16 +124,40 @@ try {
     }
     await mapReady();
     // Reparenting during a fetch must retain ownership of that exact request.
-    let releaseImage;imageGate=new Promise(resolve=>{releaseImage=resolve;});
-    await map.evaluate(m=>{clearTimeout(m.timer);window.pendingFetch=m.refresh();window.pendingController=m.abortController;window.pendingMap=m;});
-    await close();await open();
-    assert.ok(await map.evaluate(m=>m===pendingMap&&m.abortController===pendingController),'in-flight request survives presentation changes');
-    releaseImage();imageGate=null;await page.evaluate(()=>pendingFetch);await mapReady();
+    const imageHold=holdImage();
+    try {
+      await map.evaluate(m=>{clearTimeout(m.timer);window.pendingFetch=m.refresh();window.pendingController=m.abortController;window.pendingMap=m;window.pendingImage=m.img;window.pendingImageUrl=m.objectUrl;});
+      assert.ok(await map.evaluate(m=>!!m.abortController&&!m.abortController.signal.aborted),'presentation test starts an active image request');
+      await imageHold.waitStarted();
+      await close();await open();
+      assert.ok(await map.evaluate(m=>m===pendingMap&&m.img===pendingImage&&m.abortController===pendingController
+        &&!!m.abortController&&!m.abortController.signal.aborted&&m.objectUrl===pendingImageUrl),'in-flight request survives presentation changes');
+    } finally {imageHold.release();}
+    await page.evaluate(()=>pendingFetch);await mapReady();
+    assert.ok(await map.evaluate(m=>m.objectUrl!==pendingImageUrl&&m.img.src===m.objectUrl),'released presentation request replaces the displayed image');
     const lastUrl=(await snapshot()).url;failImage=true;
     await map.evaluate(async m=>{clearTimeout(m.timer);await m.refresh();});await frames();
     assert.equal((await snapshot()).url,lastUrl,'temporary update failure keeps last good image');assert.match(await modal.innerText(),/Map update unavailable|last received image/);
     failImage=false;await map.evaluate(async m=>{clearTimeout(m.timer);await m.refresh();});await mapReady();
-    const polls=requests;await page.waitForTimeout(5150);assert.equal(requests,polls+1,'one existing five-second poll owner');
+    // Freeze only this interval. A completed refresh establishes the five-second
+    // boundary, and the response gate exposes duplicate requests before decoding.
+    await page.clock.pauseAt(await page.evaluate(()=>Date.now()+1000));
+    let polls;
+    try {
+      await map.evaluate(async m=>{clearTimeout(m.timer);window.pollAnchorUrl=m.objectUrl;await m.refresh();});
+      assert.ok(await map.evaluate(m=>m.objectUrl!==pollAnchorUrl),'poll interval starts after a completed image refresh');
+      polls=requests;await map.evaluate(m=>{window.pollImageUrl=m.objectUrl;});
+      const pollHold=holdImage();
+      try {
+        await page.clock.runFor(4999);assert.equal(requests,polls,'no image poll before the five-second boundary');
+        await page.clock.runFor(1);await pollHold.waitStarted();
+        assert.ok(await map.evaluate(m=>!!m.abortController&&!m.abortController.signal.aborted),'scheduled poll is in flight while its response is held');
+        assert.equal(requests,polls+1,'exactly one five-second poll owner before image completion');
+      } finally {pollHold.release();}
+    } finally {await page.clock.resume();}
+    await mapReady();
+    assert.ok(await map.evaluate(m=>m.objectUrl!==pollImageUrl&&m.img.src===m.objectUrl),'scheduled poll delivers a new displayed image');
+    assert.equal(requests,polls+1,'poll completion does not introduce another refresh owner');
     // Current general navigation decides when the job has ended.
     await scenario('ready');assert.equal(await isOpen(),false,'normal return to planning closes fullscreen');
     await scenario('vacuuming');await mapReady();assert.equal(await isOpen(),false,'later activity never reopens a manually/automatically closed fullscreen');

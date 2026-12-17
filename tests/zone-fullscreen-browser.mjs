@@ -139,8 +139,8 @@ try {
         await page.keyboard.press('Escape');await frames();assert.equal(await isOpen(),false,'next Escape closes fullscreen');
       }
     }
+    assert.equal(await page.evaluate(()=>f.calls.length),0,`${adapter}: geometry acceptance makes no integration calls`);
   }
-  if(!process.env.FULLSCREEN_DIALOGS_ONLY)assert.equal(await page.evaluate(()=>f.calls.length),0,'geometry acceptance makes no integration calls');
   // Real demo config provides offline HA automation/script CRUD and image fixtures.
   await page.unroute('**/api/camera_proxy/**',route);await page.unroute('**/api/image_proxy/**',route);
   await page.reload();await card.locator('.room-list').waitFor();

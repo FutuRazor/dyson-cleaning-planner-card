@@ -1,5 +1,25 @@
 # Testing v1.12.0
 
+## CodeRabbit browser assertions - 17 December 2026
+
+The independent test-maintenance group strengthens five existing browser suites:
+
+| Suite | Assertion change |
+| --- | --- |
+| `mobile-height-browser` | Measure the actual SVG image screen bounds against independent fixture dimensions and rotation, checking aspect, containment and the width-bounded short-side minimum. |
+| `schedules-layout-browser` | Assert the expected Modern/Classic mode from the measured content width before selecting sizing and scrolling checks. |
+| `session-fullscreen-browser` | Hold an actual intercepted refresh across presentation moves, require a live controller and unchanged old image, then prove a newly displayed image. Anchor polling to a completed refresh under Clock, check 4999/5000 ms, and count requests while the response is held. |
+| `session-height-browser` | Gate the header-repaint image request until its controller and retained image have been checked, release in cleanup, then prove the refreshed image is displayed. |
+| `zone-fullscreen-browser` | Check zero geometry-related service calls inside each adapter iteration before replacing its fixture. |
+
+All five full suites passed in offline Edge. Deliberately broken controls also
+failed at their intended assertions: a stretched image, disabled Modern layout
+classification, an unexpected action in the first adapter, a skipped header
+refresh, a duplicate poll and a skipped presentation refresh. This supplements
+the Start group's Clock-before-navigation correction and the layout group's new
+regressions; it does not claim additional physical-device acceptance. No runtime
+code, release version or generated bundle changes are introduced by this group.
+
 ## CodeRabbit layout transitions - 17 December 2026
 
 `tests/coderabbit-layout-browser.mjs` covers automatic Wide room-list scrolling

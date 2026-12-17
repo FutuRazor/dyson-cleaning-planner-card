@@ -27,9 +27,11 @@ try {
     ctx.fillStyle='#31b27c';ctx.fillRect(w*.1,h*.2,w*.6,h*.5);
     return canvas.toDataURL('image/png').split(',')[1];
   }),shapes)).map(data=>Buffer.from(data,'base64'));
-  let activeImage=0,failImage=false,delay=30,requests=0;
+  let activeImage=0,failImage=false,delay=30,requests=0,imageGate=null;
   await page.route('**/test/live-map.png*',async route=>{
-    requests++;await new Promise(resolve=>setTimeout(resolve,delay));
+    requests++;
+    const gate=imageGate;if(gate){gate.started();await gate.wait;}
+    await new Promise(resolve=>setTimeout(resolve,delay));
     await route.fulfill(failImage?{status:503,body:'Unavailable'}:{contentType:'image/png',body:pngs[activeImage]});
   });
   const frames=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -152,11 +154,21 @@ try {
       assert.equal(requests,requestCount,'width changes never fetch another image');
     }
     // Retain an in-flight refresh when the surrounding header has to repaint.
-    delay=150;
-    await map.evaluate(m=>{clearTimeout(m.timer);window.pendingRefresh=m.refresh();window.pendingController=m.abortController;window.savedMap=m;window.savedImage=m.img;window.savedUrl=m.objectUrl;});
-    await card.evaluate(c=>{demo.hass.states[demo.entity].attributes.friendly_name='Renamed robot';c.hass={...demo.hass};});
-    assert.ok(await map.evaluate(m=>m===savedMap&&m.img===savedImage&&m.abortController===pendingController&&m.objectUrl===savedUrl));
-    await page.evaluate(()=>pendingRefresh);await ready();delay=30;
+    let releaseImage,markImageStarted,requestTimeout;
+    const imageStarted=new Promise((resolve,reject)=>{
+      markImageStarted=resolve;requestTimeout=setTimeout(()=>reject(new Error('The gated header-refresh image request did not start')),15000);
+    });
+    imageGate={wait:new Promise(resolve=>{releaseImage=resolve;}),started:markImageStarted};
+    try {
+      await map.evaluate(m=>{clearTimeout(m.timer);window.pendingRefresh=m.refresh();window.pendingController=m.abortController;window.savedMap=m;window.savedImage=m.img;window.savedUrl=m.objectUrl;});
+      assert.ok(await map.evaluate(m=>!!m.abortController&&!m.abortController.signal.aborted),'header-refresh request has an active controller');
+      await imageStarted;clearTimeout(requestTimeout);
+      await card.evaluate(c=>{demo.hass.states[demo.entity].attributes.friendly_name='Renamed robot';c.hass={...demo.hass};});
+      assert.ok(await map.evaluate(m=>m===savedMap&&m.img===savedImage&&m.abortController===pendingController
+        &&!!m.abortController&&!m.abortController.signal.aborted&&m.objectUrl===savedUrl),'header repaint preserves the active gated image request');
+    } finally {clearTimeout(requestTimeout);releaseImage();imageGate=null;}
+    await page.evaluate(()=>pendingRefresh);await ready();
+    assert.ok(await map.evaluate(m=>m.objectUrl!==savedUrl&&m.img.src===m.objectUrl),'released refresh replaces the displayed image');
     const previousUrl=await map.evaluate(m=>m.objectUrl);failImage=true;await refresh();
     near(await height(),target,'failed image height');assert.equal(await map.evaluate(m=>m.objectUrl),previousUrl);assert.ok(await map.locator('img').isVisible());
     failImage=false;await refresh();assert.notEqual(await map.evaluate(m=>m.objectUrl),previousUrl);

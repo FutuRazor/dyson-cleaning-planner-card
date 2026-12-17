@@ -40,8 +40,16 @@ try {
     await page.setViewportSize({width,height:1200});
     await page.evaluate(theme=>demo.card.setConfig({...demo.card.config,theme}),theme);
     await card.locator('[data-action="schedules"]').click();
-    const matched=await card.locator('ha-card').evaluate(node=>node.classList.contains('planning-height-matched'));
-    const natural=await card.evaluate(c=>c.matchesMobilePlanningLayout()&&!c.hasAttribute('fixed-height'));
+    const layout=await card.evaluate(c=>{
+      const frame=c.shadowRoot.querySelector('ha-card'),css=getComputedStyle(frame);
+      return {contentWidth:frame.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight),
+        matched:frame.classList.contains('planning-height-matched'),natural:c.matchesMobilePlanningLayout()&&!c.hasAttribute('fixed-height')};
+    });
+    assert.equal(layout.contentWidth<480,width===375,`${theme}/${width}: fixture exercises the intended content-width breakpoint`);
+    assert.deepEqual({matched:layout.matched,natural:layout.natural},
+      {matched:theme==='modern'&&layout.contentWidth>=480,natural:theme==='modern'&&layout.contentWidth<480},
+      `${theme}/${width}: expected layout mode at ${layout.contentWidth}px content width`);
+    const {matched,natural}=layout;
     await page.evaluate(()=>setScheduleCount(3));const three=await geometry();
     await page.evaluate(()=>setScheduleCount(4));const four=await geometry();
     if(matched) assert.ok(Math.abs(four.card.h-three.card.h)<1,'wide Modern height is independent of schedule count');

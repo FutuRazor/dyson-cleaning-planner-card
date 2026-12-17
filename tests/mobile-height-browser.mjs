@@ -285,9 +285,19 @@ try {
     for(const assigned of [1200,620,340,120]) {
       await slot(assigned);await audit(assigned,`long/narrow map ${width}/${height}/${rotation}/${assigned}`);await reachable(zone.locator('.actions'),'long-map Zone actions');
       vectorNear(await zone.evaluate(z=>z.scheduleZonePlan().rectangle),metric,'long/narrow minimum scaling keeps real coordinates');
-      const displayed=await zone.evaluate(z=>{const r=z.svg.getBoundingClientRect(),v=z.svg.viewBox.baseVal,s=Math.min(r.width/v.width,r.height/v.height);return {w:v.width*s,h:v.height*s,available:r.width,ratio:v.width/v.height};});
-      near(displayed.w/displayed.h,displayed.ratio,'long/narrow image aspect preserved',1e-8);
-      const preferred=Math.min(120,displayed.available/Math.max(1,displayed.ratio));assert.ok(Math.min(displayed.w,displayed.h)>=preferred-1,'short-side minimum is capped by actual width');
+      // These Spot fixtures use the full image viewport. Measure the rendered
+      // image, including its SVG rotation, rather than calculating ideal fitting.
+      const displayed=await zone.evaluate(z=>{
+        const image=z.image.getBoundingClientRect(),svg=z.svg.getBoundingClientRect();
+        return {w:image.width,h:image.height,x:image.x,y:image.y,right:image.right,bottom:image.bottom,
+          viewport:{x:svg.x,y:svg.y,right:svg.right,bottom:svg.bottom,w:svg.width}};
+      });
+      const expectedRatio=rotation%180?height/width:width/height;
+      near(displayed.w,displayed.h*expectedRatio,'long/narrow rendered image aspect preserved',.1);
+      assert.ok(displayed.x>=displayed.viewport.x-1&&displayed.y>=displayed.viewport.y-1
+        &&displayed.right<=displayed.viewport.right+1&&displayed.bottom<=displayed.viewport.bottom+1,'complete rendered image fits its viewport');
+      const preferred=Math.min(120,displayed.viewport.w/Math.max(1,expectedRatio));
+      assert.ok(Math.min(displayed.w,displayed.h)>=preferred-1,'rendered short-side minimum is capped by actual width');
     }
   }
   await card.evaluate(c=>{const config={...c.config};delete config.grid_options;c.setConfig(config);});await slot(null);
