@@ -651,6 +651,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._sessionEndTimer = setTimeout(() => {
       this._sessionEndTimer = null;
       if (!this.isConnected || this.config.entity !== entity || this.busy || this.pendingStart || this.view.active) return;
+      if (this._pendingFullscreenStart) this.failFullscreenStart(this._pendingFullscreenStart);
       this.requestedPlan = null; this.sessionObserved = false;
       this.clearCleaningEstimate();
       this.render();
@@ -662,6 +663,10 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       return { active: true, live: true, simulated: true };
     }
     return view;
+  }
+  isReportedCleaning(view, entity = this.config.entity) {
+    return this._hass?.connected!==false && view?.live===true
+      && ['cleaning','paused'].includes(this._hass?.states?.[entity]?.state);
   }
   get showSessionMap() { return this.config?.show_camera && this.adapter.supportsSessionMap !== false; }
   getCardSize() { return this.view.active ? (this.showSessionMap ? 9 : 5) : 3 + (this.model?.rooms.length ?? 3); }
@@ -772,7 +777,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.retireFullscreenStartWarning(reported);
     if (reported.active || this.busy || this.pendingStart
         || (this._cleaningEstimate && this.adapter.estimateTelemetry?.(this._hass,this.config.entity)?.holdForDock)) this.clearSessionEnd();
-    if (reported.live) {
+    if (this.isReportedCleaning(reported)) {
       this.clearPendingStart(); this.sessionObserved = true;
     } else if (!reported.active && !this.busy && !this.pendingStart && (this.sessionObserved || this._cleaningEstimate)
         && !(this._cleaningEstimate && this.adapter.estimateTelemetry?.(this._hass,this.config.entity)?.holdForDock)) {
@@ -906,8 +911,10 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   async start() {
     if (this._mapRequest) return;
     if (this._previewDialog || this.busy || this.view.active || !this.isConnected) return;
+    if (this._pendingFullscreenStart) this.failFullscreenStart(this._pendingFullscreenStart);
     this.clearSessionEnd();
     this.clearCleaningEstimate();
+    this.sessionObserved = false;
     this.busy = true; this.error = false;
     const config = this.config, context = this.draftContext;
     const detachRevision = this._detachRevision ?? 0;
@@ -941,12 +948,12 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       this.settingDraft = {}; this.planningDraft = {};
       this.requestedPlan = plan;
       this.beginCleaningEstimate(estimateMinutes);
-      this.sessionObserved = this.adapter.cleaningView(this._hass, config.entity, false, this.registry).live;
+      this.sessionObserved ||= this.isReportedCleaning(this.adapter.cleaningView(this._hass, config.entity, false, this.registry),config.entity);
       if (!this.sessionObserved) {
         this.pendingStart = true;
         this._startTimer = setTimeout(() => {
           this.pendingStart = false;
-          if (!this.adapter.cleaningView(this._hass, config.entity, false, this.registry).active) {
+          if (!this.sessionObserved && !this.isReportedCleaning(this.adapter.cleaningView(this._hass, config.entity, false, this.registry),config.entity)) {
             this.requestedPlan = null; this.clearCleaningEstimate(); this.error = true;
             this.message = 'The start was sent, but the robot has not reported an active session. Check its status before trying again.';
           }
@@ -1462,7 +1469,6 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   zoneStarted(dimensions, attempt = null) {
     if (attempt?.settled) return false;
     if (attempt && (attempt.invalidated || !this.fullscreenStartContextMatches(attempt)
-        || (this._zoneFullscreen && this._zoneFullscreen!==attempt.full)
         || (this._zoneFullscreen?.start && this._zoneFullscreen.start!==attempt))) {
       this.failFullscreenStart(attempt); return false;
     }

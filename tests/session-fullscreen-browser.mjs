@@ -12,6 +12,7 @@ try {
   browser=await chromium.launch({headless:true,...(process.env.BROWSER_CHANNEL?{channel:process.env.BROWSER_CHANNEL}:{})});
   const page=await browser.newPage({viewport:{width:1250,height:1000},hasTouch:true,reducedMotion:'reduce'}),errors=[];
   page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.stack));
+  await page.clock.install();
   await page.addInitScript(()=>{
     customElements.define('ha-card',class extends HTMLElement {
       constructor(){super();this.attachShadow({mode:'open'});}
@@ -259,7 +260,6 @@ try {
   await close();
   // Timeout uses the existing thirty-second start confirmation window.
   await scenario('ready');await card.evaluate(c=>{c.zoneView=true;c.render();});await zoneReady();await openZone();
-  await page.clock.install();
   await page.evaluate(()=>{demo.hass.callService=async(domain,service,data)=>{if(service==='clean_zone')return;return realCallService(domain,service,data);};demo.card.hass={...demo.hass};});
   const timeoutPlan=await zonePlan();await zone.locator('[data-do="start"]').click();
   await page.clock.fastForward(31000);await frames();

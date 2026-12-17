@@ -166,8 +166,7 @@ export const zoneFullscreenCardMethods = {
   },
   retireFullscreenStartWarning(view) {
     const warning = this._fullscreenStartWarning;
-    if (!warning || this._hass?.connected===false || !view.live
-        || !['cleaning','paused'].includes(this._hass?.states?.[this.config.entity]?.state)) return;
+    if (!warning || !this.isReportedCleaning(view)) return;
     if (this.message===warning.message) { this.message=''; this.error=false; }
     this._fullscreenStartWarning=null;
   },
@@ -200,6 +199,21 @@ export const zoneFullscreenCardMethods = {
       const ownsPlan = this.requestedPlan===start.plan;
       const current = this.fullscreenStartContextMatches(start);
       const inFullscreen = this._zoneFullscreen?.start===start;
+      const reported = this.adapter.cleaningView(this._hass,this.config.entity,false,this.registry);
+      if (ownsPlan && current && (start.activityObserved || this.isReportedCleaning(reported))) {
+        // Activity is known even if the map is still missing. End only the
+        // automatic handoff; keep attribution pending until its context returns.
+        start.activityObserved=true;
+        clearTimeout(start.timer); start.timer=null;
+        this.clearPendingStart();
+        if (inFullscreen) {
+          const full=this._zoneFullscreen;
+          full.start=null; full.failed=false;
+          full.zone.setFullscreenPending(false); full.zone.setFullscreenNotice('');
+        }
+        this.render();
+        return;
+      }
       this.failFullscreenStart(start);
       if (!ownsPlan) return;
       this.clearPendingStart();
@@ -225,9 +239,9 @@ export const zoneFullscreenCardMethods = {
       return;
     }
     const mapId = this.fullscreenStartMapId();
-    if (this._hass?.connected!==false && view.live
-        && ['cleaning','paused'].includes(this._hass?.states?.[this.config.entity]?.state)
-        && (start.mapId===null || mapId===start.mapId)) {
+    const cleaning = this.isReportedCleaning(view);
+    if (cleaning) start.activityObserved=true;
+    if (cleaning && (start.mapId===null || mapId===start.mapId)) {
       start.confirmed=true;
       this.clearFullscreenStartConfirmation(start);
     }
@@ -251,8 +265,7 @@ export const zoneFullscreenCardMethods = {
     if (full?.mode!=='zone') return;
     // Use the ordinary adapter view and HA cleaning/paused states, rather than
     // treating its error/returning presentation as a confirmed new clean.
-    const cleaning = this._hass?.connected!==false && view.live
-      && ['cleaning','paused'].includes(this._hass?.states?.[this.config.entity]?.state);
+    const cleaning = this.isReportedCleaning(view);
     if (full.start) {
       if (!this.fullscreenStartContextMatches(full.start)) {
         this.failFullscreenStart(full.start); this.clearPendingStart();
@@ -271,6 +284,7 @@ export const zoneFullscreenCardMethods = {
       }
       const mapId = this.fullscreenStartMapId();
       const mapConfirmed = full.start.mapId===null || mapId===full.start.mapId;
+      if (cleaning) full.start.activityObserved=true;
       if (cleaning && mapConfirmed) full.start.confirmed=true;
       if (!full.start.accepted || !full.start.confirmed || !mapConfirmed) return 'zone';
     } else if (full.failed && !cleaning) return 'zone';

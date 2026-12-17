@@ -1,5 +1,29 @@
 # Testing v1.12.0
 
+## CodeRabbit Start feedback - 17 December 2026
+
+Positive start confirmation now requires a connected cleaning/paused report,
+independently of the adapter keeping return, fault or unavailable views visible.
+Room starts retain their deadline through return travel. Closing and reopening
+an empty Zone fullscreen does not discard an already sent response or transfer
+its automatic handoff permission to the replacement dialog.
+
+When actual cleaning is observed but map identity remains unknown, the deadline
+ends the automatic handoff without a false no-activity warning. The submitted
+dimensions remain owned while map context recovers; a different known context
+retires them, and ordinary session-end cleanup releases unresolved attribution.
+No job/request ID is supplied by either map adapter, so same-context concurrent
+external activity cannot be distinguished reliably from an accepted local start.
+Early telemetry before the service response remains supported.
+
+Both fullscreen browser suites install Clock before navigation, following the
+[Playwright Clock guidance](https://playwright.dev/docs/clock), so application
+intervals and controlled deadlines use the same timer API. The extended lifecycle
+regressions cover both map adapters and prove the three defects against the prior
+bundle. `npm.cmd run check` passed with **448 unit tests**, rebuild and bundle
+smoke check; both complete fullscreen lifecycle and Live suites passed in Edge.
+These are simulated offline checks, separate from physical-device acceptance.
+
 ## Closed fullscreen start confirmation - 17 December 2026
 
 An accepted fullscreen Zone request keeps its 30-second confirmation lifetime

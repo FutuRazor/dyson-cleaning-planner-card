@@ -70,18 +70,29 @@ and the local zone remains available.
 Start uses the existing adapter and readiness checks. When Live maps are supported
 and enabled, a start submitted from fullscreen Zone keeps the overlay open while
 waiting for both a successful service response and a reported cleaning/paused
-state. The service response alone does not confirm cleaning. On confirmation, the
-same overlay switches to the Live workspace described below. A rejected request
-or a start not confirmed within 30 seconds leaves Zone open with its draft and an
-explanation. Closing fullscreen during that wait cancels the automatic transition;
-a later status update cannot reopen it. The robot's accepted command is not
-cancelled by closing fullscreen.
+state with matching known map context. The service response alone does not confirm
+cleaning. On confirmation, the same overlay switches to the Live workspace
+described below. A rejected request or a start with no observed cleaning within
+30 seconds leaves Zone open with its draft and an explanation. If cleaning is
+reported while map identity remains unknown, the deadline ends the automatic
+handoff and shows ordinary Live without a false no-activity warning. Submitted
+dimensions remain available while the map context recovers.
+
+Closing fullscreen during that wait cancels the automatic transition; a later
+status update cannot reopen it. Closing and reopening an empty Zone workspace
+while the service is still responding also preserves command follow-up on the
+regular card, without giving the new overlay the old transition permission. The
+robot's accepted command is not cancelled by closing fullscreen.
 
 Saving or cancelling a schedule or saved-zone script does not arm a cleaning
-transition. An externally started clean while fullscreen Zone is open follows the
-normal card transition: Zone fullscreen closes and the regular cleaning view
-appears. With Live maps disabled or unsupported, the regular session path remains
-in use.
+transition. Outside a pending local Zone start, an externally started clean while
+fullscreen Zone is open follows the normal card transition: Zone fullscreen
+closes and the regular cleaning view appears. Neither adapter supplies a job ID
+that links activity to this request. A successful response and matching robot/map
+activity provide best-effort correlation; a concurrent external clean in that
+same context cannot be distinguished reliably. Status may arrive before the
+service response, which remains supported. With Live maps disabled or unsupported,
+the regular session path remains in use.
 
 Fullscreen adds no configuration option, pinch zoom, image panning or rotation
 control. Very long/narrow maps may still appear narrow because the complete image
