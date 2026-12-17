@@ -2,6 +2,7 @@
 
 ## v1.12.0
 
+- Share card-owned response, deadline and feedback ownership across normal, fullscreen and saved Zone starts, including editor replacement. Respect adapter-confirmed hass-dyson mid-job charging and explicit return/completion boundaries; preserve brief idle continuity while retiring ended Zone metadata before a later external run. Keep command payloads and retry behavior unchanged.
 - Separate positive cleaning/paused confirmation from return, fault and unavailable presentation. Keep room Start deadlines through return travel, retain a sent Zone response after reopening an empty fullscreen workspace, and avoid false inactivity timeouts when cleaning is reported before map identity recovers. Keep map-based handoff checks and document the lack of upstream job correlation IDs.
 - Transfer room scroll position when automatic and manually assigned heights change the physical scroll owner, including retained layouts and the whole-content fallback. Preserve keyboard focus through width-only room reassembly and manual wrapper moves. Switch matched schedules to one section scroller when diagnostics leave less than a usable natural row.
 - Strengthen browser regression assertions with actual rendered map geometry, explicit expected layout modes, controlled polling deadlines and gated in-flight image responses. Verify new displayed images after release and zero geometry-related actions separately for each map adapter.

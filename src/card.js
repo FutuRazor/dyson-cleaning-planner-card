@@ -494,7 +494,12 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.shadowRoot.addEventListener('planner-layout', () => this.queueManualHeightLayout());
     this.shadowRoot.addEventListener('zone-started', event => this.zoneStarted(event.detail,event.detail.fullscreenStart ?? null));
     this.shadowRoot.addEventListener('zone-starting', event => {
-      if (event.target===this.zonePlanner()) event.detail.fullscreenStart=this.armFullscreenStart() ?? null;
+      if (event.target!==this.zonePlanner()) return;
+      const attempt=this.armFullscreenStart();
+      event.detail.fullscreenStart=attempt ?? null;
+      // The command outlives its editor if robot activity replaces that view.
+      event.detail.complete=dimensions=>attempt ? this.zoneStarted(dimensions,attempt) : false;
+      event.detail.reject=error=>attempt ? this.zoneStartFailed(error,attempt) : false;
     });
     this.shadowRoot.addEventListener('zone-start-failed', event => {
       if (event.target===this.zonePlanner()) this.failFullscreenStart(event.detail?.fullscreenStart ?? null);
@@ -576,7 +581,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       this.update(); return;
     }
     this.closeZoneFullscreen({focus:false});
-    this.failFullscreenStart(this._pendingFullscreenStart);
+    this.failFullscreenStart(this._zoneStart);
     this._fullscreenStartWarning=null;
     this.clearMobileScheduleViewport?.({discardReturn:true});
     if (this.config?.entity !== config.entity || (this.config?.integration ?? 'auto') !== (config.integration ?? 'auto')) {
@@ -624,7 +629,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   disconnectedCallback() {
     this.clearMobileScheduleViewport?.({discardReturn:true});
     this.closeZoneFullscreen({focus:false});
-    this.failFullscreenStart(this._pendingFullscreenStart);
+    this.failFullscreenStart(this._zoneStart);
     this._detachRevision = (this._detachRevision ?? 0) + 1;
     document.removeEventListener('pointerdown',this._mapOutside);
     this.cancelMapSwitch();
@@ -651,7 +656,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._sessionEndTimer = setTimeout(() => {
       this._sessionEndTimer = null;
       if (!this.isConnected || this.config.entity !== entity || this.busy || this.pendingStart || this.view.active) return;
-      if (this._pendingFullscreenStart) this.failFullscreenStart(this._pendingFullscreenStart);
+      if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
       this.requestedPlan = null; this.sessionObserved = false;
       this.clearCleaningEstimate();
       this.render();
@@ -665,6 +670,8 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     return view;
   }
   isReportedCleaning(view, entity = this.config.entity) {
+    if (this._hass?.connected===false) return false;
+    if (this.adapter.confirmsCleaning) return this.adapter.confirmsCleaning(this._hass,entity,this.registry);
     return this._hass?.connected!==false && view?.live===true
       && ['cleaning','paused'].includes(this._hass?.states?.[entity]?.state);
   }
@@ -758,7 +765,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     if (this.adapter.resetDraftOnContextChange && this.initialized
       && this.draftContext !== this.adapter.roomContext(this._hass,this.config.entity,this.registry)) {
       this.resetDraft(false); this.expanded.clear();
-      const start = this._pendingFullscreenStart;
+      const start = this._zoneStart;
       // Missing map telemetry may change room discovery during reconnect, but
       // must not discard the accepted zone plan while its context is inconclusive.
       if (!start || this.requestedPlan!==start.plan || !this.fullscreenStartContextMatches(start)) this.requestedPlan = null;
@@ -911,7 +918,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   async start() {
     if (this._mapRequest) return;
     if (this._previewDialog || this.busy || this.view.active || !this.isConnected) return;
-    if (this._pendingFullscreenStart) this.failFullscreenStart(this._pendingFullscreenStart);
+    if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
     this.clearSessionEnd();
     this.clearCleaningEstimate();
     this.sessionObserved = false;
@@ -1467,9 +1474,10 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     return `<div class="modern-control">${scope === 'planning' ? '' : `<label class="field-label" for="${slider}">${label}</label>`}<div class="stepped-slider ${blocked ? 'disabled' : ''} ${field.alwaysWrite && !valid ? 'unset' : ''}"><div class="slider-ticks" aria-hidden="true">${options.map((_, i) => `<span class="slider-tick" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}"></span>`).join('')}</div><input id="${slider}" type="range" min="0" max="${options.length - 1}" step="1" value="${Math.max(0, index)}" aria-label="${h(name)}" aria-valuetext="${this.ht(valid ? value : unknown)}" ${attrs} data-focus="${focus}" ${blocked || options.length < 2 ? 'disabled' : ''}></div><div class="slider-options" style="--options:${options.length}">${options.map((option, i) => `<button ${attrs} data-option="${h(option)}" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}" data-focus="${focus}-${i}" aria-pressed="${value === option}" ${disabled ? 'disabled' : ''}>${this.ht(option)}</button>`).join('')}</div>${!valid ? `<span class="badge">${this.ht(unknown)}</span>` : ''}</div>`;
   }
   zoneStarted(dimensions, attempt = null) {
+    attempt ??=this.armFullscreenStart(false);
+    if (!attempt) return false;
     if (attempt?.settled) return false;
-    if (attempt && (attempt.invalidated || !this.fullscreenStartContextMatches(attempt)
-        || (this._zoneFullscreen?.start && this._zoneFullscreen.start!==attempt))) {
+    if (attempt.invalidated || this._zoneStart!==attempt || !this.isConnected || !this.fullscreenStartContextMatches(attempt)) {
       this.failFullscreenStart(attempt); return false;
     }
     if (attempt) attempt.settled=true;
@@ -1479,21 +1487,23 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const fullscreenWaiting = this.acceptFullscreenStart(attempt);
     this.zoneView = fullscreenWaiting; this.zoneDraft = fullscreenWaiting ? this.zonePlanner().snapshot() : null;
     this.requestedPlan = valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null; this.message = ''; this.error = false;
-    if (attempt) { attempt.accepted=true; attempt.plan=this.requestedPlan; }
+    attempt.accepted=true; attempt.plan=this.requestedPlan;
     this.clearPendingStart();
-    if (attempt) this.beginFullscreenStartConfirmation(attempt);
-    if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
-      this.pendingStart = true;
-      if (!attempt) this._startTimer = setTimeout(() => {
-        this.pendingStart = false;
-        if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
-          this.error = true;
-          this.message = 'The start was sent, but the robot has not reported an active session. Check its status before trying again.';
-        }
-        this.update();
-      }, 30000);
-    }
+    this.beginFullscreenStartConfirmation(attempt);
+    if (!this.isReportedCleaning(this.adapter.cleaningView(this._hass,this.config.entity,false,this.registry))) this.pendingStart=true;
     this.update();
+    return true;
+  }
+  zoneStartFailed(error, attempt) {
+    if (!attempt) return false;
+    const current = attempt && this._zoneStart===attempt && !attempt.invalidated
+      && this.isConnected && this.fullscreenStartContextMatches(attempt);
+    this.failFullscreenStart(attempt);
+    if (!current) return false;
+    this.error=true;
+    this.message=uiMessage('{error} No automatic retry will be made.',{error});
+    this.update();
+    return true;
   }
   get supportsZone() { return this.adapter.supportsZoneDevice(this.registry, this.devices, this.config.entity, this._hass); }
   get zoneCamera() { return this.adapter.zoneCameraEntity ? this.adapter.zoneCameraEntity(this.registry,this.config.entity) : this.model.cameraEntity; }

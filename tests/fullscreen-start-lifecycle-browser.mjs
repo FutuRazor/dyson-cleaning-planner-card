@@ -69,6 +69,10 @@ try {
   };
   const createSavedZone=async({page,zone,card})=>{
     await page.evaluate(async()=>{
+      if(!demo.hass.callApi) {
+        const {addHaZoneSchedules}=await import('/tests/ha-zone-schedules-fixture.mjs');
+        addHaZoneSchedules(demo);demo.card.hass={...demo.hass};
+      }
       const {haZoneScript}=await import('/src/ha-zone-scripts.js');
       const id='dyson_planner_zone_'+'a'.repeat(32),zone=demo.card.zonePlanner();
       const raw=haZoneScript(id,{...zone.scheduleZonePlan(),vacuum:demo.entity,name:'Start lifecycle regression'});
@@ -94,7 +98,7 @@ try {
     });
     await card.locator('[data-saved-zone-start]').click();
     await page.waitForFunction(()=>typeof releaseLifecycleRead==='function');
-    assert.ok(await page.evaluate(()=>!!demo.card._zoneFullscreen.start),'saved-zone read has an armed attempt');
+    assert.ok(await page.evaluate(()=>!!demo.card._zoneStart),'saved-zone read has an armed attempt');
   };
   const acceptWithoutCleaning=async({page,zone})=>{
     await page.evaluate(()=>{
@@ -128,6 +132,48 @@ try {
     assert.equal(await card.locator('.zone-fullscreen-dialog').count(),0,'closing the accepted start releases the modal');
     assert.match(await card.locator('.requested').innerText(),/300\s*×\s*200\s*cm/,'the pending job initially owns the accepted dimensions');
   };
+  const normalZone=async({page,zone})=>{
+    await zone.locator('.zone-fullscreen-exit').click();
+    await page.waitForFunction(()=>!demo.card._zoneFullscreen);await zoneReady(page);
+  };
+  const interceptStart=async({page},options={})=>{
+    await page.evaluate(({gate=false,reject=false}={})=>{
+      window.stabilityZone=demo.card.zonePlanner();
+      if(stabilityZone) {
+        const lines=stabilityZone.adapter.zoneAutomationYaml(stabilityZone.zoneRequest()).split('\n');
+        const [domain,service]=lines[0].slice('action: '.length).split('.');
+        window.expectedStabilityAction={domain,service,data:Object.fromEntries(lines.slice(2).map(line=>{
+          const index=line.indexOf(':');return [line.slice(2,index),JSON.parse(line.slice(index+1))];
+        }))};
+      }
+      const call=demo.hass.callService;let count=0;
+      const wrapper=async(domain,service,data,...args)=>{
+        if(['clean_zone','start_target_clean','start_rooms_with_settings','start_zone_clean'].includes(service)
+            || (domain==='script'&&service==='turn_on')) {
+          demo.calls.push({domain,service,data:structuredClone(data)});count++;
+          if(gate&&count===1)await new Promise(resolve=>{window.finishStabilityStart=resolve;});
+          if(reject&&count===1)throw new Error('Rejected stability start');
+          return;
+        }
+        return call(domain,service,data,...args);
+      };
+      demo.hass.callService=wrapper;demo.card._hass.callService=wrapper;
+    },options);
+  };
+  const startNormal=async context=>{
+    await context.zone.locator('[data-do="start"]').click();
+    await context.page.waitForFunction(()=>!stabilityZone.sending);
+  };
+  const assertSingleZoneAction=async page=>{
+    const actions=await page.evaluate(()=>demo.calls.filter(call=>['clean_zone','start_target_clean'].includes(call.service)));
+    assert.equal(actions.length,1,'the UI sends exactly one native Zone action');
+    assert.deepEqual(actions[0],await page.evaluate(()=>expectedStabilityAction),'lifecycle changes preserve the exported action and its complete payload');
+  };
+  const charging=page=>page.evaluate(()=>{
+    const vacuum=demo.hass.states[demo.entity];vacuum.state='docked';
+    Object.assign(vacuum.attributes,{raw_state:'FULL_CLEAN_CHARGING',ready_to_start:false,dock_state:'IDLE',full_clean_action:'NONE'});
+    demo.card.hass={...demo.hass};
+  });
 
   for(const invalidation of ['disconnect','map']) await run(`stale saved-zone preflight: ${invalidation}`,async context=>{
     const {page,zone,card}=context;
@@ -231,7 +277,238 @@ try {
     assert.equal(await page.evaluate(()=>demo.card.message),'Unrelated user-visible operation error','retiring an old timeout does not erase another error');
   });
 
+  for(const mode of ['room','normal Zone','fullscreen Zone','saved fullscreen Zone'])for(const timing of ['before','after']) {
+    await run(`adapter charging: ${mode} confirms ${timing} service response`,async context=>{
+      const {page,zone,card}=context;
+      if(mode==='room'||mode==='normal Zone')await normalZone(context);
+      await dimensions(zone);
+      if(mode==='room') {
+        await card.locator('[data-action="rooms"]').click();
+        await card.locator('[data-room]').first().check();
+      } else if(mode==='saved fullscreen Zone')await createSavedZone(context);
+      await interceptStart(context,{gate:true});
+      if(mode==='saved fullscreen Zone')await page.evaluate(()=>releaseLifecycleRead());
+      else if(mode==='room')await card.locator('[data-action="start"]').click();
+      else await zone.locator('[data-do="start"]').click();
+      await page.waitForFunction(()=>typeof finishStabilityStart==='function');
+      if(timing==='before')await charging(page);
+      await page.evaluate(()=>finishStabilityStart());
+      if(mode==='saved fullscreen Zone')await page.evaluate(()=>lifecycleSavedStart);
+      await page.waitForFunction(()=>!demo.card.busy&&!stabilityZone?.sending);
+      if(timing==='after')await charging(page);
+      await frames(page);
+      if(mode==='room')assert.ok(await page.evaluate(()=>demo.card.requestedPlan?.rooms?.length>0),'confirmed room charging keeps the submitted room selection');
+      else await assertRequestedDimensions(page,'adapter-confirmed mid-job charging retains the submitted Zone');
+      assert.equal(await page.evaluate(()=>demo.card.pendingStart),false,'mid-job charging is positive adapter confirmation');
+      if(mode.includes('fullscreen'))assert.equal(await page.evaluate(()=>demo.card._zoneFullscreen?.mode),'session','the original modal can hand off on adapter-confirmed charging');
+      await page.clock.fastForward(31000);await frames(page);
+      if(mode==='room')assert.ok(await page.evaluate(()=>demo.card.requestedPlan?.rooms?.length>0),'confirmed mid-job charging cannot expire as an unstarted room job');
+      else await assertRequestedDimensions(page,'confirmed mid-job charging cannot expire as an unstarted Zone');
+      assert.doesNotMatch(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/,'confirmed adapter activity receives no thirty-second failure');
+      if(mode==='normal Zone'||mode==='fullscreen Zone')await assertSingleZoneAction(page);
+      else assert.equal(await page.evaluate(()=>demo.calls.filter(call=>['start_zone_clean','turn_on'].includes(call.service)).length),1,'confirmation never duplicates the original action');
+    },'hass_dyson');
+  }
+
   for(const adapter of ['dyson_spot_scrub','hass_dyson']) {
+    for(const outcome of ['accept','reject'])await run(`normal stability: detached editor ${outcome} remains card-owned (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await normalZone(context);await dimensions(zone);await interceptStart(context,{gate:true,reject:outcome==='reject'});
+      await zone.locator('[data-do="start"]').click();await page.waitForFunction(()=>typeof finishStabilityStart==='function');
+      await page.evaluate(()=>demo.setScenario('returning'));await frames(page);
+      assert.equal(await page.evaluate(()=>stabilityZone.isConnected),false,'legitimate return activity replaces the normal editor while the service is pending');
+      assert.equal(await card.locator('.session-title').count(),1,'return travel still uses the ordinary cleaning presentation');
+      await page.evaluate(()=>finishStabilityStart());await page.waitForFunction(()=>!stabilityZone.sending);await frames(page);
+      if(outcome==='accept') {
+        await assertRequestedDimensions(page,'a sent action remains tracked after its editor is replaced');
+        await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+        await assertRequestedDimensions(page,'timely genuine activity confirms the accepted request');
+      } else {
+        assert.match(await card.locator('.header-notice-copy').innerText(),/Rejected stability start/,'a rejected request reports through the mounted card');
+        assert.equal(await page.evaluate(()=>demo.card.requestedPlan),null,'a rejected request owns no cleaning dimensions');
+      }
+      await assertSingleZoneAction(page);
+    },adapter);
+
+    await run(`normal stability: timeout retires owned Zone and warning (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await normalZone(context);await dimensions(zone);await interceptStart(context);await startNormal(context);
+      assert.equal(await page.evaluate(()=>demo.card.pendingStart),true);
+      await page.clock.fastForward(31000);await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan),null,'an unconfirmed normal Zone deadline retires its own dimensions');
+      assert.match(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/,'a real confirmation timeout remains visible');
+      await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      assert.equal(await card.locator('.requested li').count(),0,'later external cleaning does not inherit expired normal Zone dimensions');
+      assert.doesNotMatch(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/,'later genuine cleaning retires only the old timeout warning');
+      await assertSingleZoneAction(page);
+    },adapter);
+
+    await run(`normal stability: expired warning cannot erase unrelated feedback (${adapter})`,async context=>{
+      const {page,zone}=context;
+      await normalZone(context);await dimensions(zone);await interceptStart(context);await startNormal(context);
+      await page.clock.fastForward(31000);await frames(page);
+      await page.evaluate(()=>{
+        demo.card.message='Unrelated operation error';demo.card.error=true;demo.setScenario('vacuuming');
+      });await mapReady(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan),null,'later feedback does not keep expired dimensions');
+      assert.equal(await page.evaluate(()=>demo.card.message),'Unrelated operation error','normal timeout cleanup owns only its own warning');
+      assert.equal(await page.evaluate(()=>demo.card.error),true,'unrelated feedback keeps its severity');
+      await assertSingleZoneAction(page);
+    },adapter);
+
+    await run(`normal stability: confirmed attribution survives temporary unknown map (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await normalZone(context);await dimensions(zone);await interceptStart(context);await startNormal(context);
+      await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      await page.evaluate(()=>{
+        window.confirmedStabilityPlan=demo.card.requestedPlan;
+        if(demo.adapter==='hass_dyson') {
+          window.confirmedStabilityMap=structuredClone(demo.hass.states[demo.mapSensor]);
+          demo.hass.states[demo.mapSensor]={state:'unavailable',attributes:{}};
+        } else {
+          window.confirmedStabilityMap=demo.hass.states[demo.entity].attributes.map_id;
+          delete demo.hass.states[demo.entity].attributes.map_id;
+        }
+        demo.card.hass={...demo.hass};
+      });await frames(page);await page.clock.fastForward(31000);await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan===confirmedStabilityPlan),true,'temporary discovery changes cannot replace confirmed local attribution');
+      await assertRequestedDimensions(page,'confirmed local dimensions survive inconclusive map telemetry');
+      await page.evaluate(()=>{
+        if(demo.adapter==='hass_dyson')demo.hass.states[demo.mapSensor]=confirmedStabilityMap;
+        else demo.hass.states[demo.entity].attributes.map_id=confirmedStabilityMap;
+        demo.card.hass={...demo.hass};
+      });await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan===confirmedStabilityPlan),true,'same-map recovery retains the exact confirmed plan');
+      assert.doesNotMatch(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/,'a confirmed request has no expired confirmation deadline');
+      assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),false,'map recovery cannot reopen fullscreen');
+      await assertSingleZoneAction(page);
+    },adapter);
+
+    for(const staleResult of ['accept','reject'])for(const change of ['newer request','map','config','detach'])await run(`normal stability: stale response after ${change} is isolated (${adapter}/${staleResult})`,async context=>{
+      const {page,zone,card}=context;
+      await normalZone(context);await dimensions(zone);await interceptStart(context,{gate:true,reject:staleResult==='reject'});
+      await zone.locator('[data-do="start"]').click();await page.waitForFunction(()=>typeof finishStabilityStart==='function');
+      await page.evaluate(change=>{
+        const card=demo.card;
+        if(change==='newer request')card.zoneStarted({widthCm:450,heightCm:250});
+        else if(change==='map')demo.setMap(demo.maps[1].map_id);
+        else if(change==='config')card.setConfig({...card.config,title:'New stable card context'});
+        else {const parent=card.parentNode;card.remove();parent.append(card);}
+        window.protectedStabilityPlan=card.requestedPlan;
+        card.message='Unrelated operation error';card.error=true;card.render();
+      },change);await frames(page);
+      await page.evaluate(()=>finishStabilityStart());await page.waitForFunction(()=>!stabilityZone.sending);await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan===protectedStabilityPlan),true,'an obsolete service completion cannot replace newer attribution');
+      assert.equal(await page.evaluate(()=>demo.card.message),'Unrelated operation error','an obsolete service completion cannot clear unrelated feedback');
+      assert.equal(await page.evaluate(()=>demo.card.error),true,'unrelated feedback keeps its severity');
+      await assertSingleZoneAction(page);
+    },adapter);
+
+    await run(`saved stability: stale script rejection preserves newer Zone feedback (${adapter})`,async context=>{
+      const {page,card}=context;
+      await normalZone(context);await createSavedZone(context);await interceptStart(context,{gate:true,reject:true});
+      await page.evaluate(()=>releaseLifecycleRead());await page.waitForFunction(()=>typeof finishStabilityStart==='function');
+      await card.evaluate(card=>{
+        card.zoneStarted({widthCm:450,heightCm:250});
+        // The native backend serializes actions, so model the already accepted
+        // newer request without sending a second command during the script gate.
+        window.protectedSavedStabilityPlan=card.requestedPlan;
+        card.zoneView=true;card.message='Newer normal Zone feedback';card.error=false;
+        card.savedZoneError='Protected newer library feedback';card.render();
+      });
+      await page.evaluate(async()=>{finishStabilityStart();await lifecycleSavedStart;});await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan===protectedSavedStabilityPlan),true,'old script rejection cannot replace the exact newer Zone plan');
+      assert.equal(await page.evaluate(()=>demo.card.message),'Newer normal Zone feedback','old script rejection cannot overwrite newer request feedback');
+      assert.equal(await page.evaluate(()=>demo.card.error),false,'old script rejection cannot change newer feedback into an error');
+      assert.equal(await page.evaluate(()=>demo.card.savedZoneError),'Protected newer library feedback','old script rejection cannot replace newer saved-zone feedback');
+      assert.equal(await page.evaluate(()=>demo.calls.filter(call=>call.domain==='script'&&call.service==='turn_on').length),1,'the held script was sent exactly once');
+    },adapter);
+
+    await run(`station continuity: resumed cleaning renews brief-idle grace (${adapter})`,async context=>{
+      const {page,zone}=context;
+      await normalZone(context);await dimensions(zone);await interceptStart(context);await startNormal(context);
+      await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      await page.evaluate(()=>{window.stationContinuityPlan=demo.card.requestedPlan;demo.setScenario('returning');});await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card._zoneStart?.returnObserved),true,'the first return is observed for the local cleaning');
+      await page.evaluate(()=>demo.setScenario('washing'));await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan===stationContinuityPlan),true,'station processing retains the exact local Zone');
+      await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      assert.equal(await page.evaluate(()=>demo.card._zoneStart?.returnObserved),false,'actual resumed cleaning retires the historical return boundary');
+      await page.evaluate(()=>demo.setScenario('ready'));await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan===stationContinuityPlan),true,'terminal-like brief idle facts without another return keep continuity grace');
+      await page.clock.fastForward(1000);await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan===stationContinuityPlan),true,'cleaning resumed within the existing five-second grace retains its original Zone');
+      await assertRequestedDimensions(page,'the continuing job still owns its submitted dimensions');
+      assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),false,'station continuity does not create another fullscreen session');
+      await assertSingleZoneAction(page);
+    },adapter);
+
+    for(const completion of ['explicit completed return','brief unexplained idle'])await run(`normal stability: ${completion} scopes confirmed Zone attribution (${adapter})`,async context=>{
+      const {page,zone,card}=context;
+      await normalZone(context);await dimensions(zone);await interceptStart(context);await startNormal(context);
+      await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      await assertRequestedDimensions(page,'the local confirmed Zone has its own dimensions');
+      if(completion==='explicit completed return') {
+        await page.evaluate(()=>{
+          demo.setScenario('returning');
+          const attributes=demo.hass.states[demo.entity].attributes;
+          attributes.start_block_reason='returning_or_finishing';attributes.raw_state='FULL_CLEAN_FINISHED';
+          demo.card.hass={...demo.hass};
+        });await frames(page);await page.clock.fastForward(10000);await frames(page);
+        assert.equal(await card.locator('.session-title').count(),1,'confirmed return travel retains the cleaning view until the robot is ready');
+        await page.evaluate(()=>demo.setScenario('ready'));await frames(page);
+      } else {
+        await page.evaluate(()=>{
+          const vacuum=demo.hass.states[demo.entity];vacuum.state='idle';
+          Object.assign(vacuum.attributes,{ready_to_start:false,dock_state:'IDLE',raw_state:'INACTIVE_CHARGING'});
+          delete vacuum.attributes.start_block_reason;demo.card.hass={...demo.hass};
+        });await frames(page);
+      }
+      await page.clock.fastForward(1000);await page.evaluate(()=>demo.setScenario('vacuuming'));await mapReady(page);
+      if(completion==='explicit completed return')assert.equal(await card.locator('.requested li').count(),0,'verified ready after return ends the old local Zone before the next external cleaning');
+      else await assertRequestedDimensions(page,'an unexplained brief idle gap keeps the existing five-second continuity grace');
+      assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),false,'attribution cleanup does not create a fullscreen session');
+      await assertSingleZoneAction(page);
+    },adapter);
+
+    for(const presentation of ['normal','fullscreen'])await run(`observed unknown-map Zone: completed return retires attribution (${adapter}/${presentation})`,async context=>{
+      const {page,zone,card}=context;
+      if(presentation==='normal')await normalZone(context);
+      await dimensions(zone);await interceptStart(context);await startNormal(context);
+      await page.evaluate(()=>{
+        if(demo.adapter==='hass_dyson') {
+          window.observedZoneMap=structuredClone(demo.hass.states[demo.mapSensor]);
+          demo.hass.states[demo.mapSensor]={state:'unavailable',attributes:{}};
+        } else {
+          window.observedZoneMap=demo.hass.states[demo.entity].attributes.map_id;
+          delete demo.hass.states[demo.entity].attributes.map_id;
+        }
+        demo.setScenario('vacuuming');
+      });await frames(page);
+      assert.deepEqual(await page.evaluate(()=>({observed:demo.card._zoneStart?.activityObserved,
+        confirmed:demo.card._zoneStart?.confirmed,map:demo.card.fullscreenStartMapId()})),
+      {observed:true,confirmed:false,map:null},'real activity with an unknown map is observed without confirming attribution');
+      await assertRequestedDimensions(page,'the submitted Zone remains available while its map identity is inconclusive');
+      if(presentation==='fullscreen')assert.equal(await page.evaluate(()=>demo.card._zoneFullscreen?.mode),'zone','unknown-map activity cannot trigger an automatic fullscreen handoff');
+      await page.evaluate(()=>{
+        demo.setScenario('returning');
+        Object.assign(demo.hass.states[demo.entity].attributes,{start_block_reason:'returning_or_finishing',raw_state:'FULL_CLEAN_FINISHED'});
+        demo.card.hass={...demo.hass};
+      });await page.clock.fastForward(10000);await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card._zoneStart?.returnObserved),true,'the same observed job records its explicit return');
+      await page.evaluate(()=>demo.setScenario('ready'));await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan),null,'verified completion retires the observed job even though map matching never confirmed it');
+      await page.clock.fastForward(1000);
+      await page.evaluate(()=>{
+        if(demo.adapter==='hass_dyson')demo.hass.states[demo.mapSensor]=observedZoneMap;
+        else demo.hass.states[demo.entity].attributes.map_id=observedZoneMap;
+        demo.setScenario('vacuuming');
+      });await mapReady(page);
+      assert.equal(await card.locator('.requested li').count(),0,'the next external job cannot inherit the completed observed Zone');
+      assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),false,'later activity does not acquire the expired fullscreen handoff');
+      await assertSingleZoneAction(page);
+    },adapter);
+
     for(const state of adapter==='dyson_spot_scrub'?['idle','docked']:['returning']) {
       await run(`room start: return travel cannot confirm a new request (${adapter}/${state})`,async context=>{
         const {page,zone,card}=context;
@@ -441,7 +718,7 @@ try {
       assert.doesNotMatch(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/,'confirmed recovery retires the old timeout');
     },adapter);
   }
-  console.log('Fullscreen start lifecycle passed: invalid preflight cleanup, attempt ownership, map changes, timeout metadata/warnings, and closed-overlay deadlines for both map adapters.');
+  console.log('Start lifecycle passed: adapter charging, normal/fullscreen/saved Zone ownership, detached-editor callbacks, stale responses, terminal completion, brief-idle grace, map changes, and owned timeout metadata/warnings for both map adapters.');
 } finally {
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));

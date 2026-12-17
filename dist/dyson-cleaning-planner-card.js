@@ -3057,6 +3057,17 @@ function activityStatus(hass, entity, pendingStart = false) {
   return view.active ? result(view.title) : notice ? {notice} : null;
 }
 
+// Confirmation and completion use positive telemetry, independently of views
+// retained for a return trip, fault or temporary loss of robot status.
+function confirmsCleaning(hass, entity) {
+  const state = hass?.states?.[entity];
+  return hass?.connected !== false && available(state) && ['cleaning','paused'].includes(state.state);
+}
+function completedCleaning(hass, entity) {
+  const state = hass?.states?.[entity];
+  return hass?.connected !== false && available(state) && ['idle','docked'].includes(state.state)
+    && state.attributes?.ready_to_start === true && !dockBlocksStart(hass,entity);
+}
 function cleaningView(hass, entity, pendingStart = false) {
   const state = hass?.states?.[entity];
   if (!available(state) || hass?.connected === false) return { active: true, title: 'Robot unavailable', detail: 'Waiting for a connection to the robot.', live: false };
@@ -3557,7 +3568,7 @@ async function deleteSchedule({ hass, registry, config, id }) {
 return Object.freeze({ id: DOMAIN, label:'Dyson Spot+Scrub', shortLabel:'Spot+Scrub', deviceLabel:'Dyson device',
   editorHint:'Per-room settings are detected automatically. Saving and starting use the Dyson integration batch actions.',
   roomStartMessage:'Sending room settings and start request …',
-  estimateTelemetry, planningEstimate, roomPlanningState, roomPresentation:dysonRoomPresentation, roomContext, discover, batteryStatus, sendRoomDraft, dockBusy, dockBlocksStart, startBlockReason, activityStatus, cleaningView, dryingRemainingTime, dryingRemainingPercent, canControl, controlCleaning, CONSUMABLES, consumableStatus, ROBOT_FIELDS, robotSettings, changeRobotSetting, STATION_FIELDS, STATION_ACTIONS, stationActions, pressStationAction, stationSettings, changeStationSetting, supportsZoneDevice, ZONE_CHOICES, zoneDeviceOptions, vacuumEntries, cameraEntries, defaultEntity, roomSelectionState, hasRoomList, roomActionAvailable, mapId, mapPicture, mapCalibration, trustedCamera, robotTelemetry, dockActivity, zoneReady, startZone, zoneSettingsPayload,
+  estimateTelemetry, planningEstimate, roomPlanningState, roomPresentation:dysonRoomPresentation, roomContext, discover, batteryStatus, sendRoomDraft, dockBusy, dockBlocksStart, startBlockReason, activityStatus, cleaningView, confirmsCleaning, completedCleaning, dryingRemainingTime, dryingRemainingPercent, canControl, controlCleaning, CONSUMABLES, consumableStatus, ROBOT_FIELDS, robotSettings, changeRobotSetting, STATION_FIELDS, STATION_ACTIONS, stationActions, pressStationAction, stationSettings, changeStationSetting, supportsZoneDevice, ZONE_CHOICES, zoneDeviceOptions, vacuumEntries, cameraEntries, defaultEntity, roomSelectionState, hasRoomList, roomActionAvailable, mapId, mapPicture, mapCalibration, trustedCamera, robotTelemetry, dockActivity, zoneReady, startZone, zoneSettingsPayload,
   zoneAutomationYaml, scheduleState, scheduleRoomOptions, setSchedule, deleteSchedule, mapSelectionState, selectMap, supportsRoomSkip,
   cleaningPathColors, cleaningModeActions:dysonCleaningModeActions,
   mapPictureAllowed:picture => typeof picture === 'string' && picture.startsWith('/api/camera_proxy/'),
@@ -3811,6 +3822,20 @@ function startBlockReason(hass, entity, registry = []) {
   // Require resting/charging telemetry and a compatible HA state together.
   if (!['INACTIVE_CHARGED','INACTIVE_CHARGING','INACTIVE_DISCHARGING'].includes(raw)) return 'Waiting for the robot to be ready';
   return ['docked','idle'].includes(state.state) ? null : 'Waiting for the robot to be ready';
+}
+function confirmsCleaning(hass, entity) {
+  const state = hass?.states?.[entity];
+  if (hass?.connected === false || !available(state)
+      || ['FULL_CLEAN_FINISHED','FULL_CLEAN_ABORTED'].includes(state.attributes?.raw_state)) return false;
+  return spotScrubAdapter.confirmsCleaning(hass,entity)
+    || (['idle','docked'].includes(state.state) && state.attributes?.raw_state === 'FULL_CLEAN_CHARGING');
+}
+function completedCleaning(hass, entity, registry = []) {
+  const state = hass?.states?.[entity];
+  if (hass?.connected === false || !available(state) || !['idle','docked'].includes(state.state)) return false;
+  // A finished job is distinct from permission to start another. Otherwise use
+  // the existing explicit inactive/raw/dock facts, including legacy readiness.
+  return state.attributes?.raw_state === 'FULL_CLEAN_FINISHED' || !startBlockReason(hass,entity,registry);
 }
 function cleaningView(hass, entity, pendingStart = false, registry = []) {
   // A finished job can still be returning to the dock. Keep that session
@@ -4206,7 +4231,7 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
   defaultEntity:hass => vacuumEntries(Object.values(hass.entities ?? {}))[0]?.entity_id ?? '',
   roomSelectionState:() => 'off', hasRoomList:() => true,
   roomActionAvailable:(hass, start) => !!hass?.services?.[DOMAIN]?.[start ? 'start_zone_clean' : 'set_room_cleaning_modes'],
-  startBlockReason, cleaningView, robotTelemetry, canControl, controlCleaning, consumableStatus,
+  startBlockReason, cleaningView, confirmsCleaning, completedCleaning, robotTelemetry, canControl, controlCleaning, consumableStatus,
   batteryStatus:spotScrubAdapter.batteryStatus,
   activityStatus:(hass, entity, pendingStart, registry = []) => {
     if (hass?.connected === false || !available(hass?.states?.[entity])) return { text:'Robot unavailable', icon:'mdi:alert-circle-outline', drying:false };
@@ -5562,11 +5587,13 @@ class DysonPlannerZone extends HTMLElement {
     this.dispatchEvent(new CustomEvent('zone-starting',{detail:start,bubbles:true,composed:true}));
     try {
       await this.adapter.startZone(this.hass, this.zoneRequest());
-      if (this.isConnected) this.dispatchEvent(new CustomEvent('zone-started',{detail:{...dimensions,...start},bubbles:true,composed:true}));
+      if (start.complete) start.complete(dimensions);
+      else if (this.isConnected) this.dispatchEvent(new CustomEvent('zone-started',{detail:{...dimensions,...start},bubbles:true,composed:true}));
     } catch (error) {
-      if (this.isConnected) {
+      const current=start.reject ? start.reject(error) : true;
+      if (current && this.isConnected) {
         this.note = error.message || 'Zone start failed. Check the robot before retrying.';
-        this.dispatchEvent(new CustomEvent('zone-start-failed',{detail:start,bubbles:true,composed:true}));
+        if (!start.reject) this.dispatchEvent(new CustomEvent('zone-start-failed',{detail:start,bubbles:true,composed:true}));
       }
     } finally { this.sending = false; if (this.isConnected) { this.labels(); this.draw(); } }
   }
@@ -6453,7 +6480,7 @@ const savedZoneCardMethods = {
         this.savedZonesOpen=false;
         accepted=this.zoneStarted({widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100},attempt ?? null)!==false;
       }
-    }catch(error){if(current()){this.savedZoneError=error;this.error=true;}}
+    }catch(error){if(current() && (!attempt || (this._zoneStart===attempt && !attempt.invalidated))){this.savedZoneError=error;this.error=true;}}
     finally{
       if(attempt && !accepted)this.failFullscreenStart?.(attempt);
       if(this.savedZoneStarting===id){this.savedZoneStarting=null;if(this.isConnected)this.render();}
@@ -8454,7 +8481,8 @@ const zoneFullscreenCardMethods = {
     return value == null || ['', 'unknown', 'unavailable'].includes(String(value)) ? null : String(value);
   },
   fullscreenStartContextMatches(start) {
-    if (!start || start.config!==this.config || start.entity!==this.config.entity || start.adapter!==this.adapter.id) return false;
+    if (!start || start.config!==this.config || start.entity!==this.config.entity || start.adapter!==this.adapter.id
+        || start.detach!==(this._detachRevision ?? 0)) return false;
     const mapId = this.fullscreenStartMapId();
     return start.mapId===null || mapId===null || start.mapId===mapId;
   },
@@ -8467,13 +8495,16 @@ const zoneFullscreenCardMethods = {
     if (this.message===warning.message) { this.message=''; this.error=false; }
     this._fullscreenStartWarning=null;
   },
-  armFullscreenStart() {
-    const full = this._zoneFullscreen;
-    if (full?.mode!=='zone' || full.start) return;
-    full.failed = false;
-    full.start = {full,config:this.config,entity:this.config.entity,adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),accepted:false,confirmed:false};
-    full.zone.setFullscreenPending(true);
-    return full.start;
+  armFullscreenStart(allowFullscreen = true) {
+    const full = allowFullscreen && this._zoneFullscreen?.mode==='zone' ? this._zoneFullscreen : null;
+    if (full?.start) return;
+    if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
+    this.clearSessionEnd(); this.clearCleaningEstimate(); this.sessionObserved=false;
+    // Normal, saved and fullscreen Zone commands share the same request owner.
+    const start=this._zoneStart={full,editor:this.zonePlanner(),config:this.config,entity:this.config.entity,
+      adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),detach:this._detachRevision ?? 0,accepted:false,confirmed:false};
+    if (full) { full.failed=false; full.start=start; full.zone.setFullscreenPending(true); }
+    return start;
   },
   acceptFullscreenStart(start) {
     const full = this._zoneFullscreen;
@@ -8527,7 +8558,7 @@ const zoneFullscreenCardMethods = {
     if (this._pendingFullscreenStart===start) this._pendingFullscreenStart=null;
   },
   reconcileFullscreenStartConfirmation(view) {
-    const start = this._pendingFullscreenStart;
+    const start = this._zoneStart;
     if (!start) return;
     if (!this.fullscreenStartContextMatches(start)) {
       const full = this._zoneFullscreen?.start===start ? this._zoneFullscreen : null;
@@ -8537,6 +8568,24 @@ const zoneFullscreenCardMethods = {
     }
     const mapId = this.fullscreenStartMapId();
     const cleaning = this.isReportedCleaning(view);
+    const returning = view.returning===true || this._hass?.states?.[this.config.entity]?.state==='returning';
+    const observed = start.confirmed || start.activityObserved;
+    // Resuming actual cleaning ends the preceding return/station phase. An
+    // unrelated brief idle gap later in that job still needs the ordinary grace.
+    if (cleaning && this._hass?.states?.[this.config.entity]?.state==='cleaning') start.returnObserved=false;
+    else if (observed && returning) start.returnObserved=true;
+    if (start.accepted && observed && start.returnObserved && this.requestedPlan===start.plan
+        && this.adapter.completedCleaning?.(this._hass,this.config.entity,this.registry)) {
+      // A reported return followed by explicit completion ends attribution.
+      // The ordinary five-second grace still covers unexplained brief idle gaps.
+      this.failFullscreenStart(start); this.clearPendingStart(); this.clearSessionEnd();
+      this.clearCleaningEstimate(); this.sessionObserved=false;
+      return;
+    }
+    if (!start.accepted && start.confirmed && !view.active) {
+      this.failFullscreenStart(start);
+      return;
+    }
     if (cleaning) start.activityObserved=true;
     if (cleaning && (start.mapId===null || mapId===start.mapId)) {
       start.confirmed=true;
@@ -8550,6 +8599,10 @@ const zoneFullscreenCardMethods = {
     this.clearFullscreenStartConfirmation(start); start.invalidated=true;
     if (ownsPending) this.clearPendingStart();
     this.retireFullscreenStartPlan(start);
+    if (this._zoneStart===start) {
+      this._zoneStart=null;
+      if (start.editor?.note==='Sending zone start …') start.editor.note='';
+    }
     // An old asynchronous preflight may finish after another attempt began.
     // Its cleanup must not release the newer editor lock or timer.
     if (full?.start!==start) return false;
@@ -9165,7 +9218,12 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.shadowRoot.addEventListener('planner-layout', () => this.queueManualHeightLayout());
     this.shadowRoot.addEventListener('zone-started', event => this.zoneStarted(event.detail,event.detail.fullscreenStart ?? null));
     this.shadowRoot.addEventListener('zone-starting', event => {
-      if (event.target===this.zonePlanner()) event.detail.fullscreenStart=this.armFullscreenStart() ?? null;
+      if (event.target!==this.zonePlanner()) return;
+      const attempt=this.armFullscreenStart();
+      event.detail.fullscreenStart=attempt ?? null;
+      // The command outlives its editor if robot activity replaces that view.
+      event.detail.complete=dimensions=>attempt ? this.zoneStarted(dimensions,attempt) : false;
+      event.detail.reject=error=>attempt ? this.zoneStartFailed(error,attempt) : false;
     });
     this.shadowRoot.addEventListener('zone-start-failed', event => {
       if (event.target===this.zonePlanner()) this.failFullscreenStart(event.detail?.fullscreenStart ?? null);
@@ -9247,7 +9305,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       this.update(); return;
     }
     this.closeZoneFullscreen({focus:false});
-    this.failFullscreenStart(this._pendingFullscreenStart);
+    this.failFullscreenStart(this._zoneStart);
     this._fullscreenStartWarning=null;
     this.clearMobileScheduleViewport?.({discardReturn:true});
     if (this.config?.entity !== config.entity || (this.config?.integration ?? 'auto') !== (config.integration ?? 'auto')) {
@@ -9295,7 +9353,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   disconnectedCallback() {
     this.clearMobileScheduleViewport?.({discardReturn:true});
     this.closeZoneFullscreen({focus:false});
-    this.failFullscreenStart(this._pendingFullscreenStart);
+    this.failFullscreenStart(this._zoneStart);
     this._detachRevision = (this._detachRevision ?? 0) + 1;
     document.removeEventListener('pointerdown',this._mapOutside);
     this.cancelMapSwitch();
@@ -9322,7 +9380,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this._sessionEndTimer = setTimeout(() => {
       this._sessionEndTimer = null;
       if (!this.isConnected || this.config.entity !== entity || this.busy || this.pendingStart || this.view.active) return;
-      if (this._pendingFullscreenStart) this.failFullscreenStart(this._pendingFullscreenStart);
+      if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
       this.requestedPlan = null; this.sessionObserved = false;
       this.clearCleaningEstimate();
       this.render();
@@ -9336,6 +9394,8 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     return view;
   }
   isReportedCleaning(view, entity = this.config.entity) {
+    if (this._hass?.connected===false) return false;
+    if (this.adapter.confirmsCleaning) return this.adapter.confirmsCleaning(this._hass,entity,this.registry);
     return this._hass?.connected!==false && view?.live===true
       && ['cleaning','paused'].includes(this._hass?.states?.[entity]?.state);
   }
@@ -9429,7 +9489,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     if (this.adapter.resetDraftOnContextChange && this.initialized
       && this.draftContext !== this.adapter.roomContext(this._hass,this.config.entity,this.registry)) {
       this.resetDraft(false); this.expanded.clear();
-      const start = this._pendingFullscreenStart;
+      const start = this._zoneStart;
       // Missing map telemetry may change room discovery during reconnect, but
       // must not discard the accepted zone plan while its context is inconclusive.
       if (!start || this.requestedPlan!==start.plan || !this.fullscreenStartContextMatches(start)) this.requestedPlan = null;
@@ -9582,7 +9642,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
   async start() {
     if (this._mapRequest) return;
     if (this._previewDialog || this.busy || this.view.active || !this.isConnected) return;
-    if (this._pendingFullscreenStart) this.failFullscreenStart(this._pendingFullscreenStart);
+    if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
     this.clearSessionEnd();
     this.clearCleaningEstimate();
     this.sessionObserved = false;
@@ -10138,9 +10198,10 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     return `<div class="modern-control">${scope === 'planning' ? '' : `<label class="field-label" for="${slider}">${label}</label>`}<div class="stepped-slider ${blocked ? 'disabled' : ''} ${field.alwaysWrite && !valid ? 'unset' : ''}"><div class="slider-ticks" aria-hidden="true">${options.map((_, i) => `<span class="slider-tick" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}"></span>`).join('')}</div><input id="${slider}" type="range" min="0" max="${options.length - 1}" step="1" value="${Math.max(0, index)}" aria-label="${h(name)}" aria-valuetext="${this.ht(valid ? value : unknown)}" ${attrs} data-focus="${focus}" ${blocked || options.length < 2 ? 'disabled' : ''}></div><div class="slider-options" style="--options:${options.length}">${options.map((option, i) => `<button ${attrs} data-option="${h(option)}" style="--stop:${options.length > 1 ? i / (options.length - 1) : 0}" data-focus="${focus}-${i}" aria-pressed="${value === option}" ${disabled ? 'disabled' : ''}>${this.ht(option)}</button>`).join('')}</div>${!valid ? `<span class="badge">${this.ht(unknown)}</span>` : ''}</div>`;
   }
   zoneStarted(dimensions, attempt = null) {
+    attempt ??=this.armFullscreenStart(false);
+    if (!attempt) return false;
     if (attempt?.settled) return false;
-    if (attempt && (attempt.invalidated || !this.fullscreenStartContextMatches(attempt)
-        || (this._zoneFullscreen?.start && this._zoneFullscreen.start!==attempt))) {
+    if (attempt.invalidated || this._zoneStart!==attempt || !this.isConnected || !this.fullscreenStartContextMatches(attempt)) {
       this.failFullscreenStart(attempt); return false;
     }
     if (attempt) attempt.settled=true;
@@ -10150,21 +10211,23 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const fullscreenWaiting = this.acceptFullscreenStart(attempt);
     this.zoneView = fullscreenWaiting; this.zoneDraft = fullscreenWaiting ? this.zonePlanner().snapshot() : null;
     this.requestedPlan = valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null; this.message = ''; this.error = false;
-    if (attempt) { attempt.accepted=true; attempt.plan=this.requestedPlan; }
+    attempt.accepted=true; attempt.plan=this.requestedPlan;
     this.clearPendingStart();
-    if (attempt) this.beginFullscreenStartConfirmation(attempt);
-    if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
-      this.pendingStart = true;
-      if (!attempt) this._startTimer = setTimeout(() => {
-        this.pendingStart = false;
-        if (!this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry).live) {
-          this.error = true;
-          this.message = 'The start was sent, but the robot has not reported an active session. Check its status before trying again.';
-        }
-        this.update();
-      }, 30000);
-    }
+    this.beginFullscreenStartConfirmation(attempt);
+    if (!this.isReportedCleaning(this.adapter.cleaningView(this._hass,this.config.entity,false,this.registry))) this.pendingStart=true;
     this.update();
+    return true;
+  }
+  zoneStartFailed(error, attempt) {
+    if (!attempt) return false;
+    const current = attempt && this._zoneStart===attempt && !attempt.invalidated
+      && this.isConnected && this.fullscreenStartContextMatches(attempt);
+    this.failFullscreenStart(attempt);
+    if (!current) return false;
+    this.error=true;
+    this.message=uiMessage('{error} No automatic retry will be made.',{error});
+    this.update();
+    return true;
   }
   get supportsZone() { return this.adapter.supportsZoneDevice(this.registry, this.devices, this.config.entity, this._hass); }
   get zoneCamera() { return this.adapter.zoneCameraEntity ? this.adapter.zoneCameraEntity(this.registry,this.config.entity) : this.model.cameraEntity; }

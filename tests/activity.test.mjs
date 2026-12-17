@@ -4,6 +4,49 @@ import { activityStatus, dockBusy, cleaningView, sendRoomDraft, discover, normal
 import { batchFixture } from './fixture.mjs';
 import { spotScrubAdapter } from '../src/adapters/spot-scrub.js';
 
+test('Spot start confirmation uses positive cleaning telemetry, not an active display', () => {
+  const f=batchFixture(),vacuum=f.hass.states[f.entity];
+  for(const state of ['cleaning','paused']) {
+    vacuum.state=state;
+    assert.equal(spotScrubAdapter.confirmsCleaning(f.hass,f.entity,f.registry),true,state);
+  }
+  for(const state of ['idle','docked','returning','error','unknown','unavailable']) {
+    vacuum.state=state;vacuum.attributes.full_clean_action='MOPPING';
+    assert.equal(spotScrubAdapter.confirmsCleaning(f.hass,f.entity,f.registry),false,state);
+  }
+  vacuum.state='cleaning';f.hass.connected=false;
+  assert.equal(spotScrubAdapter.confirmsCleaning(f.hass,f.entity,f.registry),false,'disconnected');
+  f.hass.connected=true;vacuum.attributes.restored=true;
+  assert.equal(spotScrubAdapter.confirmsCleaning(f.hass,f.entity,f.registry),false,'restored');
+  assert.equal(spotScrubAdapter.confirmsCleaning(f.hass,'vacuum.missing',f.registry),false);
+});
+
+test('Spot completion requires explicit ready resting telemetry after a tracked return', () => {
+  const f=batchFixture(),vacuum=f.hass.states[f.entity];
+  for(const state of ['idle','docked']) for(const dock of ['IDLE','DRYING_MOP']) {
+    vacuum.state=state;Object.assign(vacuum.attributes,{ready_to_start:true,dock_state:dock,full_clean_action:'MOPPING'});
+    assert.equal(spotScrubAdapter.completedCleaning(f.hass,f.entity,f.registry),true,`${state}/${dock}`);
+    for(const ready of [false,undefined,'true',1]) {
+      vacuum.attributes.ready_to_start=ready;
+      assert.equal(spotScrubAdapter.completedCleaning(f.hass,f.entity,f.registry),false,`${state}/${dock}/${ready}`);
+    }
+  }
+  vacuum.attributes.ready_to_start=true;
+  for(const state of ['cleaning','paused','returning','error','unknown','unavailable']) {
+    vacuum.state=state;
+    assert.equal(spotScrubAdapter.completedCleaning(f.hass,f.entity,f.registry),false,state);
+  }
+  vacuum.state='docked';
+  for(const dock of ['WASHING_MOP','COLLECTING_DUST']) {
+    vacuum.attributes.dock_state=dock;
+    assert.equal(spotScrubAdapter.completedCleaning(f.hass,f.entity,f.registry),false,dock);
+  }
+  vacuum.attributes.dock_state='IDLE';f.hass.connected=false;
+  assert.equal(spotScrubAdapter.completedCleaning(f.hass,f.entity,f.registry),false,'disconnected');
+  f.hass.connected=true;vacuum.attributes.restored=true;
+  assert.equal(spotScrubAdapter.completedCleaning(f.hass,f.entity,f.registry),false,'restored');
+});
+
 test('map switching is a header notice while actual activity and start rejection remain authoritative',async()=>{
   const f=batchFixture(),vacuum=f.hass.states[f.entity];
   Object.assign(vacuum.attributes,{ready_to_start:false,start_block_reason:'map_switching',dock_state:'IDLE'});

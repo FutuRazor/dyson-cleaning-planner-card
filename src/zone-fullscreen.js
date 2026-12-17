@@ -157,7 +157,8 @@ export const zoneFullscreenCardMethods = {
     return value == null || ['', 'unknown', 'unavailable'].includes(String(value)) ? null : String(value);
   },
   fullscreenStartContextMatches(start) {
-    if (!start || start.config!==this.config || start.entity!==this.config.entity || start.adapter!==this.adapter.id) return false;
+    if (!start || start.config!==this.config || start.entity!==this.config.entity || start.adapter!==this.adapter.id
+        || start.detach!==(this._detachRevision ?? 0)) return false;
     const mapId = this.fullscreenStartMapId();
     return start.mapId===null || mapId===null || start.mapId===mapId;
   },
@@ -170,13 +171,16 @@ export const zoneFullscreenCardMethods = {
     if (this.message===warning.message) { this.message=''; this.error=false; }
     this._fullscreenStartWarning=null;
   },
-  armFullscreenStart() {
-    const full = this._zoneFullscreen;
-    if (full?.mode!=='zone' || full.start) return;
-    full.failed = false;
-    full.start = {full,config:this.config,entity:this.config.entity,adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),accepted:false,confirmed:false};
-    full.zone.setFullscreenPending(true);
-    return full.start;
+  armFullscreenStart(allowFullscreen = true) {
+    const full = allowFullscreen && this._zoneFullscreen?.mode==='zone' ? this._zoneFullscreen : null;
+    if (full?.start) return;
+    if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
+    this.clearSessionEnd(); this.clearCleaningEstimate(); this.sessionObserved=false;
+    // Normal, saved and fullscreen Zone commands share the same request owner.
+    const start=this._zoneStart={full,editor:this.zonePlanner(),config:this.config,entity:this.config.entity,
+      adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),detach:this._detachRevision ?? 0,accepted:false,confirmed:false};
+    if (full) { full.failed=false; full.start=start; full.zone.setFullscreenPending(true); }
+    return start;
   },
   acceptFullscreenStart(start) {
     const full = this._zoneFullscreen;
@@ -230,7 +234,7 @@ export const zoneFullscreenCardMethods = {
     if (this._pendingFullscreenStart===start) this._pendingFullscreenStart=null;
   },
   reconcileFullscreenStartConfirmation(view) {
-    const start = this._pendingFullscreenStart;
+    const start = this._zoneStart;
     if (!start) return;
     if (!this.fullscreenStartContextMatches(start)) {
       const full = this._zoneFullscreen?.start===start ? this._zoneFullscreen : null;
@@ -240,6 +244,24 @@ export const zoneFullscreenCardMethods = {
     }
     const mapId = this.fullscreenStartMapId();
     const cleaning = this.isReportedCleaning(view);
+    const returning = view.returning===true || this._hass?.states?.[this.config.entity]?.state==='returning';
+    const observed = start.confirmed || start.activityObserved;
+    // Resuming actual cleaning ends the preceding return/station phase. An
+    // unrelated brief idle gap later in that job still needs the ordinary grace.
+    if (cleaning && this._hass?.states?.[this.config.entity]?.state==='cleaning') start.returnObserved=false;
+    else if (observed && returning) start.returnObserved=true;
+    if (start.accepted && observed && start.returnObserved && this.requestedPlan===start.plan
+        && this.adapter.completedCleaning?.(this._hass,this.config.entity,this.registry)) {
+      // A reported return followed by explicit completion ends attribution.
+      // The ordinary five-second grace still covers unexplained brief idle gaps.
+      this.failFullscreenStart(start); this.clearPendingStart(); this.clearSessionEnd();
+      this.clearCleaningEstimate(); this.sessionObserved=false;
+      return;
+    }
+    if (!start.accepted && start.confirmed && !view.active) {
+      this.failFullscreenStart(start);
+      return;
+    }
     if (cleaning) start.activityObserved=true;
     if (cleaning && (start.mapId===null || mapId===start.mapId)) {
       start.confirmed=true;
@@ -253,6 +275,10 @@ export const zoneFullscreenCardMethods = {
     this.clearFullscreenStartConfirmation(start); start.invalidated=true;
     if (ownsPending) this.clearPendingStart();
     this.retireFullscreenStartPlan(start);
+    if (this._zoneStart===start) {
+      this._zoneStart=null;
+      if (start.editor?.note==='Sending zone start …') start.editor.note='';
+    }
     // An old asynchronous preflight may finish after another attempt began.
     // Its cleanup must not release the newer editor lock or timer.
     if (full?.start!==start) return false;

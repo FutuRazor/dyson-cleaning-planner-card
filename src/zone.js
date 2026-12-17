@@ -820,11 +820,13 @@ class DysonPlannerZone extends HTMLElement {
     this.dispatchEvent(new CustomEvent('zone-starting',{detail:start,bubbles:true,composed:true}));
     try {
       await this.adapter.startZone(this.hass, this.zoneRequest());
-      if (this.isConnected) this.dispatchEvent(new CustomEvent('zone-started',{detail:{...dimensions,...start},bubbles:true,composed:true}));
+      if (start.complete) start.complete(dimensions);
+      else if (this.isConnected) this.dispatchEvent(new CustomEvent('zone-started',{detail:{...dimensions,...start},bubbles:true,composed:true}));
     } catch (error) {
-      if (this.isConnected) {
+      const current=start.reject ? start.reject(error) : true;
+      if (current && this.isConnected) {
         this.note = error.message || 'Zone start failed. Check the robot before retrying.';
-        this.dispatchEvent(new CustomEvent('zone-start-failed',{detail:start,bubbles:true,composed:true}));
+        if (!start.reject) this.dispatchEvent(new CustomEvent('zone-start-failed',{detail:start,bubbles:true,composed:true}));
       }
     } finally { this.sending = false; if (this.isConnected) { this.labels(); this.draw(); } }
   }

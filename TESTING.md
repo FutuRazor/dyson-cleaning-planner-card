@@ -1,5 +1,37 @@
 # Testing v1.12.0
 
+## Start lifecycle stability pass - 17 December 2026
+
+Both Dyson adapters expose positive session evidence separately from retained
+display states. Five new unit cases cover confirmation and explicit completion,
+including hass-dyson `FULL_CLEAN_CHARGING`, readiness vetoes, station processing,
+faults, connection loss and uncertain telemetry. The generic HA Rooms path keeps
+its standard connected cleaning/paused fallback.
+
+Normal, fullscreen and saved Zone starts now use a card-owned request token from
+dispatch through service completion. A captured callback remains valid when robot
+activity removes the editor, while latest-token, configuration, robot, adapter,
+known-map and detach checks reject obsolete success and failure results. Accepted
+normal starts share the existing owned 30-second timeout, exact-plan retirement
+and structured-warning cleanup. No payload, calibration or retry policy changes.
+
+The lifecycle browser suite first reproduced charging, detached callback, normal
+timeout and completed-return leaks against the previous bundle. New cases cover
+both adapters, service response before/after activity, normal/fullscreen/saved
+starts, stale outcomes, unknown-map recovery, unchanged dispatch payloads and
+exactly one action. Observed return followed by explicit adapter completion
+retires old Zone information immediately; a brief unexplained idle gap still uses
+the existing five-second grace. The same completion rule applies when cleaning
+was observed but map attribution remained inconclusive. The lack of upstream job
+IDs and concurrent same-context attribution limit remain accepted.
+
+Validation passed: `npm.cmd run check` with **453 unit tests**, rebuild and bundle
+smoke check; full start lifecycle, Live fullscreen, normal Zone, hass-dyson Zone,
+saved Zone, hass-dyson compatibility, room planning, session estimate and session
+height browser suites in Edge. Additional controls cover a stale saved-script
+rejection and resumed cleaning after a station visit. These are offline fixture
+checks, separate from maintainer desktop/iPhone acceptance.
+
 ## CodeRabbit browser assertions - 17 December 2026
 
 The independent test-maintenance group strengthens five existing browser suites:

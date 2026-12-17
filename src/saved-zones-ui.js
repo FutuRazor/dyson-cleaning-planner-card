@@ -175,7 +175,7 @@ export const savedZoneCardMethods = {
         this.savedZonesOpen=false;
         accepted=this.zoneStarted({widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100},attempt ?? null)!==false;
       }
-    }catch(error){if(current()){this.savedZoneError=error;this.error=true;}}
+    }catch(error){if(current() && (!attempt || (this._zoneStart===attempt && !attempt.invalidated))){this.savedZoneError=error;this.error=true;}}
     finally{
       if(attempt && !accepted)this.failFullscreenStart?.(attempt);
       if(this.savedZoneStarting===id){this.savedZoneStarting=null;if(this.isConnected)this.render();}

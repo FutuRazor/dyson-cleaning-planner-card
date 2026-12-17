@@ -33,6 +33,16 @@ is ready. Session status temporarily overrides the selected tab, as for Schedule
 once ready, the card returns to Zone. Starting a zone clean from this card still
 leaves the editor and opens the normal session view.
 
+Normal, fullscreen and saved Zone starts share card-owned response tracking.
+Replacing the editor while a command is in flight does not discard its result.
+Only the current robot, adapter, map context and card attachment may accept it;
+older responses cannot overwrite a newer request. An accepted start with no
+reported cleaning expires after 30 seconds, retires only its own requested
+dimensions and leaves a warning that is withdrawn on a later genuine session.
+Timely confirmation retains the requested dimensions. After observed return
+travel, explicit adapter completion retires the old Zone information before a
+new independent clean; ambiguous brief idle transitions keep the existing grace.
+
 ### Fullscreen zone planning
 
 In **Modern**, press the fullscreen icon near the upper right of the floor-plan
