@@ -1,5 +1,19 @@
 # Testing v1.12.0
 
+## Independent HA room test sentinel - 17 December 2026
+
+The full HA room-schedule browser suite exposed an obsolete visibility wait on
+the empty `.session` information strip after simulated external dispatch in
+Modern Mobile. That strip is deliberately hidden; a readonly interception with
+the unchanged `7b9840f` bundle reproduced the same timeout before this pass.
+
+The test now waits for visible cleaning controls and asserts actual cleaning
+state, active session rendering and no invented local requested plan. It also
+requires the empty strip to remain hidden and retains the single-action check.
+The complete `ha-room-schedules-browser` suite passes in Modern/Classic at
+320/900 px. This is a test-only correction; application behavior, payloads,
+release version and generated bundle are unchanged by this group.
+
 ## Schedule scroll-owner stability pass - 17 December 2026
 
 `tests/schedule-owner-browser.mjs` creates unsupported HA automation

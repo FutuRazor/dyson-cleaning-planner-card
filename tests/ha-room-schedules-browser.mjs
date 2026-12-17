@@ -88,7 +88,11 @@ try{
       // Simulate HA dispatching the persisted room action. This does not execute
       // HA's time/Jinja engine; actual timed execution remains a live check.
       await page.evaluate(async id=>{const action=demo.automations.get(id).actions[1],parts=action.action.split('.');await demo.hass.callService(parts[0],parts[1],action.data);},id);
-      await card.locator('.session').waitFor();
+      await card.locator('.session-footer').waitFor();
+      assert.deepEqual(await card.evaluate(c=>({view:c._paintedView,state:c._hass.states[c.config.entity]?.state,
+        active:c.adapter.cleaningView(c._hass,c.config.entity,false,c.registry).active,plan:c.requestedPlan})),
+      {view:'session',state:'cleaning',active:true,plan:null},'external HA dispatch enters cleaning without inventing a local requested plan');
+      assert.equal(await card.locator('.session').isVisible(),false,'Modern Mobile hides the empty external-session information strip');
       assert.equal(await page.evaluate(()=>demo.calls.filter(call=>call.service==='start_rooms_with_settings').length),1);
       await page.evaluate(()=>{demo.setScenario('ready');demo.card.clearPendingStart();demo.card.clearSessionEnd();demo.card.sessionObserved=false;demo.card.update();});
       await card.locator('[data-action="schedules"]').click();await row.waitFor();
