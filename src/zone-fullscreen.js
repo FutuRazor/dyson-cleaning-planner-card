@@ -153,7 +153,7 @@ export const zoneFullscreenCardMethods = {
     return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.mapId(this._hass,this.config.entity,this.registry),this.mapRotation]);
   },
   fullscreenStartMapId() {
-    const value = this.adapter.mapId(this._hass,this.config.entity,this.registry);
+    const value = this.adapter.mapId?.(this._hass,this.config.entity,this.registry);
     return value == null || ['', 'unknown', 'unavailable'].includes(String(value)) ? null : String(value);
   },
   fullscreenStartContextMatches(start) {
@@ -175,6 +175,7 @@ export const zoneFullscreenCardMethods = {
     const full = allowFullscreen && this._zoneFullscreen?.mode==='zone' ? this._zoneFullscreen : null;
     if (full?.start) return;
     if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
+    this.retireRoomPlan();
     this.clearSessionEnd(); this.clearCleaningEstimate(); this.sessionObserved=false;
     // Normal, saved and fullscreen Zone commands share the same request owner.
     const start=this._zoneStart={full,editor:this.zonePlanner(),config:this.config,entity:this.config.entity,
@@ -250,14 +251,7 @@ export const zoneFullscreenCardMethods = {
       if (full) full.failed=false;
       return;
     }
-    const returning = view.returning===true || this._hass?.states?.[this.config.entity]?.state==='returning';
-    const observed = start.confirmed || start.activityObserved;
-    // Resuming actual cleaning ends the preceding return/station phase. An
-    // unrelated brief idle gap later in that job still needs the ordinary grace.
-    if (cleaning && this._hass?.states?.[this.config.entity]?.state==='cleaning') start.returnObserved=false;
-    else if (observed && returning) start.returnObserved=true;
-    if (start.accepted && observed && start.returnObserved && this.requestedPlan===start.plan
-        && this.adapter.completedCleaning?.(this._hass,this.config.entity,this.registry)) {
+    if (this.observeLocalPlanCompletion(start,view)) {
       // A reported return followed by explicit completion ends attribution.
       // The ordinary five-second grace still covers unexplained brief idle gaps.
       this.failFullscreenStart(start); this.clearPendingStart(); this.clearSessionEnd();
@@ -268,7 +262,6 @@ export const zoneFullscreenCardMethods = {
       this.failFullscreenStart(start);
       return;
     }
-    if (cleaning) start.activityObserved=true;
     if (cleaning && (start.mapId===null || mapId===start.mapId)) {
       start.confirmed=true;
       this.clearFullscreenStartConfirmation(start);

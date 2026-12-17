@@ -8504,7 +8504,7 @@ const zoneFullscreenCardMethods = {
     return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.mapId(this._hass,this.config.entity,this.registry),this.mapRotation]);
   },
   fullscreenStartMapId() {
-    const value = this.adapter.mapId(this._hass,this.config.entity,this.registry);
+    const value = this.adapter.mapId?.(this._hass,this.config.entity,this.registry);
     return value == null || ['', 'unknown', 'unavailable'].includes(String(value)) ? null : String(value);
   },
   fullscreenStartContextMatches(start) {
@@ -8526,6 +8526,7 @@ const zoneFullscreenCardMethods = {
     const full = allowFullscreen && this._zoneFullscreen?.mode==='zone' ? this._zoneFullscreen : null;
     if (full?.start) return;
     if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
+    this.retireRoomPlan();
     this.clearSessionEnd(); this.clearCleaningEstimate(); this.sessionObserved=false;
     // Normal, saved and fullscreen Zone commands share the same request owner.
     const start=this._zoneStart={full,editor:this.zonePlanner(),config:this.config,entity:this.config.entity,
@@ -8601,14 +8602,7 @@ const zoneFullscreenCardMethods = {
       if (full) full.failed=false;
       return;
     }
-    const returning = view.returning===true || this._hass?.states?.[this.config.entity]?.state==='returning';
-    const observed = start.confirmed || start.activityObserved;
-    // Resuming actual cleaning ends the preceding return/station phase. An
-    // unrelated brief idle gap later in that job still needs the ordinary grace.
-    if (cleaning && this._hass?.states?.[this.config.entity]?.state==='cleaning') start.returnObserved=false;
-    else if (observed && returning) start.returnObserved=true;
-    if (start.accepted && observed && start.returnObserved && this.requestedPlan===start.plan
-        && this.adapter.completedCleaning?.(this._hass,this.config.entity,this.registry)) {
+    if (this.observeLocalPlanCompletion(start,view)) {
       // A reported return followed by explicit completion ends attribution.
       // The ordinary five-second grace still covers unexplained brief idle gaps.
       this.failFullscreenStart(start); this.clearPendingStart(); this.clearSessionEnd();
@@ -8619,7 +8613,6 @@ const zoneFullscreenCardMethods = {
       this.failFullscreenStart(start);
       return;
     }
-    if (cleaning) start.activityObserved=true;
     if (cleaning && (start.mapId===null || mapId===start.mapId)) {
       start.confirmed=true;
       this.clearFullscreenStartConfirmation(start);
@@ -9339,6 +9332,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     }
     this.closeZoneFullscreen({focus:false});
     this.failFullscreenStart(this._zoneStart);
+    this.retireRoomPlan();
     this._fullscreenStartWarning=null;
     this.clearMobileScheduleViewport?.({discardReturn:true});
     if (this.config?.entity !== config.entity || (this.config?.integration ?? 'auto') !== (config.integration ?? 'auto')) {
@@ -9387,6 +9381,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.clearMobileScheduleViewport?.({discardReturn:true});
     this.closeZoneFullscreen({focus:false});
     this.failFullscreenStart(this._zoneStart);
+    this.clearRoomStart();
     this._detachRevision = (this._detachRevision ?? 0) + 1;
     document.removeEventListener('pointerdown',this._mapOutside);
     this.cancelMapSwitch();
@@ -9414,6 +9409,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       this._sessionEndTimer = null;
       if (!this.isConnected || this.config.entity !== entity || this.busy || this.pendingStart || this.view.active) return;
       if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
+      this.clearRoomStart();
       this.requestedPlan = null; this.sessionObserved = false;
       this.clearCleaningEstimate();
       this.render();
@@ -9431,6 +9427,38 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     if (this.adapter.confirmsCleaning) return this.adapter.confirmsCleaning(this._hass,entity,this.registry);
     return this._hass?.connected!==false && view?.live===true
       && ['cleaning','paused'].includes(this._hass?.states?.[entity]?.state);
+  }
+  observeLocalPlanCompletion(start, view) {
+    const cleaning = this.isReportedCleaning(view);
+    const observed = start.confirmed || start.activityObserved;
+    const returning = view.returning===true || this._hass?.states?.[this.config.entity]?.state==='returning';
+    // A resumed clean ends the preceding return/station phase. Unexplained
+    // brief idle gaps still use the ordinary five-second grace.
+    if (cleaning && this._hass?.states?.[this.config.entity]?.state==='cleaning') start.returnObserved=false;
+    else if (observed && returning) start.returnObserved=true;
+    if (cleaning) start.activityObserved=true;
+    return !!(start.accepted && observed && start.returnObserved && this.requestedPlan===start.plan
+      && this.adapter.completedCleaning?.(this._hass,this.config.entity,this.registry));
+  }
+  clearRoomStart(start = this._roomStart) {
+    if (!start) return;
+    start.invalidated=true;
+    if (this._roomStart===start) this._roomStart=null;
+  }
+  retireRoomPlan(start = this._roomStart) {
+    if (!start) return;
+    const owned = this._roomStart===start && this.requestedPlan===start.plan;
+    this.clearRoomStart(start);
+    if (!owned) return;
+    this.requestedPlan=null; this.clearPendingStart(); this.clearSessionEnd();
+    this.clearCleaningEstimate(); this.sessionObserved=false;
+    if (this.message===start.progress) this.message='';
+  }
+  reconcileRoomStart(view) {
+    const start = this._roomStart;
+    if (!start) return;
+    if (this.requestedPlan!==start.plan || !this.fullscreenStartContextMatches(start)
+        || this.observeLocalPlanCompletion(start,view)) this.retireRoomPlan(start);
   }
   get showSessionMap() { return this.config?.show_camera && this.adapter.supportsSessionMap !== false; }
   getCardSize() { return this.view.active ? (this.showSessionMap ? 9 : 5) : 3 + (this.model?.rooms.length ?? 3); }
@@ -9521,6 +9549,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     this.model = this.getModel();
     if (this.adapter.resetDraftOnContextChange && this.initialized
       && this.draftContext !== this.adapter.roomContext(this._hass,this.config.entity,this.registry)) {
+      this.retireRoomPlan();
       this.resetDraft(false); this.expanded.clear();
       const start = this._zoneStart;
       // Missing map telemetry may change room discovery during reconnect, but
@@ -9538,6 +9567,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     });
     const reported = this.adapter.cleaningView(this._hass, this.config.entity, false, this.registry);
     this.reconcileFullscreenStartConfirmation(reported);
+    this.reconcileRoomStart(reported);
     this.retireFullscreenStartWarning(reported);
     if (reported.active || this.busy || this.pendingStart
         || (this._cleaningEstimate && this.adapter.estimateTelemetry?.(this._hass,this.config.entity)?.holdForDock)) this.clearSessionEnd();
@@ -9656,7 +9686,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
       const zone = this.zonePlanner();
       if (zone?.sending) return;
       if (zone) this.zoneDraft = zone.snapshot();
-      this.zoneView = el.dataset.action === 'zones'; this.schedulesView = el.dataset.action === 'schedules'; this.requestedPlan = null; this.render(); return;
+      this.zoneView = el.dataset.action === 'zones'; this.schedulesView = el.dataset.action === 'schedules'; this.retireRoomPlan(); this.requestedPlan = null; this.render(); return;
     }
     if (el.dataset.control) { this.control(el.dataset.control); return; }
     if (this.view.active) return;
@@ -9676,12 +9706,14 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     if (this._mapRequest) return;
     if (this._previewDialog || this.busy || this.view.active || !this.isConnected) return;
     if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
+    this.retireRoomPlan();
     this.clearSessionEnd();
     this.clearCleaningEstimate();
     this.sessionObserved = false;
     this.busy = true; this.error = false;
     const config = this.config, context = this.draftContext;
     const detachRevision = this._detachRevision ?? 0;
+    let request;
     try {
       if (this.registryError) throw new UiError(this.registryError);
       const model = this.getModel();
@@ -9695,43 +9727,51 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
         const room = model.rooms.find(candidate => roomKey(candidate) === entity);
         return { entity_id: room?.entity, room_id: room?.roomId, name: room?.name ?? entity };
       }) };
-      this.message = this.adapter.roomStartMessage ?? 'Start clean'; this.render();
+      request=this._roomStart={config,entity:config.entity,adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),
+        detach:detachRevision,plan:this.requestedPlan,accepted:false,progress:this.adapter.roomStartMessage ?? 'Start clean'};
+      this.message = request.progress; this.render();
       const plan = await this.adapter.sendRoomDraft({ hass: this._hass, model, config, selected: submitted.selected, draft: submitted.settings,
         planningDraft:submitted.planning, start: true, context, registry:this.registry,
         getCurrent:() => ({ hass:this._hass, registry:this.registry, config:this.config,
-          active:this.isConnected && !this._previewDialog && (this._detachRevision ?? 0) === detachRevision }) });
-      if (this.config !== config || !this.isConnected) return;
+          active:this.isConnected && !this._previewDialog && (this._detachRevision ?? 0) === detachRevision
+            && this._roomStart===request && !request.invalidated }) });
+      if (this.config !== config || !this.isConnected || this._roomStart!==request || request.invalidated
+          || this.requestedPlan!==request.plan) return;
       if (context !== this.adapter.roomContext(this._hass, config.entity, this.registry)) {
         // The command may already be accepted; clear only its stale presentation.
-        this.message = '';
-        this.clearPendingStart(); this.clearSessionEnd();
-        this.requestedPlan = null; this.sessionObserved = false;
+        this.retireRoomPlan(request);
         return;
       }
       this._submittedReadback = this.captureSubmittedReadback(model, submitted);
       this.settingDraft = {}; this.planningDraft = {};
-      this.requestedPlan = plan;
-      this.beginCleaningEstimate(estimateMinutes);
-      this.sessionObserved ||= this.isReportedCleaning(this.adapter.cleaningView(this._hass, config.entity, false, this.registry),config.entity);
-      if (!this.sessionObserved) {
+      this.requestedPlan = request.plan = plan; request.accepted=true;
+      const reported = this.adapter.cleaningView(this._hass,config.entity,false,this.registry);
+      this.reconcileRoomStart(reported);
+      if (this._roomStart===request) this.beginCleaningEstimate(estimateMinutes);
+      if (this._roomStart===request) this.sessionObserved ||= this.isReportedCleaning(reported,config.entity);
+      if (this._roomStart===request && !this.sessionObserved) {
         this.pendingStart = true;
         this._startTimer = setTimeout(() => {
+          if (this._roomStart!==request || this.requestedPlan!==request.plan) return;
           this.pendingStart = false;
           if (!this.sessionObserved && !this.isReportedCleaning(this.adapter.cleaningView(this._hass, config.entity, false, this.registry),config.entity)) {
-            this.requestedPlan = null; this.clearCleaningEstimate(); this.error = true;
+            this.retireRoomPlan(request); this.error = true;
             this.message = 'The start was sent, but the robot has not reported an active session. Check its status before trying again.';
           }
           this.update();
         }, 30000);
       }
-      this.message = '';
+      if (this.message===request.progress) this.message = '';
       this.dirty = true;
       // Retain the submitted room order without warning about its own readback.
       this._draftSubmitted = true;
       this.baseline = this.liveSignature();
       this.reconcileSubmittedReadback();
     } catch (error) {
-      if (!this.adapter.cleaningView(this._hass, config.entity, false, this.registry).active) this.requestedPlan = null;
+      if (request && (this._roomStart!==request || request.invalidated)) return;
+      if (!this.adapter.cleaningView(this._hass, config.entity, false, this.registry).active) {
+        if (request) this.retireRoomPlan(request); else this.requestedPlan = null;
+      } else this.clearRoomStart(request);
       this.error = true;
       if (this.config === config) this.message = uiMessage('{error} No automatic retry will be made.', { error });
     } finally { this.busy = false; this.render(); }

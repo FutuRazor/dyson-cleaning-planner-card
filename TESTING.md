@@ -1,5 +1,40 @@
 # Testing v1.12.0
 
+## Room request completion - 17 December 2026
+
+Both Dyson adapters reproduced room chips from a locally accepted, confirmed
+request appearing on an external run one second after return and explicit
+completion. Spot+Scrub also retained that request's in-memory and stored
+countdown. The six-second controls passed on the previous bundle, confirming
+that the ordinary five-second session grace caused the attribution leak.
+
+Room and Zone requests share the observed-return and adapter-completion rule.
+A lightweight room owner follows the provisional and accepted plan identities;
+positive completion retires only its exact current plan and associated estimate.
+It does not own unrelated feedback. Actual resumed cleaning resets the preceding
+return observation. Unexplained brief idle gaps retain their existing grace;
+pauses, charging, station work, connection loss and uncertain robot states are
+not new completion evidence. HA Rooms has no synthetic completion hook.
+
+`tests/room-session-lifecycle-browser.mjs` exercises real local room starts with
+both Dyson adapters, one/six-second external follow-ups, brief idle recovery,
+return/station/resume, pause/disconnection/unknown telemetry, newer requests,
+unrelated errors and hass-dyson in-job charging. It also checks HA Rooms' unchanged
+five-second fallback, return/completion before the service response, and a
+hass-dyson map round trip during the settings write preceding Start. The existing
+adapter preflight callback now also requires the exact unretired room owner.
+Spot cases verify room chips, in-memory estimates and the original seeded
+session-storage keys together. Every local Start checks the actual initiating
+command count, with no additional command from lifecycle telemetry. All fixtures
+and commands are offline, with Clock installed before navigation.
+
+Validation passed: `npm.cmd run check` with **458 unit tests**, rebuild and
+bundle smoke check; all **19** room lifecycle cases and the complete start
+lifecycle suite in Edge. Existing room planning, HA Rooms, session estimates,
+disconnect/reload, room badges and session height suites also pass. The shared
+map-context lookup tolerates mapless room-only adapters. No release version,
+layout, height/scroll policy or service payload was changed.
+
 ## Saved-Zone dispatch phases - 17 December 2026
 
 Controlled script-config reads reproduced stale `script.turn_on` and native Zone

@@ -2,6 +2,7 @@
 
 ## v1.12.0
 
+- Retire a locally accepted room request and its stored countdown after an observed return followed by explicit adapter completion, before a quick external follow-up can inherit its room chips. Reuse the Zone completion rule, retain the five-second tolerance for unexplained idle gaps, and preserve station/charging/paused continuity and HA Rooms behavior.
 - Keep invalidated saved-Zone preflights withdrawn even after their map or robot state recovers. Separate strict checks before dispatch from ownership of an already sent result, preserving accepted dimensions and genuine errors through temporary map/connection loss without retries or premature fullscreen confirmation.
 - Share card-owned response, deadline and feedback ownership across normal, fullscreen and saved Zone starts, including editor replacement. Respect adapter-confirmed hass-dyson mid-job charging and explicit return/completion boundaries; preserve brief idle continuity while retiring ended Zone metadata before a later external run. Keep command payloads and retry behavior unchanged.
 - Preserve schedule scroll position through telemetry, toggles, dialogs and layout handovers using the actual list, diagnostic-section or manual scroll owner. Keep one active listener and use the same scrollport for menu clipping, with the existing natural-Mobile dashboard and gesture handling.
