@@ -5960,7 +5960,7 @@ function haSavedZoneReady(hass,plan,registry=[]) {
     && hass.services?.dyson_spot_scrub?.clean_zone && hass.services?.script?.turn_on);
 }
 
-async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=>true,getHass=()=>hass) {
+async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=>true,getHass=()=>hass,onDispatch=()=>{}) {
   return withHaZoneWrite(hass,'script:'+id,async()=>{
     if(hass?.user?.is_admin!==true || hass.connected===false || typeof hass.callApi!=='function') {
       throw new UiError('Administrator access is required to manage saved zones.');
@@ -5982,6 +5982,9 @@ async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=>true,g
         || entry?.state!=='off' || !haSavedZoneReady(live,existing,registry) || !current()) {
         throw new UiError('This action is not available for the current robot state.');
       }
+      // Mark the handoff synchronously: callService can publish activity before
+      // its promise resolves. Dispatch is not acceptance or robot confirmation.
+      onDispatch();
       return live.callService('script','turn_on',{entity_id:entry.entity});
     }
     if(kind==='delete')return hass.callApi('DELETE',`config/script/config/${id}`);
@@ -6470,17 +6473,24 @@ const savedZoneCardMethods = {
     const plan=this.savedZoneById(id);
     if(!plan?.canStart || this.savedZoneStarting || this.savedZoneLoading || this.scheduleSending || this.view.active || this._mapRequest)return;
     const config=this.config,context=this.savedZoneState().context,detach=this._detachRevision;
-    const current=()=>this.isConnected && this.config===config && this._detachRevision===detach && this.haZoneScheduleWritable() && this.savedZoneState().context===context;
-    const attempt=this.armFullscreenStart?.();
+    const attempt=this.armFullscreenStart?.(true,{dispatched:false});
+    if(!attempt)return;
+    const ownsAttempt=()=>this.isConnected && this.config===config && this._detachRevision===detach
+      && this._zoneStart===attempt && !attempt.invalidated && this.fullscreenStartContextMatches(attempt);
+    const beforeDispatch=()=>ownsAttempt() && !attempt.dispatched && this.haZoneScheduleWritable() && this.savedZoneState().context===context;
+    const afterDispatch=()=>ownsAttempt() && attempt.dispatched;
     let accepted=false;
     this.savedZoneStarting=id;this.savedZoneError='';this.render();
     try{
-      await writeHaZoneScript(this._hass,{kind:'start',id,baseline:plan.raw},current,()=>this._hass);
-      if(current()){
+      await writeHaZoneScript(this._hass,{kind:'start',id,baseline:plan.raw},beforeDispatch,()=>this._hass,()=>{attempt.dispatched=true;});
+      if(afterDispatch()){
         this.savedZonesOpen=false;
-        accepted=this.zoneStarted({widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100},attempt ?? null)!==false;
+        accepted=this.zoneStarted({widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100},attempt)!==false;
       }
-    }catch(error){if(current() && (!attempt || (this._zoneStart===attempt && !attempt.invalidated))){this.savedZoneError=error;this.error=true;}}
+    }catch(error){if(attempt.dispatched ? afterDispatch() : beforeDispatch()){
+      this.savedZoneError=error;
+      if(attempt.dispatched)this.zoneStartFailed(error,attempt);else this.error=true;
+    }}
     finally{
       if(attempt && !accepted)this.failFullscreenStart?.(attempt);
       if(this.savedZoneStarting===id){this.savedZoneStarting=null;if(this.isConnected)this.render();}
@@ -8512,14 +8522,14 @@ const zoneFullscreenCardMethods = {
     if (this.message===warning.message) { this.message=''; this.error=false; }
     this._fullscreenStartWarning=null;
   },
-  armFullscreenStart(allowFullscreen = true) {
+  armFullscreenStart(allowFullscreen = true, {dispatched = true} = {}) {
     const full = allowFullscreen && this._zoneFullscreen?.mode==='zone' ? this._zoneFullscreen : null;
     if (full?.start) return;
     if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
     this.clearSessionEnd(); this.clearCleaningEstimate(); this.sessionObserved=false;
     // Normal, saved and fullscreen Zone commands share the same request owner.
     const start=this._zoneStart={full,editor:this.zonePlanner(),config:this.config,entity:this.config.entity,
-      adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),detach:this._detachRevision ?? 0,accepted:false,confirmed:false};
+      adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),detach:this._detachRevision ?? 0,dispatched,accepted:false,confirmed:false};
     if (full) { full.failed=false; full.start=start; full.zone.setFullscreenPending(true); }
     return start;
   },
@@ -8585,6 +8595,12 @@ const zoneFullscreenCardMethods = {
     }
     const mapId = this.fullscreenStartMapId();
     const cleaning = this.isReportedCleaning(view);
+    if (start.dispatched===false && cleaning) {
+      const full = this._zoneFullscreen?.start===start ? this._zoneFullscreen : null;
+      this.failFullscreenStart(start);
+      if (full) full.failed=false;
+      return;
+    }
     const returning = view.returning===true || this._hass?.states?.[this.config.entity]?.state==='returning';
     const observed = start.confirmed || start.activityObserved;
     // Resuming actual cleaning ends the preceding return/station phase. An
@@ -8634,10 +8650,10 @@ const zoneFullscreenCardMethods = {
     // treating its error/returning presentation as a confirmed new clean.
     const cleaning = this.isReportedCleaning(view);
     if (full.start) {
-      if (!this.fullscreenStartContextMatches(full.start)) {
+      if (!this.fullscreenStartContextMatches(full.start) || (full.start.dispatched===false && cleaning)) {
         this.failFullscreenStart(full.start); this.clearPendingStart();
         if (full.zone.note==='Sending zone start …') full.zone.note='';
-        // A definite context change makes subsequent activity an external run.
+        // A definite context change or activity before dispatch belongs elsewhere.
         full.failed=false;
         return;
       }

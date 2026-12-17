@@ -171,14 +171,14 @@ export const zoneFullscreenCardMethods = {
     if (this.message===warning.message) { this.message=''; this.error=false; }
     this._fullscreenStartWarning=null;
   },
-  armFullscreenStart(allowFullscreen = true) {
+  armFullscreenStart(allowFullscreen = true, {dispatched = true} = {}) {
     const full = allowFullscreen && this._zoneFullscreen?.mode==='zone' ? this._zoneFullscreen : null;
     if (full?.start) return;
     if (this._zoneStart) this.failFullscreenStart(this._zoneStart);
     this.clearSessionEnd(); this.clearCleaningEstimate(); this.sessionObserved=false;
     // Normal, saved and fullscreen Zone commands share the same request owner.
     const start=this._zoneStart={full,editor:this.zonePlanner(),config:this.config,entity:this.config.entity,
-      adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),detach:this._detachRevision ?? 0,accepted:false,confirmed:false};
+      adapter:this.adapter.id,mapId:this.fullscreenStartMapId(),detach:this._detachRevision ?? 0,dispatched,accepted:false,confirmed:false};
     if (full) { full.failed=false; full.start=start; full.zone.setFullscreenPending(true); }
     return start;
   },
@@ -244,6 +244,12 @@ export const zoneFullscreenCardMethods = {
     }
     const mapId = this.fullscreenStartMapId();
     const cleaning = this.isReportedCleaning(view);
+    if (start.dispatched===false && cleaning) {
+      const full = this._zoneFullscreen?.start===start ? this._zoneFullscreen : null;
+      this.failFullscreenStart(start);
+      if (full) full.failed=false;
+      return;
+    }
     const returning = view.returning===true || this._hass?.states?.[this.config.entity]?.state==='returning';
     const observed = start.confirmed || start.activityObserved;
     // Resuming actual cleaning ends the preceding return/station phase. An
@@ -293,10 +299,10 @@ export const zoneFullscreenCardMethods = {
     // treating its error/returning presentation as a confirmed new clean.
     const cleaning = this.isReportedCleaning(view);
     if (full.start) {
-      if (!this.fullscreenStartContextMatches(full.start)) {
+      if (!this.fullscreenStartContextMatches(full.start) || (full.start.dispatched===false && cleaning)) {
         this.failFullscreenStart(full.start); this.clearPendingStart();
         if (full.zone.note==='Sending zone start …') full.zone.note='';
-        // A definite context change makes subsequent activity an external run.
+        // A definite context change or activity before dispatch belongs elsewhere.
         full.failed=false;
         return;
       }

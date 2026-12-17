@@ -174,6 +174,54 @@ try {
     Object.assign(vacuum.attributes,{raw_state:'FULL_CLEAN_CHARGING',ready_to_start:false,dock_state:'IDLE',full_clean_action:'NONE'});
     demo.card.hass={...demo.hass};
   });
+  const savedPhaseActions=page=>page.evaluate(()=>demo.calls.filter(call=>
+    (call.domain==='script'&&call.service==='turn_on')||['clean_zone','start_target_clean'].includes(call.service)));
+  const assertSavedPhaseActions=async page=>{
+    const actions=await savedPhaseActions(page),expected=await page.evaluate(()=>{
+      const action=demo.scripts.get(lifecycleScriptId).sequence[1],[domain,service]=action.action.split('.');
+      return [{domain:'script',service:'turn_on',data:{entity_id:`script.${lifecycleScriptId}`}},
+        {domain,service,data:action.data}];
+    });
+    assert.deepEqual(actions,expected,'one saved-script invocation issues one unchanged native Zone payload');
+  };
+  const gateSavedAcknowledgement=async(context,reject=false)=>{
+    const {page}=context;
+    await page.evaluate(reject=>{
+      window.savedPhaseAttempt=demo.card._zoneStart;
+      const call=demo.hass.callService;
+      const wrapper=async(domain,service,data,...args)=>{
+        if(domain==='script'&&service==='turn_on') {
+          demo.calls.push({domain,service,data:structuredClone(data)});
+          const action=demo.scripts.get(lifecycleScriptId).sequence[1],[nativeDomain,nativeService]=action.action.split('.');
+          demo.calls.push({domain:nativeDomain,service:nativeService,data:structuredClone(action.data)});
+          // A real robot can publish activity synchronously with dispatch, before
+          // the script service's transport promise resolves to the card.
+          demo.setScenario('vacuuming','zone');
+          await new Promise(resolve=>{window.releaseSavedPhaseAck=resolve;});
+          if(reject)throw new Error('Rejected saved phase acknowledgement');
+          return;
+        }
+        return call(domain,service,data,...args);
+      };
+      demo.hass.callService=wrapper;demo.card._hass.callService=wrapper;
+    },reject);
+    await page.evaluate(()=>releaseLifecycleRead());
+    await page.waitForFunction(()=>typeof releaseSavedPhaseAck==='function');
+  };
+  const perturbSavedTelemetry=(page,kind)=>page.evaluate(kind=>{
+    window.savedPhaseTelemetry={connected:demo.hass.connected,map:demo.adapter==='hass_dyson'
+      ? structuredClone(demo.hass.states[demo.mapSensor]) : demo.hass.states[demo.entity].attributes.map_id};
+    if(kind==='offline')demo.hass.connected=false;
+    else if(demo.adapter==='hass_dyson')demo.hass.states[demo.mapSensor]={state:'unavailable',attributes:{}};
+    else delete demo.hass.states[demo.entity].attributes.map_id;
+    demo.card.hass={...demo.hass};
+  },kind);
+  const restoreSavedTelemetry=page=>page.evaluate(()=>{
+    demo.hass.connected=savedPhaseTelemetry.connected;
+    if(demo.adapter==='hass_dyson')demo.hass.states[demo.mapSensor]=savedPhaseTelemetry.map;
+    else demo.hass.states[demo.entity].attributes.map_id=savedPhaseTelemetry.map;
+    demo.card.hass={...demo.hass};
+  });
 
   for(const invalidation of ['disconnect','map']) await run(`stale saved-zone preflight: ${invalidation}`,async context=>{
     const {page,zone,card}=context;
@@ -311,6 +359,92 @@ try {
   }
 
   for(const adapter of ['dyson_spot_scrub','hass_dyson']) {
+    for(const invalidation of ['different map','map round trip','external activity round trip','newer owner'])await run(`saved preflight phase: ${invalidation} cannot revive dispatch (${adapter})`,async context=>{
+      const {page,card}=context;
+      await createSavedZone(context);
+      await page.evaluate(invalidation=>{
+        window.retiredSavedPhaseAttempt=demo.card._zoneStart;
+        if(invalidation==='newer owner') {
+          demo.card.zoneStarted({widthCm:450,heightCm:250});
+          window.protectedSavedPhasePlan=demo.card.requestedPlan;
+          demo.card.message='Newer saved phase feedback';demo.card.error=false;
+        } else if(invalidation==='external activity round trip') {
+          demo.setScenario('vacuuming');demo.setScenario('ready');
+        } else {
+          const map=demo.currentMap;demo.setMap(demo.maps[1].map_id);
+          if(invalidation==='map round trip')demo.setMap(map);
+        }
+      },invalidation);await frames(page);
+      assert.equal(await page.evaluate(()=>retiredSavedPhaseAttempt.invalidated),true,'preflight lost its original request permission');
+      await page.evaluate(async()=>{releaseLifecycleRead();await lifecycleSavedStart;});await frames(page);
+      assert.deepEqual(await savedPhaseActions(page),[],'a retired preflight must send neither script.turn_on nor a native robot action');
+      if(invalidation==='newer owner') {
+        assert.equal(await page.evaluate(()=>demo.card.requestedPlan===protectedSavedPhasePlan),true,'old preflight cleanup preserves the newer exact plan');
+        assert.equal(await page.evaluate(()=>demo.card.message),'Newer saved phase feedback');
+        assert.equal(await page.evaluate(()=>demo.card.error),false);
+      }
+    },adapter);
+
+    await run(`saved preflight phase: unchanged owner dispatches once (${adapter})`,async context=>{
+      const {page}=context;
+      await createSavedZone(context);await gateSavedAcknowledgement(context);
+      await page.evaluate(async()=>{releaseSavedPhaseAck();await lifecycleSavedStart;});await frames(page);
+      await assertSavedPhaseActions(page);
+      assert.ok(await page.evaluate(()=>!!demo.card.requestedPlan?.zone),'a valid unchanged saved request retains its local dimensions');
+    },adapter);
+
+    for(const presentation of ['normal','fullscreen'])for(const telemetry of ['unknown map','offline'])for(const outcome of ['accept','reject'])await run(`saved acknowledgement phase: ${telemetry} ${outcome} (${adapter}/${presentation})`,async context=>{
+      const {page,zone,card}=context;
+      if(presentation==='normal')await normalZone(context);
+      await dimensions(zone);await createSavedZone(context);await gateSavedAcknowledgement(context,outcome==='reject');
+      await perturbSavedTelemetry(page,telemetry);await frames(page);
+      await page.evaluate(async()=>{releaseSavedPhaseAck();await lifecycleSavedStart;});await frames(page);
+      await assertSavedPhaseActions(page);
+      if(outcome==='accept') {
+        await assertRequestedDimensions(page,'temporary post-dispatch telemetry loss does not discard the accepted acknowledgement');
+        assert.equal(await page.evaluate(()=>demo.card._zoneStart===savedPhaseAttempt),true,'acknowledgement keeps the exact dispatched owner');
+        if(presentation==='fullscreen')assert.equal(await page.evaluate(()=>demo.card._zoneFullscreen?.mode),'zone','unknown/offline telemetry cannot cause an automatic fullscreen handoff');
+        await page.clock.fastForward(10000);await restoreSavedTelemetry(page);await mapReady(page);
+        await assertRequestedDimensions(page,'timely same-map recovery retains the accepted saved Zone');
+        await page.clock.fastForward(22000);await frames(page);
+        await assertRequestedDimensions(page,'the old thirty-second deadline cannot retire recovered genuine activity');
+        assert.doesNotMatch(await card.locator('.header-notice-copy').innerText(),/not reported|not confirmed/);
+        assert.equal(await page.evaluate(()=>!!demo.card._zoneFullscreen),presentation==='fullscreen','recovery uses only the original presentation permission');
+      } else {
+        assert.equal(await page.evaluate(()=>demo.card.error),true,'a real dispatched rejection remains visible during telemetry loss');
+        const error=await page.evaluate(()=>{
+          const c=demo.card;return String(c.savedZoneError?.message??c.savedZoneError??'')+' '+c.t(c.message);
+        });
+        assert.match(error,/Rejected saved phase acknowledgement/,'telemetry loss cannot hide the actual service rejection');
+        assert.equal(await page.evaluate(()=>demo.card.requestedPlan),null,'a rejected acknowledgement cannot invent accepted dimensions');
+        await restoreSavedTelemetry(page);await frames(page);
+      }
+      await assertSavedPhaseActions(page);
+    },adapter);
+
+    for(const outcome of ['accept','reject'])for(const invalidation of ['newer owner','different map round trip','config','detach'])await run(`saved acknowledgement phase: stale ${outcome} after ${invalidation} is isolated (${adapter})`,async context=>{
+      const {page,card}=context;
+      await normalZone(context);await createSavedZone(context);await gateSavedAcknowledgement(context,outcome==='reject');
+      await card.evaluate((card,invalidation)=>{
+        if(invalidation==='newer owner')card.zoneStarted({widthCm:450,heightCm:250});
+        else if(invalidation==='different map round trip') {
+          const id=demo.currentMap,other=demo.maps[1].map_id;
+          for(const mapId of [other,id]) {
+            if(demo.adapter==='hass_dyson')demo.hass.states[demo.mapSensor].attributes.map_id=mapId;
+            else demo.hass.states[demo.entity].attributes.map_id=mapId;
+            card.hass={...demo.hass};
+          }
+        } else if(invalidation==='config')card.setConfig({...card.config,title:'New saved acknowledgement context'});
+        else {const parent=card.parentNode;card.remove();parent.append(card);}
+        window.protectedAckPhasePlan=card.requestedPlan;card.message='Protected acknowledgement feedback';card.error=false;card.render();
+      },invalidation);await frames(page);
+      await page.evaluate(async()=>{releaseSavedPhaseAck();await lifecycleSavedStart;});await frames(page);
+      assert.equal(await page.evaluate(()=>demo.card.requestedPlan===protectedAckPhasePlan),true,'stale acknowledgement cannot replace current attribution');
+      assert.equal(await page.evaluate(()=>demo.card.message),'Protected acknowledgement feedback','stale acknowledgement cannot overwrite current feedback');
+      assert.equal(await page.evaluate(()=>demo.card.error),false,'stale rejection cannot change current feedback severity');
+      await assertSavedPhaseActions(page);
+    },adapter);
+
     for(const outcome of ['accept','reject'])await run(`normal stability: detached editor ${outcome} remains card-owned (${adapter})`,async context=>{
       const {page,zone,card}=context;
       await normalZone(context);await dimensions(zone);await interceptStart(context,{gate:true,reject:outcome==='reject'});

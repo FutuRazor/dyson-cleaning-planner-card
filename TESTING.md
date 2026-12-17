@@ -1,5 +1,34 @@
 # Testing v1.12.0
 
+## Saved-Zone dispatch phases - 17 December 2026
+
+Controlled script-config reads reproduced stale `script.turn_on` and native Zone
+commands after a map round trip or an external clean completed during preflight.
+Delayed service responses also reproduced lost dimensions with an unknown map
+and a swallowed rejection while disconnected. Unchanged-context controls and
+the existing stale-response protections passed before the correction.
+
+A saved request now retains its exact card-owned token through preflight. The
+shared script helper marks dispatch synchronously after its final strict checks,
+immediately before the single service invocation; this marker is neither service
+acceptance nor robot confirmation. Positive external activity before dispatch
+withdraws the request permanently. After dispatch, result ownership tolerates
+unknown map/connection telemetry while definite context changes, newer requests
+and card removal still invalidate it. Fullscreen attribution still requires the
+existing positive cleaning and matching-map checks.
+
+Five new unit cases cover gated GET/registry phases, synchronous dispatch order,
+withdrawn ownership, failed guards, unaffected CRUD and rejection without retry.
+The lifecycle browser suite adds both-adapter normal/fullscreen saved starts,
+map/activity round trips, exact script/native payload counts, temporary telemetry
+loss on success/rejection and stale outcomes after newer requests, map changes,
+configuration changes or detach. Clock is installed before navigation.
+
+Validation passed: `npm.cmd run check` with **458 unit tests**, rebuild and
+bundle smoke check; the complete start lifecycle, Live fullscreen, regular Zone,
+saved-Zone and hass-dyson Zone suites in offline Edge. Maintainer live acceptance
+remains separate.
+
 ## Independent HA room test sentinel - 17 December 2026
 
 The full HA room-schedule browser suite exposed an obsolete visibility wait on
