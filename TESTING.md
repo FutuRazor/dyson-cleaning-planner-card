@@ -1,5 +1,29 @@
 # Testing v1.12.0
 
+## Schedule scroll-owner stability pass - 17 December 2026
+
+`tests/schedule-owner-browser.mjs` creates unsupported HA automation
+configurations through the real offline API. The resulting diagnostics survive
+paint, so the Wide automatic-height section fallback is exercised with actual
+content rather than a temporary DOM insertion. Ten focused cases cover identical
+and changed HTML, native toggle, menu/dialog return and clipping, diagnostic and
+width-only owner handovers, deliberate zero scrolling, newer user movement,
+manual workspace/outer fallback and natural-Mobile dashboard gestures.
+
+A single resolver supplies capture, synchronous restoration, the passive shadow
+root scroll listener and menu bounds. Only the current physical owner records
+scrolling; detached, inactive and form scrollports do not participate. Natural
+Mobile retains its existing dashboard snapshots and delayed-restore gesture
+guard. No new nested scroll area or layout-height policy is introduced.
+
+Validation passed: `npm.cmd run check` with **453 unit tests**, rebuild and bundle
+smoke check; all **10** new scroll-owner cases, the seven prior scroll
+regressions, native Spot schedules, planning/manual/Mobile heights, the 13 prior
+layout cases, schedule layout/editor, hass-dyson native schedules and HA Zone
+schedules in Edge. The older unknown-map inactivity warning and zero/sub-row
+schedule viewport findings remain covered and fixed; no additional runtime
+change was needed for either older finding.
+
 ## Start lifecycle stability pass - 17 December 2026
 
 Both Dyson adapters expose positive session evidence separately from retained

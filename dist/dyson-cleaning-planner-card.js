@@ -6734,6 +6734,27 @@ const scheduleStyles = `
 
 // Shared schedule UI. Native plans use their adapter; HA room/zone plans use the config API.
 const scheduleCardMethods = {
+  scheduleScroller() {
+    if (this._paintedView !== 'schedules' || (this.matchesMobilePlanningLayout?.() && !this.hasAttribute('fixed-height'))) return null;
+    if (this._manualHeightLayout?.view === 'schedules') {
+      const manual = this.manualHeightScroller?.();
+      if (manual) return manual;
+    }
+    const root = this.shadowRoot;
+    return root.querySelector('ha-card')?.classList.contains('planning-height-overflow')
+      ? root.querySelector('.schedules') : root.querySelector('.schedule-list');
+  },
+  trackScheduleScroll() {
+    if (this._scheduleScrollListener) return;
+    // Capture follows the current physical owner through list/section/manual
+    // swaps. The listener belongs to this shadow root, never the dashboard.
+    this._scheduleScrollListener = event => {
+      const scroller = this.scheduleScroller();
+      if (!scroller?.isConnected || event.target !== scroller) return;
+      this.scheduleScrollTop = scroller.scrollTop; this.updateScheduleMenu();
+    };
+    this.shadowRoot.addEventListener('scroll',this._scheduleScrollListener,{capture:true,passive:true});
+  },
   mobileScheduleBounds() {
     const card = this.shadowRoot.querySelector('ha-card');
     if (!card) return null;
@@ -6966,7 +6987,7 @@ const scheduleCardMethods = {
     const trigger = this.shadowRoot.querySelector(`[data-schedule-menu="${this.scheduleMenu}"]`);
     if (!trigger || trigger.disabled) { this.closeScheduleMenu(); return; }
     const card = this.shadowRoot.querySelector('ha-card').getBoundingClientRect(), anchor = trigger.getBoundingClientRect();
-    const list = (this.manualHeightScroller?.() ?? this.shadowRoot.querySelector('.schedule-list')).getBoundingClientRect();
+    const list = (this.scheduleScroller() ?? this.shadowRoot.querySelector('.schedule-list')).getBoundingClientRect();
     if (anchor.bottom <= list.top || anchor.top >= list.bottom) { this.closeScheduleMenu(); return; }
     if (this._mobileScheduleViewport) {
       const visible = this.mobileScheduleBounds();
@@ -7483,6 +7504,10 @@ const scheduleCardMethods = {
   updateScheduleListLayout(scrollTop) {
     const list = this.shadowRoot.querySelector('.schedule-list');
     if (!list) return;
+    this.trackScheduleScroll();
+    // Read before changing overflow: the old owner can be clamped as soon as
+    // the measured layout hands scrolling to its list or section.
+    const top = scrollTop ?? this.scheduleScroller()?.scrollTop;
     const natural = this.matchesMobilePlanningLayout?.() && !this.hasAttribute('fixed-height');
     list.classList.toggle('mobile-natural-schedules',!!natural);
     const matched = this.updatePlanningHeightLayout?.();
@@ -7493,18 +7518,18 @@ const scheduleCardMethods = {
     }
     if (matched) {
       list.style.removeProperty('max-height');
-      const scroller = this.manualHeightScroller?.() ?? list;
-      if (scrollTop !== undefined) scroller.scrollTop = scrollTop;
-      const scrollable = scroller === list && !this.shadowRoot.querySelector('ha-card').classList.contains('planning-height-overflow') && list.scrollHeight > list.clientHeight + 1;
+      const scrollable = this.scheduleScroller() === list && list.scrollHeight > list.clientHeight + 1;
       if (scrollable) list.setAttribute('tabindex','0'); else list.removeAttribute('tabindex');
-      this.updateScheduleMenu(); return;
+    } else {
+      const rows = [...list.querySelectorAll('.schedule-row')];
+      const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+      const height = rows.length > 4 ? `${Math.ceil(rows.slice(0,4).reduce((total,row) => total + row.getBoundingClientRect().height,0) + 3*gap)}px` : '';
+      if (list.style.maxHeight !== height) list.style.maxHeight = height;
+      if (rows.length > 4) list.setAttribute('tabindex','0'); else list.removeAttribute('tabindex');
     }
-    const rows = [...list.querySelectorAll('.schedule-row')];
-    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
-    const height = rows.length > 4 ? `${Math.ceil(rows.slice(0,4).reduce((total,row) => total + row.getBoundingClientRect().height,0) + 3*gap)}px` : '';
-    if (list.style.maxHeight !== height) list.style.maxHeight = height;
-    if (scrollTop !== undefined) list.scrollTop = scrollTop;
-    if (rows.length > 4) list.setAttribute('tabindex','0'); else list.removeAttribute('tabindex');
+    const scroller = this.scheduleScroller();
+    if (scroller && top !== undefined && scroller.scrollTop !== top) scroller.scrollTop = top;
+    this.scheduleScrollTop = scroller?.scrollTop ?? 0;
     this.updateScheduleMenu();
   },
   renderSchedules(styles) {
@@ -7521,7 +7546,7 @@ const scheduleCardMethods = {
       ? returning || this.captureMobileScheduleScroll() : null;
     if (dashboard && this.scheduleDialog && !this._mobileScheduleReturn) this._mobileScheduleReturn=dashboard;
     const scrollTop = natural ? 0 : sameView
-      ? this.manualHeightScroller?.()?.scrollTop ?? previousList?.scrollTop ?? this.scheduleScrollTop ?? 0
+      ? this.scheduleScroller()?.scrollTop ?? this.scheduleScrollTop ?? 0
       : this.scheduleScrollTop ?? 0;
     const previousHeight = !natural && state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
     const menu = this.scheduleMenuHtml(state);
@@ -7540,12 +7565,7 @@ const scheduleCardMethods = {
     </section></div>${this.consumablesHtml()}${menu}${this.scheduleOverlayHtml()}</ha-card>`, 'schedules');
     this.updateBattery(); this.updateConsumables(); this.updateStatus(''); this.updateScheduleDialog();
     this.updateScheduleCountdown();
-    const list = this.shadowRoot.querySelector('.schedule-list');
     this.updateScheduleListLayout(scrollTop);
-    list.onscroll = () => {
-      if (!list.isConnected || this.shadowRoot.querySelector('.schedule-list') !== list) return;
-      this.scheduleScrollTop = list.scrollTop; this.updateScheduleMenu();
-    };
     if (dashboard && (previousHtml!==this._html || returning)) this.queueMobileScheduleScroll(dashboard);
   },
 };
@@ -8235,22 +8255,19 @@ const manualHeightCardMethods = {
         layout?.content.removeEventListener('scroll',layout.scrolled);
         layout = this._manualHeightLayout = {card,content,main,view:this._paintedView,observed:[]};
         const scrolled = event => {
-          if (this._manualHeightLayout !== layout || event.currentTarget !== this.manualHeightScroller()) return;
-          if (layout.view === 'schedules') {
-            this.scheduleScrollTop = this.manualHeightScroller().scrollTop;
-            this.updateScheduleMenu();
-          } else if (layout.view === 'planner') {
-            const binding = this._roomPlannerScrollBinding;
-            // Wide rooms already bind their active physical scroller. Mobile
-            // rooms use this generic handler, including the outer fallback.
-            if (binding?.scroller === event.currentTarget
-                && binding.layout === main.querySelector('.planner-rooms')?._roomLayout) return;
-            this._roomPlannerScroll=this.captureRoomPlannerScroll(); this.positionModernPointer();
-          }
+          if (this._manualHeightLayout !== layout || layout.view !== 'planner' || event.currentTarget !== this.manualHeightScroller()) return;
+          const binding = this._roomPlannerScrollBinding;
+          // Wide rooms already bind their active physical scroller. Mobile
+          // rooms use this generic handler, including the outer fallback.
+          if (binding?.scroller === event.currentTarget
+              && binding.layout === main.querySelector('.planner-rooms')?._roomLayout) return;
+          this._roomPlannerScroll=this.captureRoomPlannerScroll(); this.positionModernPointer();
         };
         layout.scrolled = scrolled;
-        main.addEventListener('scroll',scrolled,{passive:true});
-        content.addEventListener('scroll',scrolled,{passive:true});
+        if (layout.view === 'planner') {
+          main.addEventListener('scroll',scrolled,{passive:true});
+          content.addEventListener('scroll',scrolled,{passive:true});
+        }
       }
       if (changingView) {
         // The outer fallback node survives tab changes. Do not inherit its
