@@ -46,6 +46,16 @@ export const manualHeightCardMethods = {
     cancelAnimationFrame(this._manualHeightFrame); this._manualHeightFrame = null;
     this._manualHeightObserver?.disconnect();
     const previous = this._manualHeightLayout;
+    const mountedRooms = previous?.view === 'planner' && this._paintedView === 'planner' && previous.main.isConnected;
+    const focused = mountedRooms ? this.captureRoomPlannerFocus() : null;
+    if (mountedRooms) {
+      const state = this.captureRoomPlannerScroll(), scroller = this.manualHeightScroller();
+      // Removing an explicit HA height may already expand the old scrollport.
+      // Its last saved position remains meaningful until the automatic list owns it.
+      const saved = this._roomPlannerScroll;
+      const clamped = saved && state && saved.context === state.context && saved.top > scroller.scrollHeight-scroller.clientHeight;
+      if (state && !clamped) this._roomPlannerScroll = state;
+    }
     previous?.main.removeEventListener('scroll',previous.scrolled);
     previous?.content.removeEventListener('scroll',previous.scrolled);
     this._manualHeightLayout = null;
@@ -61,6 +71,7 @@ export const manualHeightCardMethods = {
     }
     card?.querySelector('dyson-planner-zone')?.setManualHeight?.(false);
     card?.querySelector('dyson-planner-map')?.setManualHeight?.(false);
+    this.restoreRoomPlannerFocus(focused);
   },
   updateManualHeightLayout() {
     if (this._zoneFullscreen) return true;
@@ -72,6 +83,9 @@ export const manualHeightCardMethods = {
     this._updatingManualHeight = true;
     try {
       const card = this.shadowRoot.querySelector('ha-card'), content = card.querySelector('.planner-content');
+      const enteringRooms = this._paintedView === 'planner' && !content.querySelector(':scope>.manual-wrapper');
+      const roomScroll = enteringRooms ? this.captureRoomPlannerScroll() ?? this._roomPlannerScroll : null;
+      const focused = enteringRooms ? this.captureRoomPlannerFocus() : null;
       card.classList.add('manual-height');
       let main;
       if (this._paintedView === 'planner') {
@@ -165,7 +179,9 @@ export const manualHeightCardMethods = {
         else content.scrollTop = 0;
         scroller.scrollTop = top;
       }
-      if (restoredMobileRooms) this.restoreRoomPlannerScroll();
+      if (roomScroll) this.restoreRoomPlannerScroll(roomScroll);
+      else if (restoredMobileRooms) this.restoreRoomPlannerScroll();
+      this.restoreRoomPlannerFocus(focused);
       for (const node of [content,main]) {
         if (node===scroller && node.scrollHeight>node.clientHeight+1) node.setAttribute('tabindex','0');
         else node.removeAttribute('tabindex');

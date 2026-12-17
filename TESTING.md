@@ -1,5 +1,28 @@
 # Testing v1.12.0
 
+## CodeRabbit layout transitions - 17 December 2026
+
+`tests/coderabbit-layout-browser.mjs` covers automatic Wide room-list scrolling
+handing over to a manually sized workspace and its outer fallback, then back to
+the automatic list while retaining the same DOM and HTML. It checks deliberate
+zero scrolling, an untouched Mobile manual-to-auto transition, focus through
+wrapper moves and both directions across the 480 px breakpoint, followed by real
+keyboard input. Diagnostic boundaries cover zero, one pixel, half a row and both
+sides of a natural row, plus an empty-list control, repeated recalculation and
+exactly one usable schedule scroller.
+
+The implementation snapshots before reparenting, restores after the final scroll
+owner is chosen, and distinguishes a clamped viewport from a saved user offset.
+Only connected, visible, enabled room controls regain focus with preventScroll.
+The schedule fallback uses natural content measurements independent of its own
+assigned list height, preserving the outer reference height.
+
+Validation passed: `npm.cmd run check` with **448 unit tests**, rebuild and bundle
+smoke check, all **13** new layout cases, and the existing room input, room
+layout, manual height, planning height and Mobile height browser coverage in
+Edge. The original defects were reproduced before the fixes. Checks use local
+HA fixtures and do not establish new physical-device acceptance.
+
 ## CodeRabbit Start feedback - 17 December 2026
 
 Positive start confirmation now requires a connected cleaning/paused report,

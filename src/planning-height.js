@@ -144,13 +144,19 @@ export const planningHeightCardMethods = {
       section.setFitHeight(true);
       return true;
     }
-    // Normal mode has exactly one list scroller. If diagnostics consume all
-    // space, use one section scroller rather than clipping them or nesting scroll.
-    const fixed = [...section.children].filter(node=>!node.classList.contains('schedule-list')).reduce((sum,node)=>{
+    // Keep at least one natural row usable. Diagnostics and the list share one
+    // section scroller when the remaining list viewport would be smaller.
+    const list = section.querySelector('.schedule-list'), cssSection = getComputedStyle(section);
+    const children = [...section.children].filter(node=>!node.hidden && node.getClientRects().length);
+    const fixed = children.filter(node=>node!==list).reduce((sum,node)=>{
       const child = getComputedStyle(node);
       return sum+node.getBoundingClientRect().height+pixels(child,'margin-top')+pixels(child,'margin-bottom');
-    },pixels(getComputedStyle(section),'padding-top')+pixels(getComputedStyle(section),'padding-bottom'));
-    const overflow = fixed > section.clientHeight + 1;
+    },pixels(cssSection,'padding-top')+pixels(cssSection,'padding-bottom')+Math.max(0,children.length-1)*pixels(cssSection,'row-gap'));
+    const row = list.querySelector('.schedule-row'), cssList = getComputedStyle(list);
+    const rowCss = row && getComputedStyle(row);
+    const minimum = (row ? row.getBoundingClientRect().height+pixels(rowCss,'margin-top')+pixels(rowCss,'margin-bottom') : 0)
+      + ['padding-top','padding-bottom','border-top-width','border-bottom-width','margin-top','margin-bottom'].reduce((sum,key)=>sum+pixels(cssList,key),0);
+    const overflow = fixed + minimum > section.clientHeight + 1;
     card.classList.toggle('planning-height-overflow',overflow);
     if (overflow) section.setAttribute('tabindex','0'); else section.removeAttribute('tabindex');
     return true;

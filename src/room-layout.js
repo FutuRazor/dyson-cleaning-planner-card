@@ -41,6 +41,15 @@ function referenceCopy(element) {
 }
 
 export const roomLayoutCardMethods = {
+  captureRoomPlannerFocus(rooms = this.shadowRoot.querySelector('.planner-rooms')) {
+    const active = this.shadowRoot.activeElement;
+    return active && rooms?.contains(active) ? active : null;
+  },
+  restoreRoomPlannerFocus(control) {
+    if (control?.isConnected && !control.disabled && control.getClientRects().length
+        && !control.closest('[hidden],[inert]') && getComputedStyle(control).visibility === 'visible'
+        && this.shadowRoot.activeElement !== control) control.focus({preventScroll:true});
+  },
   roomPlannerScrollContext() {
     return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.roomContext(this._hass,this.config.entity,this.registry)]);
   },
@@ -93,8 +102,11 @@ export const roomLayoutCardMethods = {
     const wide = (!this.hasAttribute('fixed-height') || manual) && getComputedStyle(rooms).getPropertyValue('--planner-wide').trim() === '1';
     let layout = rooms._roomLayout;
     const created = !layout;
+    const returningToAutomatic = !reference && !!layout && rooms.classList.contains('manual-room-layout') && !manual;
+    let focused = null;
     if (!wide || (!manual && layout && !layout.panels.querySelector('select,input,button'))) {
       if (!layout) { if (!reference) this.syncRoomPlannerScroller(); return; }
+      if (!reference) focused = this.captureRoomPlannerFocus(rooms);
       if (!reference) this._roomPlannerScroll = this.captureRoomPlannerScroll();
       for (const room of [...layout.list.children]) {
         const panel = layout.panels.querySelector(`[id="${room.querySelector('[aria-controls]')?.getAttribute('aria-controls')}"]`);
@@ -105,13 +117,14 @@ export const roomLayoutCardMethods = {
       rooms.classList.remove('wide-room-layout','manual-room-layout');
       for (const key of ['--room-min-height','--manual-room-row-height']) rooms.style.removeProperty(key);
       delete rooms._roomLayout; this[observerKey]?.disconnect();
-      if (!reference) this.syncRoomPlannerScroller();
+      if (!reference) { this.syncRoomPlannerScroller(); this.restoreRoomPlannerFocus(focused); }
       return;
     }
     if (!layout) {
       const entries = [...rooms.querySelectorAll(':scope>.room')];
       const panels = entries.map(room => room.querySelector(':scope>.fields')).filter(Boolean);
       if (!entries.length || (!manual && !panels.some(panel => panel.querySelector('select,input,button')))) return;
+      if (!reference) focused = this.captureRoomPlannerFocus(rooms);
       this[observerKey]?.disconnect();
       const element = className => { const node = document.createElement('div'); node.className = className; return node; };
       const list = element('room-list'), panelArea = element('room-panels');
@@ -201,7 +214,7 @@ export const roomLayoutCardMethods = {
     } else {
       delete layout.rowHeight; rooms.style.removeProperty('--manual-room-row-height');
     }
-    if (created && !reference) this.restoreRoomPlannerScroll();
+    if ((created || returningToAutomatic) && !reference) this.restoreRoomPlannerScroll();
     if (!reference) {
       const panel = layout.panels.querySelector('.fields:not([hidden])');
       const openPanel = panel?.id ?? null;
@@ -214,6 +227,7 @@ export const roomLayoutCardMethods = {
         const shift = bounds.top < top || bounds.height > bottom-top ? bounds.top-top : Math.max(0,bounds.bottom-bottom);
         if (shift) layout.scroller.scrollTop += shift;
       }
+      this.restoreRoomPlannerFocus(focused);
     }
     return changed;
   },

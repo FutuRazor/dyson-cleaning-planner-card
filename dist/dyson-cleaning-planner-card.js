@@ -7733,6 +7733,15 @@ function referenceCopy(element) {
 }
 
 const roomLayoutCardMethods = {
+  captureRoomPlannerFocus(rooms = this.shadowRoot.querySelector('.planner-rooms')) {
+    const active = this.shadowRoot.activeElement;
+    return active && rooms?.contains(active) ? active : null;
+  },
+  restoreRoomPlannerFocus(control) {
+    if (control?.isConnected && !control.disabled && control.getClientRects().length
+        && !control.closest('[hidden],[inert]') && getComputedStyle(control).visibility === 'visible'
+        && this.shadowRoot.activeElement !== control) control.focus({preventScroll:true});
+  },
   roomPlannerScrollContext() {
     return JSON.stringify([this.config.entity,this.adapter.id,this.adapter.roomContext(this._hass,this.config.entity,this.registry)]);
   },
@@ -7785,8 +7794,11 @@ const roomLayoutCardMethods = {
     const wide = (!this.hasAttribute('fixed-height') || manual) && getComputedStyle(rooms).getPropertyValue('--planner-wide').trim() === '1';
     let layout = rooms._roomLayout;
     const created = !layout;
+    const returningToAutomatic = !reference && !!layout && rooms.classList.contains('manual-room-layout') && !manual;
+    let focused = null;
     if (!wide || (!manual && layout && !layout.panels.querySelector('select,input,button'))) {
       if (!layout) { if (!reference) this.syncRoomPlannerScroller(); return; }
+      if (!reference) focused = this.captureRoomPlannerFocus(rooms);
       if (!reference) this._roomPlannerScroll = this.captureRoomPlannerScroll();
       for (const room of [...layout.list.children]) {
         const panel = layout.panels.querySelector(`[id="${room.querySelector('[aria-controls]')?.getAttribute('aria-controls')}"]`);
@@ -7797,13 +7809,14 @@ const roomLayoutCardMethods = {
       rooms.classList.remove('wide-room-layout','manual-room-layout');
       for (const key of ['--room-min-height','--manual-room-row-height']) rooms.style.removeProperty(key);
       delete rooms._roomLayout; this[observerKey]?.disconnect();
-      if (!reference) this.syncRoomPlannerScroller();
+      if (!reference) { this.syncRoomPlannerScroller(); this.restoreRoomPlannerFocus(focused); }
       return;
     }
     if (!layout) {
       const entries = [...rooms.querySelectorAll(':scope>.room')];
       const panels = entries.map(room => room.querySelector(':scope>.fields')).filter(Boolean);
       if (!entries.length || (!manual && !panels.some(panel => panel.querySelector('select,input,button')))) return;
+      if (!reference) focused = this.captureRoomPlannerFocus(rooms);
       this[observerKey]?.disconnect();
       const element = className => { const node = document.createElement('div'); node.className = className; return node; };
       const list = element('room-list'), panelArea = element('room-panels');
@@ -7893,7 +7906,7 @@ const roomLayoutCardMethods = {
     } else {
       delete layout.rowHeight; rooms.style.removeProperty('--manual-room-row-height');
     }
-    if (created && !reference) this.restoreRoomPlannerScroll();
+    if ((created || returningToAutomatic) && !reference) this.restoreRoomPlannerScroll();
     if (!reference) {
       const panel = layout.panels.querySelector('.fields:not([hidden])');
       const openPanel = panel?.id ?? null;
@@ -7906,6 +7919,7 @@ const roomLayoutCardMethods = {
         const shift = bounds.top < top || bounds.height > bottom-top ? bounds.top-top : Math.max(0,bounds.bottom-bottom);
         if (shift) layout.scroller.scrollTop += shift;
       }
+      this.restoreRoomPlannerFocus(focused);
     }
     return changed;
   },
@@ -8057,13 +8071,19 @@ const planningHeightCardMethods = {
       section.setFitHeight(true);
       return true;
     }
-    // Normal mode has exactly one list scroller. If diagnostics consume all
-    // space, use one section scroller rather than clipping them or nesting scroll.
-    const fixed = [...section.children].filter(node=>!node.classList.contains('schedule-list')).reduce((sum,node)=>{
+    // Keep at least one natural row usable. Diagnostics and the list share one
+    // section scroller when the remaining list viewport would be smaller.
+    const list = section.querySelector('.schedule-list'), cssSection = getComputedStyle(section);
+    const children = [...section.children].filter(node=>!node.hidden && node.getClientRects().length);
+    const fixed = children.filter(node=>node!==list).reduce((sum,node)=>{
       const child = getComputedStyle(node);
       return sum+node.getBoundingClientRect().height+pixels(child,'margin-top')+pixels(child,'margin-bottom');
-    },pixels(getComputedStyle(section),'padding-top')+pixels(getComputedStyle(section),'padding-bottom'));
-    const overflow = fixed > section.clientHeight + 1;
+    },pixels(cssSection,'padding-top')+pixels(cssSection,'padding-bottom')+Math.max(0,children.length-1)*pixels(cssSection,'row-gap'));
+    const row = list.querySelector('.schedule-row'), cssList = getComputedStyle(list);
+    const rowCss = row && getComputedStyle(row);
+    const minimum = (row ? row.getBoundingClientRect().height+pixels(rowCss,'margin-top')+pixels(rowCss,'margin-bottom') : 0)
+      + ['padding-top','padding-bottom','border-top-width','border-bottom-width','margin-top','margin-bottom'].reduce((sum,key)=>sum+pixels(cssList,key),0);
+    const overflow = fixed + minimum > section.clientHeight + 1;
     card.classList.toggle('planning-height-overflow',overflow);
     if (overflow) section.setAttribute('tabindex','0'); else section.removeAttribute('tabindex');
     return true;
@@ -8118,6 +8138,16 @@ const manualHeightCardMethods = {
     cancelAnimationFrame(this._manualHeightFrame); this._manualHeightFrame = null;
     this._manualHeightObserver?.disconnect();
     const previous = this._manualHeightLayout;
+    const mountedRooms = previous?.view === 'planner' && this._paintedView === 'planner' && previous.main.isConnected;
+    const focused = mountedRooms ? this.captureRoomPlannerFocus() : null;
+    if (mountedRooms) {
+      const state = this.captureRoomPlannerScroll(), scroller = this.manualHeightScroller();
+      // Removing an explicit HA height may already expand the old scrollport.
+      // Its last saved position remains meaningful until the automatic list owns it.
+      const saved = this._roomPlannerScroll;
+      const clamped = saved && state && saved.context === state.context && saved.top > scroller.scrollHeight-scroller.clientHeight;
+      if (state && !clamped) this._roomPlannerScroll = state;
+    }
     previous?.main.removeEventListener('scroll',previous.scrolled);
     previous?.content.removeEventListener('scroll',previous.scrolled);
     this._manualHeightLayout = null;
@@ -8133,6 +8163,7 @@ const manualHeightCardMethods = {
     }
     card?.querySelector('dyson-planner-zone')?.setManualHeight?.(false);
     card?.querySelector('dyson-planner-map')?.setManualHeight?.(false);
+    this.restoreRoomPlannerFocus(focused);
   },
   updateManualHeightLayout() {
     if (this._zoneFullscreen) return true;
@@ -8144,6 +8175,9 @@ const manualHeightCardMethods = {
     this._updatingManualHeight = true;
     try {
       const card = this.shadowRoot.querySelector('ha-card'), content = card.querySelector('.planner-content');
+      const enteringRooms = this._paintedView === 'planner' && !content.querySelector(':scope>.manual-wrapper');
+      const roomScroll = enteringRooms ? this.captureRoomPlannerScroll() ?? this._roomPlannerScroll : null;
+      const focused = enteringRooms ? this.captureRoomPlannerFocus() : null;
       card.classList.add('manual-height');
       let main;
       if (this._paintedView === 'planner') {
@@ -8237,7 +8271,9 @@ const manualHeightCardMethods = {
         else content.scrollTop = 0;
         scroller.scrollTop = top;
       }
-      if (restoredMobileRooms) this.restoreRoomPlannerScroll();
+      if (roomScroll) this.restoreRoomPlannerScroll(roomScroll);
+      else if (restoredMobileRooms) this.restoreRoomPlannerScroll();
+      this.restoreRoomPlannerFocus(focused);
       for (const node of [content,main]) {
         if (node===scroller && node.scrollHeight>node.clientHeight+1) node.setAttribute('tabindex','0');
         else node.removeAttribute('tabindex');
