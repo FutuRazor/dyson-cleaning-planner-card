@@ -1,5 +1,11 @@
 // Dutch UI text. Protocol values and entity names remain unchanged.
 export const nl = {
+  "Zones": "Zones",
+  "Add zone": "Zone toevoegen",
+  "Delete selected zone": "Geselecteerde zone verwijderen",
+  "Selected zone": "Geselecteerde zone",
+  "Saved zones and schedules support one rectangle.": "Opgeslagen zones en schema’s ondersteunen één rechthoek.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Meerdere zones zijn niet beschikbaar. Verwijder extra zones of controleer de integratie.",
   "Open fullscreen cleaning view": "Reinigingsweergave op volledig scherm openen",
   "Open fullscreen zone planner": "Zoneplanner op volledig scherm openen",
   "Exit fullscreen": "Volledig scherm verlaten",

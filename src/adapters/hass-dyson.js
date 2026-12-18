@@ -2,7 +2,7 @@ import { UiError } from '../localize.js';
 import { available, roomKey, isSavedMapId } from '../shared.js';
 import { dysonRoomPresentation } from './dyson-planning.js';
 import { spotScrubAdapter } from './spot-scrub.js';
-import { validZoneCalibration, zoneRobotRectangle, zoneHasMinimumSize } from '../zone-geometry.js';
+import { validZoneCalibration, zoneTargetPayload } from '../zone-geometry.js';
 
 // Experimental RB05 adapter. No protocol commands or fabricated HA entities.
 export const hassDysonAdapter = (() => {
@@ -402,10 +402,16 @@ function zonePlanReady(hass, registry, plan) {
   return zonePlanMatches(hass,registry,plan) && zoneStartReady(hass,registry,plan.vacuum)
     && roomMap(hass,registry,plan.vacuum) === plan.mapId;
 }
-function zonePlanAction(plan) {
-  const s=plan.settings;
-  return {action:`${DOMAIN}.start_target_clean`,data:{device_id:plan.backend.deviceId,map_id:plan.mapId,rectangle:plan.rectangle,
+function supportsMultiZone(hass) {
+  // The proposed list field is absent from the single-target service in beta.9.
+  return Object.hasOwn(hass?.services?.[DOMAIN]?.start_target_clean?.fields ?? {}, 'rectangles');
+}
+function targetAction(backend, mapId, target, s) {
+  return {action:`${DOMAIN}.start_target_clean`,data:{device_id:backend.deviceId,map_id:mapId,...target,
     cleaning_mode:s.clean_type,vacuum_power:s.cleaning_strategy,water_level:s.water_level,mop_passes:s.mop_passes,dry_passes:s.dry_passes}};
+}
+function zonePlanAction(plan) {
+  return targetAction(plan.backend, plan.mapId, {rectangle:plan.rectangle}, plan.settings);
 }
 function planReadinessTemplate(plan, rooms = false) {
   const {deviceId,mapEntity,dockEntity}=plan.backend, vacuum=plan.vacuum;
@@ -438,23 +444,25 @@ function roomPlanActions(plan) {
     {action:`${DOMAIN}.start_zone_clean`,data:{device_id:plan.backend.deviceId,map:plan.mapId,zones:plan.roomIds}},
   ];
 }
-function zoneActionData(request) {
+function zoneActionData(request, hass) {
   const backend=request.backend;
   if (backend?.integration !== DOMAIN || !backend.deviceId) throw new UiError('The Dyson device was not found in the entity registry.');
-  return zonePlanAction({backend,mapId:String(request.calibration.map_id),rectangle:zoneRobotRectangle(request.rect,request.calibration,request.rotation),
-    settings:spotScrubAdapter.zoneSettingsPayload(request.mode,request.strategy,request.water,request.passes)});
+  const target=zoneTargetPayload(request);
+  if (target.rectangles && !supportsMultiZone(hass)) throw new UiError('This action is not available for the current robot state.');
+  return targetAction(backend, String(request.calibration.map_id), target,
+    spotScrubAdapter.zoneSettingsPayload(request.mode,request.strategy,request.water,request.passes));
 }
-function zoneAutomationYaml(request) {
-  const action=zoneActionData(request);
+function zoneAutomationYaml(request, hass) {
+  const action=zoneActionData(request,hass);
   return [`action: ${action.action}`,'data:',...Object.entries(action.data).map(([key,value]) => `  ${key}: ${JSON.stringify(value)}`)].join('\n');
 }
 async function startZone(hass, request) {
   const {vacuum,camera,calibration,trusted,preview,registry=[],devices=[]}=request;
-  if (!supportsZoneDevice(registry,devices,vacuum,hass) || !zoneReady(hass,vacuum,camera,calibration,trusted,preview,registry)
-      || !zoneHasMinimumSize(request.rect,calibration,request.rotation)) throw new UiError('This action is not available for the current robot state.');
+  if (!supportsZoneDevice(registry,devices,vacuum,hass) || !zoneReady(hass,vacuum,camera,calibration,trusted,preview,registry))
+    throw new UiError('This action is not available for the current robot state.');
   const backend=zonePlanContext(hass,registry,vacuum);
   if (!backend) throw new UiError('The room map is unavailable or ambiguous. Refresh rooms and check the integration.');
-  const action=zoneActionData({...request,backend}), key=backend.deviceId;
+  const action=zoneActionData({...request,backend},hass), key=backend.deviceId;
   if (pending.has(key)) throw new UiError('An action for this Dyson is already running in this browser.');
   pending.add(key);
   try { return await hass.callService(DOMAIN,'start_target_clean',action.data); }
@@ -673,7 +681,7 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
   dryingRemainingTime, dryingRemainingPercent:() => null,
   stationSettings:() => [], stationActions:() => [], robotSettings:() => [],
   changeStationSetting:unsupported, pressStationAction:unsupported, changeRobotSetting:unsupported,
-  supportsZoneDevice, zoneReady, startZone, zoneCameraEntity, zonePlanContext, zonePlanMatches, zonePlanReady, zonePlanAction, zonePlanReadinessTemplate, zoneAutomationYaml,
+  supportsZoneDevice, supportsMultiZone, zoneReady, startZone, zoneCameraEntity, zonePlanContext, zonePlanMatches, zonePlanReady, zonePlanAction, zonePlanReadinessTemplate, zoneAutomationYaml,
   zoneCalibrationNotice:'Map calibration is unavailable. Run a new clean on the current map, then try again.',
   zoneCropContent:true,
   zoneSettingsPayload:spotScrubAdapter.zoneSettingsPayload,

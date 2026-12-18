@@ -13,14 +13,14 @@ The experimental [hass-dyson adapter](hass-dyson.md#rectangular-target-cleaning)
 2. Wait for the verified camera snapshot. A blue zone appears automatically.
 3. Drag the rectangle to move it. Drag its bottom-right handle to resize it.
    Mouse, touch and keyboard arrow controls are supported; Shift increases the
-   keyboard step. One rectangle is supported at a time.
+   keyboard step. Multi-zone controls appear when the integration supports them.
 4. Open the mode/settings button to choose the cleaning mode, power, water level
    and repetitions. Only relevant controls appear for each mode.
 5. Press **Start clean** to send the local zone settings without saving or changing
    room settings. The normal cleaning-session view follows.
 
 **Rooms** returns to the room planner. Returning to **Zone** verifies a fresh
-snapshot and preserves the rectangle only if its map and transform still match.
+snapshot and preserves the selection only if its map and transform still match.
 The folder icon at the bottom left opens saved zones; **Try again** appears only
 after a map-loading failure. The camera selected in the card editor is used even
 if the session camera display is hidden. Its configured 0/90/180/270° rotation
@@ -43,6 +43,31 @@ Timely confirmation retains the requested dimensions. After observed return
 travel, explicit adapter completion retires the old Zone information before a
 new independent clean; ambiguous brief idle transitions keep the existing grace.
 
+### Multi-zone beta
+
+The **+** button below the floor plan adds a rectangle and selects it. Only
+the selected rectangle has a resize handle. Numbers show cleaning order.
+Tap a rectangle or use the selector between the buttons to reach an overlapping
+one. The trash button deletes the selected rectangle and renumbers the rest.
+It is disabled when only one remains.
+
+Start and YAML export use one action with shared cleaning settings in insertion
+order. Repeated coordinates are preserved. The beta allows up to 12 entries
+based on an RB05 test with three rectangles repeated four times. The device's
+actual limit is unknown. Saved-zone scripts and schedules remain single-zone.
+
+| Adapter | When the controls appear | Action for two or more rectangles |
+| --- | --- | --- |
+| Spot+Scrub | The experimental `clean_zones` service is registered alongside `clean_zone` | `dyson_spot_scrub.clean_zones` with `rectangles` |
+| hass-dyson | `start_target_clean` advertises a `rectangles` field | `hass_dyson.start_target_clean` with `rectangles` ([proposed contract](https://github.com/cmgrayb/hass-dyson/issues/557#issuecomment-7847779320)) |
+
+If support disappears while planning, start and export stay disabled for the
+multi-zone draft. Remove extra rectangles to return to the original single-zone
+action. The planner never issues a sequence of individual starts.
+
+For an offline Spot+Scrub demo, run `npm run preview` and open
+[`/preview/index.html?multizone=1`](http://127.0.0.1:8766/preview/index.html?multizone=1).
+
 ### Fullscreen zone planning
 
 In **Modern**, press the fullscreen icon near the upper right of the floor-plan
@@ -56,7 +81,7 @@ HA height. It fills the available browser/app area without enabling native
 browser fullscreen. The dashboard underneath is temporarily blocked and cannot
 scroll.
 
-Only the floor plan, its zone rectangle, the existing bottom actions and an exit
+Only the floor plan, its zone selections, the bottom actions and an exit
 button are shown. The image remains complete, centered and proportional, using
 the configured map rotation. The action bar stays reachable and has a bounded
 width on large screens. A 30 CSS px clearance above and below the map protects

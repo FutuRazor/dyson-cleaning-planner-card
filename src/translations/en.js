@@ -1,5 +1,11 @@
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 export const en = {
+  "Zones": "Zones",
+  "Add zone": "Add zone",
+  "Delete selected zone": "Delete selected zone",
+  "Selected zone": "Selected zone",
+  "Saved zones and schedules support one rectangle.": "Saved zones and schedules support one rectangle.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Multiple zones are unavailable. Remove extra zones or check the integration.",
   "Open fullscreen cleaning view": "Open fullscreen cleaning view",
   "Open fullscreen zone planner": "Open fullscreen zone planner",
   "Exit fullscreen": "Exit fullscreen",

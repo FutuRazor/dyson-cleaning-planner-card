@@ -165,7 +165,7 @@ export function createDemoProfile(adapter='dyson_spot_scrub',{latency=280}={}) {
     } else if(service==='set_room_cleaning_modes') {
       for(const [id,settings] of Object.entries(data.room_modes)) for(const [key,value] of Object.entries(settings)) states[f.fields[id][key]].state=key==='wash_repetitions'?`${value}x`:value;
     } else if(service==='start_zone_clean') f.setScenario(cleaningMode(states[f.fields[data.zones[0]].cleaning_mode].state),'room');
-    else if(service==='clean_zone') {roomJob=[];f.setScenario(cleaningMode(data.clean_type),'zone');}
+    else if(service==='clean_zone'||service==='clean_zones') {roomJob=[];f.setScenario(cleaningMode(data.clean_type),'zone');}
     else if(service==='skip_current_room') {
       if(!spot||jobKind!=='room'||!['vacuuming','mopping','paused'].includes(f.scenario)) throw new Error('The selected Dyson vacuum is not cleaning rooms');
       roomJob.shift();

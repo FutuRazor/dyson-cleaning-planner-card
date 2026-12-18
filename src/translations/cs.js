@@ -1,5 +1,11 @@
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
 export const cs = {
+  "Zones": "Zóny",
+  "Add zone": "Přidat zónu",
+  "Delete selected zone": "Odstranit vybranou zónu",
+  "Selected zone": "Vybraná zóna",
+  "Saved zones and schedules support one rectangle.": "Uložené zóny a plány podporují jeden obdélník.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Více zón není k dispozici. Odeberte další zóny nebo zkontrolujte integraci.",
   "Open fullscreen cleaning view": "Otevřít zobrazení úklidu na celou obrazovku",
   "Open fullscreen zone planner": "Otevřít plánování zóny na celou obrazovku",
   "Exit fullscreen": "Ukončit celou obrazovku",

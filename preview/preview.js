@@ -13,6 +13,7 @@ if(!customElements.get('ha-icon')) customElements.define('ha-icon',class extends
   attributeChangedCallback(name,before,after) { if(this.shadowRoot&&before!==after)this.render(); }
   render() {
     const zoneGlyphs={
+      'mdi:plus':'<path d="M12 4v16M4 12h16" stroke-linecap="round"/>',
       'mdi:fullscreen':'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" stroke-linecap="square" stroke-linejoin="miter"/>',
       'mdi:fullscreen-exit':'<path d="M3 8h5V3m8 0v5h5M8 21v-5H3m18 0h-5v5" stroke-linecap="square" stroke-linejoin="miter"/>',
       'mdi:xml':'<path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 3l-4 18" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -73,6 +74,9 @@ async function activate(adapter,overrides={}) {
   if(profile) profile.onChange=()=>{};
   $('demo-error').hidden=true;
   const f=createDemoProfile(adapter);profile=f;
+  if (new URLSearchParams(location.search).get('multizone')==='1' && f.hass.services.dyson_spot_scrub?.clean_zone) {
+    f.hass.services.dyson_spot_scrub.clean_zones={};
+  }
   const images=await mapsReady;
   if(generation!==revision) return;
   const picture=()=>images[f.currentMap===f.maps[1]?.map_id?'upper':'ground'];

@@ -1452,7 +1452,8 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     title.textContent = this.t(view.simulated ? 'Cleaning session preview' : 'Cleaning session');
     const zone = this.requestedPlan?.zone;
     const unit = this.config.zone_dimension_unit === 'inch' ? 'in' : this.config.zone_dimension_unit === 'cm' ? 'cm' : this._hass?.config?.unit_system?.length;
-    const chips = zone ? `<li>${this.ht('Zone')}: ${h(zoneDimensionText(zone.widthCm,zone.heightCm,unit))}</li>`
+    const chips = zone?.count ? `<li>${this.ht('Zones')} · ${zone.count}</li>`
+      : zone ? `<li>${this.ht('Zone')}: ${h(zoneDimensionText(zone.widthCm,zone.heightCm,unit))}</li>`
       : (this.requestedPlan?.rooms ?? []).map(r => `<li>${h(r.name)}</li>`).join('');
     const list = root.querySelector('.requested');
     if (list.innerHTML !== chips) list.innerHTML = chips;
@@ -1533,7 +1534,9 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const valid = dimensions && ['widthCm','heightCm'].every(key => Number.isFinite(dimensions[key]) && dimensions[key] > 0);
     const fullscreenWaiting = this.acceptFullscreenStart(attempt);
     this.zoneView = fullscreenWaiting; this.zoneDraft = fullscreenWaiting ? this.zonePlanner().snapshot() : null;
-    this.requestedPlan = valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null; this.message = ''; this.error = false;
+    this.requestedPlan = Number.isInteger(dimensions?.count) && dimensions.count>1 ? {zone:{count:dimensions.count}}
+      : valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null;
+    this.message = ''; this.error = false;
     attempt.accepted=true; attempt.plan=this.requestedPlan;
     this.clearPendingStart();
     this.beginFullscreenStartConfirmation(attempt);

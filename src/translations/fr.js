@@ -1,5 +1,11 @@
 // French UI translations. Dyson terminology is referenced in docs/translations.md.
 export const fr = {
+  "Zones": "Zones",
+  "Add zone": "Ajouter une zone",
+  "Delete selected zone": "Supprimer la zone sélectionnée",
+  "Selected zone": "Zone sélectionnée",
+  "Saved zones and schedules support one rectangle.": "Les zones enregistrées et les programmations acceptent un seul rectangle.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Le nettoyage multizone est indisponible. Supprimez les zones supplémentaires ou vérifiez l’intégration.",
   "Open fullscreen cleaning view": "Ouvrir la vue du nettoyage en plein écran",
   "Open fullscreen zone planner": "Ouvrir la planification de zone en plein écran",
   "Exit fullscreen": "Quitter le plein écran",

@@ -1,6 +1,12 @@
 /* Dyson Cleaning Planner Card v1.12.0 | MIT */
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 const en = {
+  "Zones": "Zones",
+  "Add zone": "Add zone",
+  "Delete selected zone": "Delete selected zone",
+  "Selected zone": "Selected zone",
+  "Saved zones and schedules support one rectangle.": "Saved zones and schedules support one rectangle.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Multiple zones are unavailable. Remove extra zones or check the integration.",
   "Open fullscreen cleaning view": "Open fullscreen cleaning view",
   "Open fullscreen zone planner": "Open fullscreen zone planner",
   "Exit fullscreen": "Exit fullscreen",
@@ -466,6 +472,12 @@ const en = {
 
 // German display text. Entity names and protocol values are never rewritten.
 const de = {
+  "Zones": "Zonen",
+  "Add zone": "Zone hinzufügen",
+  "Delete selected zone": "Ausgewählte Zone löschen",
+  "Selected zone": "Ausgewählte Zone",
+  "Saved zones and schedules support one rectangle.": "Vorlagen und Zeitpläne unterstützen ein Rechteck.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Mehrere Zonen sind nicht verfügbar. Entferne weitere Zonen oder prüfe die Integration.",
   "Open fullscreen cleaning view": "Reinigungsansicht im Vollbild öffnen",
   "Open fullscreen zone planner": "Zonenplanung im Vollbild öffnen",
   "Exit fullscreen": "Vollbild verlassen",
@@ -931,6 +943,12 @@ const de = {
 
 // Dutch UI text. Protocol values and entity names remain unchanged.
 const nl = {
+  "Zones": "Zones",
+  "Add zone": "Zone toevoegen",
+  "Delete selected zone": "Geselecteerde zone verwijderen",
+  "Selected zone": "Geselecteerde zone",
+  "Saved zones and schedules support one rectangle.": "Opgeslagen zones en schema’s ondersteunen één rechthoek.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Meerdere zones zijn niet beschikbaar. Verwijder extra zones of controleer de integratie.",
   "Open fullscreen cleaning view": "Reinigingsweergave op volledig scherm openen",
   "Open fullscreen zone planner": "Zoneplanner op volledig scherm openen",
   "Exit fullscreen": "Volledig scherm verlaten",
@@ -1396,6 +1414,12 @@ const nl = {
 
 // French UI translations. Dyson terminology is referenced in docs/translations.md.
 const fr = {
+  "Zones": "Zones",
+  "Add zone": "Ajouter une zone",
+  "Delete selected zone": "Supprimer la zone sélectionnée",
+  "Selected zone": "Zone sélectionnée",
+  "Saved zones and schedules support one rectangle.": "Les zones enregistrées et les programmations acceptent un seul rectangle.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Le nettoyage multizone est indisponible. Supprimez les zones supplémentaires ou vérifiez l’intégration.",
   "Open fullscreen cleaning view": "Ouvrir la vue du nettoyage en plein écran",
   "Open fullscreen zone planner": "Ouvrir la planification de zone en plein écran",
   "Exit fullscreen": "Quitter le plein écran",
@@ -1861,6 +1885,12 @@ const fr = {
 
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
 const cs = {
+  "Zones": "Zóny",
+  "Add zone": "Přidat zónu",
+  "Delete selected zone": "Odstranit vybranou zónu",
+  "Selected zone": "Vybraná zóna",
+  "Saved zones and schedules support one rectangle.": "Uložené zóny a plány podporují jeden obdélník.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Více zón není k dispozici. Odeberte další zóny nebo zkontrolujte integraci.",
   "Open fullscreen cleaning view": "Otevřít zobrazení úklidu na celou obrazovku",
   "Open fullscreen zone planner": "Otevřít plánování zóny na celou obrazovku",
   "Exit fullscreen": "Ukončit celou obrazovku",
@@ -2788,6 +2818,25 @@ function zoneHasMinimumSize(rect, c, rotation = 0) {
   const [w,h] = zoneMinimumSize(c, rotation);
   return rect[2]-rect[0]+1e-10 >= w && rect[3]-rect[1]+1e-10 >= h;
 }
+
+// Beta planning limit based on an observed RB05 run. The firmware limit is unknown.
+const MAX_ZONE_COUNT = 12;
+
+// Both adapters use the same ordered metric targets for live starts and export.
+// In a multi-zone draft, rect is only the active selection inside rects.
+function zoneTargetPayload({ rect, rects, calibration, rotation }) {
+  const convert = selection => {
+    const target = zoneRobotRectangle(selection, calibration, rotation);
+    if (!zoneHasMinimumSize(selection, calibration, rotation) || !target.every(Number.isFinite)
+        || target[0] >= target[2] || target[1] >= target[3]) throw new Error('Invalid zone geometry');
+    return target;
+  };
+  if (rects === undefined) return { rectangle:convert(rect) };
+  if (!Array.isArray(rects) || rects.length < 2 || rects.length > MAX_ZONE_COUNT) throw new Error('Invalid zone count');
+  // Visit sparse entries too. Reject incomplete lists and preserve deliberate repeats.
+  return { rectangles:Array.from(rects, convert) };
+}
+
 function fitZoneMinimum(rect, c, rotation = 0) {
   const [mw,mh] = zoneMinimumSize(c, rotation);
   const w=Math.min(1,Math.max(mw,rect[2]-rect[0])), h=Math.min(1,Math.max(mh,rect[3]-rect[1]));
@@ -3425,20 +3474,28 @@ function zoneReady(hass, vacuum, camera, calibration, trusted, preview) {
     && String(mapId(hass, vacuum)) === String(calibration.map_id)
     && String(mapCalibration(hass, camera)?.map_id) === String(calibration.map_id));
 }
-function zoneActionData({ vacuum, calibration, rect, rotation, mode, strategy, water, passes }) {
-  return { entity_id: vacuum, map_id: calibration.map_id,
-    rectangle: zoneRobotRectangle(rect, calibration, rotation), ...zoneSettingsPayload(mode, strategy, water, passes) };
+function supportsMultiZone(hass) {
+  return !!hass?.services?.[DOMAIN]?.clean_zones;
 }
-function zoneAutomationYaml(request) {
+function zoneAction(request, hass) {
+  const { vacuum, calibration, mode, strategy, water, passes } = request;
+  const target = zoneTargetPayload(request);
+  if (target.rectangles && !supportsMultiZone(hass)) throw new UiError('This action is not available for the current robot state.');
+  return { service:target.rectangles ? 'clean_zones' : 'clean_zone',
+    data:{ entity_id:vacuum, map_id:calibration.map_id, ...target, ...zoneSettingsPayload(mode, strategy, water, passes) } };
+}
+function zoneAutomationYaml(request, hass) {
+  const { service, data } = zoneAction(request, hass);
   // JSON scalars/arrays are valid YAML and preserve map IDs, signs and precision.
   const scalar = value => Array.isArray(value) ? `[${value.map(n => JSON.stringify(n)).join(', ')}]` : JSON.stringify(value);
-  return [`action: ${DOMAIN}.clean_zone`, 'data:',
-    ...Object.entries(zoneActionData(request)).map(([key,value]) => `  ${key}: ${scalar(value)}`)].join('\n');
+  return [`action: ${DOMAIN}.${service}`, 'data:',
+    ...Object.entries(data).map(([key,value]) => `  ${key}: ${scalar(value)}`)].join('\n');
 }
 function startZone(hass, request) {
   const { vacuum, camera, calibration, trusted, preview } = request;
   if (!zoneReady(hass, vacuum, camera, calibration, trusted, preview)) throw new UiError('This action is not available for the current robot state.');
-  return hass.callService(DOMAIN, 'clean_zone', zoneActionData(request));
+  const { service, data } = zoneAction(request, hass);
+  return hass.callService(DOMAIN, service, data);
 }
 
 // Integration v2.2.0: sensor metadata is authoritative for selection and per-model
@@ -3569,7 +3626,7 @@ return Object.freeze({ id: DOMAIN, label:'Dyson Spot+Scrub', shortLabel:'Spot+Sc
   editorHint:'Per-room settings are detected automatically. Saving and starting use the Dyson integration batch actions.',
   roomStartMessage:'Sending room settings and start request …',
   estimateTelemetry, planningEstimate, roomPlanningState, roomPresentation:dysonRoomPresentation, roomContext, discover, batteryStatus, sendRoomDraft, dockBusy, dockBlocksStart, startBlockReason, activityStatus, cleaningView, confirmsCleaning, completedCleaning, dryingRemainingTime, dryingRemainingPercent, canControl, controlCleaning, CONSUMABLES, consumableStatus, ROBOT_FIELDS, robotSettings, changeRobotSetting, STATION_FIELDS, STATION_ACTIONS, stationActions, pressStationAction, stationSettings, changeStationSetting, supportsZoneDevice, ZONE_CHOICES, zoneDeviceOptions, vacuumEntries, cameraEntries, defaultEntity, roomSelectionState, hasRoomList, roomActionAvailable, mapId, mapPicture, mapCalibration, trustedCamera, robotTelemetry, dockActivity, zoneReady, startZone, zoneSettingsPayload,
-  zoneAutomationYaml, scheduleState, scheduleRoomOptions, setSchedule, deleteSchedule, mapSelectionState, selectMap, supportsRoomSkip,
+  supportsMultiZone, zoneAutomationYaml, scheduleState, scheduleRoomOptions, setSchedule, deleteSchedule, mapSelectionState, selectMap, supportsRoomSkip,
   cleaningPathColors, cleaningModeActions:dysonCleaningModeActions,
   mapPictureAllowed:picture => typeof picture === 'string' && picture.startsWith('/api/camera_proxy/'),
 });
@@ -3974,10 +4031,16 @@ function zonePlanReady(hass, registry, plan) {
   return zonePlanMatches(hass,registry,plan) && zoneStartReady(hass,registry,plan.vacuum)
     && roomMap(hass,registry,plan.vacuum) === plan.mapId;
 }
-function zonePlanAction(plan) {
-  const s=plan.settings;
-  return {action:`${DOMAIN}.start_target_clean`,data:{device_id:plan.backend.deviceId,map_id:plan.mapId,rectangle:plan.rectangle,
+function supportsMultiZone(hass) {
+  // The proposed list field is absent from the single-target service in beta.9.
+  return Object.hasOwn(hass?.services?.[DOMAIN]?.start_target_clean?.fields ?? {}, 'rectangles');
+}
+function targetAction(backend, mapId, target, s) {
+  return {action:`${DOMAIN}.start_target_clean`,data:{device_id:backend.deviceId,map_id:mapId,...target,
     cleaning_mode:s.clean_type,vacuum_power:s.cleaning_strategy,water_level:s.water_level,mop_passes:s.mop_passes,dry_passes:s.dry_passes}};
+}
+function zonePlanAction(plan) {
+  return targetAction(plan.backend, plan.mapId, {rectangle:plan.rectangle}, plan.settings);
 }
 function planReadinessTemplate(plan, rooms = false) {
   const {deviceId,mapEntity,dockEntity}=plan.backend, vacuum=plan.vacuum;
@@ -4010,23 +4073,25 @@ function roomPlanActions(plan) {
     {action:`${DOMAIN}.start_zone_clean`,data:{device_id:plan.backend.deviceId,map:plan.mapId,zones:plan.roomIds}},
   ];
 }
-function zoneActionData(request) {
+function zoneActionData(request, hass) {
   const backend=request.backend;
   if (backend?.integration !== DOMAIN || !backend.deviceId) throw new UiError('The Dyson device was not found in the entity registry.');
-  return zonePlanAction({backend,mapId:String(request.calibration.map_id),rectangle:zoneRobotRectangle(request.rect,request.calibration,request.rotation),
-    settings:spotScrubAdapter.zoneSettingsPayload(request.mode,request.strategy,request.water,request.passes)});
+  const target=zoneTargetPayload(request);
+  if (target.rectangles && !supportsMultiZone(hass)) throw new UiError('This action is not available for the current robot state.');
+  return targetAction(backend, String(request.calibration.map_id), target,
+    spotScrubAdapter.zoneSettingsPayload(request.mode,request.strategy,request.water,request.passes));
 }
-function zoneAutomationYaml(request) {
-  const action=zoneActionData(request);
+function zoneAutomationYaml(request, hass) {
+  const action=zoneActionData(request,hass);
   return [`action: ${action.action}`,'data:',...Object.entries(action.data).map(([key,value]) => `  ${key}: ${JSON.stringify(value)}`)].join('\n');
 }
 async function startZone(hass, request) {
   const {vacuum,camera,calibration,trusted,preview,registry=[],devices=[]}=request;
-  if (!supportsZoneDevice(registry,devices,vacuum,hass) || !zoneReady(hass,vacuum,camera,calibration,trusted,preview,registry)
-      || !zoneHasMinimumSize(request.rect,calibration,request.rotation)) throw new UiError('This action is not available for the current robot state.');
+  if (!supportsZoneDevice(registry,devices,vacuum,hass) || !zoneReady(hass,vacuum,camera,calibration,trusted,preview,registry))
+    throw new UiError('This action is not available for the current robot state.');
   const backend=zonePlanContext(hass,registry,vacuum);
   if (!backend) throw new UiError('The room map is unavailable or ambiguous. Refresh rooms and check the integration.');
-  const action=zoneActionData({...request,backend}), key=backend.deviceId;
+  const action=zoneActionData({...request,backend},hass), key=backend.deviceId;
   if (pending.has(key)) throw new UiError('An action for this Dyson is already running in this browser.');
   pending.add(key);
   try { return await hass.callService(DOMAIN,'start_target_clean',action.data); }
@@ -4245,7 +4310,7 @@ return Object.freeze({ id:DOMAIN, infoTabs:['consumables'], mapEntityLabel:'Map 
   dryingRemainingTime, dryingRemainingPercent:() => null,
   stationSettings:() => [], stationActions:() => [], robotSettings:() => [],
   changeStationSetting:unsupported, pressStationAction:unsupported, changeRobotSetting:unsupported,
-  supportsZoneDevice, zoneReady, startZone, zoneCameraEntity, zonePlanContext, zonePlanMatches, zonePlanReady, zonePlanAction, zonePlanReadinessTemplate, zoneAutomationYaml,
+  supportsZoneDevice, supportsMultiZone, zoneReady, startZone, zoneCameraEntity, zonePlanContext, zonePlanMatches, zonePlanReady, zonePlanAction, zonePlanReadinessTemplate, zoneAutomationYaml,
   zoneCalibrationNotice:'Map calibration is unavailable. Run a new clean on the current map, then try again.',
   zoneCropContent:true,
   zoneSettingsPayload:spotScrubAdapter.zoneSettingsPayload,
@@ -4774,6 +4839,23 @@ if (!customElements.get('dyson-planner-map')) customElements.define('dyson-plann
 // Owns the frozen image and pointer interaction. HA updates never replace its DOM.
 class DysonPlannerZone extends HTMLElement {
   get adapter() { return this.integrationAdapter ?? getIntegrationAdapter(); }
+  // Selection never changes the order sent to the robot. Keep rect as the
+  // active image-space rectangle for dragging and the single-zone editor.
+  rects = [];
+  activeIndex = 0;
+  get rect() { return this.rects[this.activeIndex] ?? null; }
+  set rect(value) {
+    if (value) this.rects[this.activeIndex] = value;
+    else { this.rects = []; this.activeIndex = 0; }
+  }
+  get multiAvailable() {
+    return !this.editorOnly && !!this.adapter.supportsMultiZone?.(this.hass);
+  }
+  get zonesValid() {
+    return this.rects.length > 0 && this.rects.length <= MAX_ZONE_COUNT
+      && (this.rects.length === 1 || this.multiAvailable)
+      && this.rects.every(rect => zoneHasMinimumSize(rect,this.calibration,this.rotation));
+  }
   constructor() {
     super(); this.attachShadow({ mode: 'open' }); this.language = 'en'; this.strategy = 'auto'; this.mode = 'vacuum'; this.water = 'low'; this.passes = 1;
     this.shadowRoot.innerHTML = `<style>
@@ -4807,6 +4889,18 @@ class DysonPlannerZone extends HTMLElement {
       :host([fullscreen]) .actions .library{flex:0 0 44px}
       :host([fullscreen]) .settings-overlay{padding:12px;align-items:center;justify-content:center}
       :host([fullscreen]) .settings-panel{max-width:620px;max-height:100%}
+      .zone-tools{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 var(--dp-padding,20px)}
+      .zone-tools button{display:grid;place-items:center;min-width:44px;padding:0}
+      .zone-tools button:not(:disabled){color:var(--dp-accent)}
+      .zone-tools select{font:inherit;font-size:14px;font-variant-numeric:tabular-nums;color:inherit;background:var(--dp-bg);border:0;padding:0 6px;max-width:100%;min-width:0;height:44px}
+      .zone-tools select:disabled{opacity:1;color:var(--dp-muted);appearance:none;text-align:center}
+      .zone-tools select:focus-visible{outline:2px solid var(--dp-accent);border-radius:8px}
+      .zone-inactive{fill:color-mix(in srgb,var(--dp-accent) 9%,transparent);stroke:var(--dp-accent);stroke-dasharray:5 3;stroke-width:2;vector-effect:non-scaling-stroke;cursor:pointer;touch-action:none}
+      .zone-number{cursor:pointer;touch-action:none}
+      .zone-number circle{fill:#10252de6;stroke:white;stroke-width:1.5}
+      .zone-number.selected circle{fill:var(--dp-accent)}
+      .zone-number text{font:bold 12px sans-serif;fill:white;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:#0004;stroke-width:1px}
+      .zone-number.selected{pointer-events:none}
       .area{fill:color-mix(in srgb,var(--dp-accent) 22%,transparent);stroke:var(--dp-accent);stroke-width:2;vector-effect:non-scaling-stroke;cursor:move;touch-action:none}
       .handle-hit{fill:transparent;cursor:nwse-resize;touch-action:none}.handle{pointer-events:none;filter:drop-shadow(0 1px 2px #0006);fill:var(--dp-accent);stroke:white;stroke-width:2;vector-effect:non-scaling-stroke;cursor:nwse-resize;touch-action:none}
       [tabindex]:focus{outline:none;stroke:white;stroke-width:3}.hint{fill:none;pointer-events:none;font:22px sans-serif}
@@ -4867,8 +4961,13 @@ class DysonPlannerZone extends HTMLElement {
       [hidden]{display:none!important}
     </style>
     <p class="fullscreen-message" role="status" aria-live="polite" hidden></p>
-    <div class="map-frame"><svg hidden aria-label="Zone selection"><defs><clipPath id="zone-map-clip"><rect/></clipPath></defs><g clip-path="url(#zone-map-clip)"><image/></g><rect class="area" tabindex="0" role="button"/><g class="zone-size" pointer-events="none"><rect fill="#10252de6"/><text fill="white" dominant-baseline="central" text-anchor="middle"></text></g><circle class="handle-hit" tabindex="0" role="button"/><circle class="handle"/><path class="hint" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M-5 -5 L5 5 M0 5 H5 V0 M-5 0 V-5 H0"/></svg><button class="zone-fullscreen-open" data-do="fullscreen" aria-haspopup="dialog" hidden><ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon></button></div>
+    <div class="map-frame"><svg hidden aria-label="Zone selection"><defs><clipPath id="zone-map-clip"><rect/></clipPath></defs><g clip-path="url(#zone-map-clip)"><image/></g><g class="other-zones"/><rect class="area" tabindex="0" role="button"/><g class="zone-numbers" aria-hidden="true"/><g class="zone-size" pointer-events="none"><rect fill="#10252de6"/><text fill="white" dominant-baseline="central" text-anchor="middle"></text></g><circle class="handle-hit" tabindex="0" role="button"/><circle class="handle"/><path class="hint" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M-5 -5 L5 5 M0 5 H5 V0 M-5 0 V-5 H0"/></svg><button class="zone-fullscreen-open" data-do="fullscreen" aria-haspopup="dialog" hidden><ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon></button></div>
     <button class="zone-fullscreen-exit" data-do="exit-fullscreen" hidden><ha-icon icon="mdi:fullscreen-exit" aria-hidden="true"></ha-icon></button>
+    <div class="zone-tools" hidden>
+      <button type="button" data-do="add-zone"><ha-icon icon="mdi:plus" aria-hidden="true"></ha-icon></button>
+      <select class="zone-index"></select>
+      <button type="button" data-do="delete-zone" disabled><ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon></button>
+    </div>
     <p class="editor-message" role="status" hidden></p><button class="zone-retry" data-do="refresh" hidden></button><div class="actions"><div class="secondary-actions"><button class="library" data-do="saved-zones" aria-haspopup="dialog" hidden><ha-icon icon="mdi:folder-open-outline" aria-hidden="true"></ha-icon></button><button class="zone-settings-open" data-do="settings" aria-haspopup="dialog"><span class="zone-mode-label"></span><ha-icon icon="mdi:cog" aria-hidden="true"></ha-icon></button></div><button class="start" data-do="start"></button></div>
     <div class="settings-overlay" hidden><section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="zone-settings-title"><header><button data-do="back-settings" hidden><ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon></button><h3 id="zone-settings-title" data-i18n="Settings"></h3><button data-do="close-settings" aria-label="Close"><ha-icon icon="mdi:close" aria-hidden="true"></ha-icon></button></header><div class="settings-content"><div class="settings-fields">
       <label for="zone-mode" data-i18n="Cleaning mode"></label><select id="zone-mode"><option value="vacuum" data-i18n="Vacuum"></option><option value="vacuumAndMop" data-i18n="Vacuum and Mop"></option><option value="mop" data-i18n="Mop"></option><option value="vacuumThenMop" data-i18n="Vacuum then Mop"></option></select>
@@ -4909,6 +5008,9 @@ class DysonPlannerZone extends HTMLElement {
     });
     this.svg = this.shadowRoot.querySelector('svg');
     this.image = this.shadowRoot.querySelector('image');
+    this.zoneTools = this.shadowRoot.querySelector('.zone-tools');
+    this.zonePicker = this.zoneTools.querySelector('select');
+    this.zonePicker.addEventListener('change', () => this.selectZone(Number(this.zonePicker.value)));
     this.area = this.shadowRoot.querySelector('.area');
     this.handle = this.shadowRoot.querySelector('.handle-hit');
     this.handleVisual = this.shadowRoot.querySelector('.handle');
@@ -4922,6 +5024,8 @@ class DysonPlannerZone extends HTMLElement {
       if (passes && !passes.disabled && !this.sending) { this.passes=Number(passes.dataset.passes); this.labels(); this.draw(); return; }
       const action = event.target.closest('button')?.dataset.do;
       if (!action || event.target.closest('button').disabled) return;
+      if (action === 'add-zone') { this.addZone(); return; }
+      if (action === 'delete-zone') { this.deleteZone(); return; }
       if (action === 'fullscreen' || action === 'exit-fullscreen') {
         event.preventDefault(); event.stopPropagation();
         if (!this.editorOnly && this.theme === 'modern') this.dispatchEvent(new CustomEvent('zone-fullscreen',{
@@ -4929,14 +5033,14 @@ class DysonPlannerZone extends HTMLElement {
         }));
         return;
       }
-      if (action === 'create-ha-schedule' && this.haSchedules && this.exportReady()) {
+      if (action === 'create-ha-schedule' && this.rects.length === 1 && this.haSchedules && this.exportReady()) {
         const plan = this.scheduleZonePlan();
         this.closeSettings(false);
         this.dispatchEvent(new CustomEvent('zone-schedule-create',{detail:plan,bubbles:true,composed:true}));
         return;
       }
       if (action === 'refresh') this.load();
-      if(action==='saved-zones' && this.haSchedules && this.haScheduleWritable && !this.editorOnly){
+      if(action==='saved-zones' && this.rects.length === 1 && this.haSchedules && this.haScheduleWritable && !this.editorOnly){
         this.dispatchEvent(new CustomEvent('zone-library-open',{bubbles:true,composed:true}));return;
       }
       if (action === 'settings') { this.setDialogView(false); this.dialog.hidden=false; this.shadowRoot.querySelector('[data-do="close-settings"]').focus({preventScroll:true}); }
@@ -4952,15 +5056,46 @@ class DysonPlannerZone extends HTMLElement {
       this.drag = null; this.updateFullscreenLauncher();
     });
     this.svg.addEventListener('keydown', event => {
-      if (!this.rect || this.sending || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
+      if (!this.rect || this.sending || this.fullscreenPending || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
       event.preventDefault();
       const step = event.shiftKey ? .05 : .01;
       this.adjust(this.rect, event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0,
         event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0, event.target === this.handle);
     });
   }
+  selectZone(index) {
+    if (this.drag || this.sending || this.fullscreenPending || !this.rects[index]) return;
+    this.activeIndex = index;
+    this.draw();
+  }
+  addZone() {
+    if (!this.multiAvailable || !this.rect || !this.calibration || this.controller || this.drag
+        || this.sending || this.fullscreenPending || this.rects.length >= MAX_ZONE_COUNT) return;
+    const [left,top,right,bottom] = this.viewport ?? [0,0,1,1];
+    const [mw,mh] = zoneMinimumSize(this.calibration,this.rotation);
+    if (mw > right-left || mh > bottom-top) return;
+    // Prefer a free patch near the centre. Overlap remains legal, even if
+    // every candidate is occupied. No assumptions about walkable floor.
+    const w = Math.max(mw,(right-left)*.22), h = Math.max(mh,(bottom-top)*.22);
+    let next, best = Infinity;
+    for (let row=0; row<=8; row++) for (let column=0; column<=8; column++) {
+      const x = left + (right-left-w)*column/8, y = top + (bottom-top-h)*row/8;
+      const overlap = this.rects.reduce((sum,[x1,y1,x2,y2]) => sum
+        + Math.max(0,Math.min(x+w,x2)-Math.max(x,x1))*Math.max(0,Math.min(y+h,y2)-Math.max(y,y1)),0);
+      const score = overlap/(w*h) + .001*((row-4)**2 + (column-4)**2);
+      if (score < best) { best = score; next = [x,y,x+w,y+h]; }
+    }
+    this.rects.push(next);
+    this.selectZone(this.rects.length-1);
+  }
+  deleteZone() {
+    if (this.rects.length < 2 || this.sending || this.controller || this.drag || this.fullscreenPending) return;
+    this.rects.splice(this.activeIndex,1);
+    this.selectZone(Math.min(this.activeIndex,this.rects.length-1));
+  }
   snapshot() {
     return { strategy:this.strategy, mode:this.mode, water:this.water, passes:this.passes, calibration:this.calibration, rect:this.rect ? [...this.rect] : null,
+      ...(this.rects?.length>1 ? {rects:this.rects.map(r=>[...r]),activeIndex:this.activeIndex} : {}),
       vacuum:this.vacuum, camera:this.camera, rotation:this.rotation,preserveSettings:!!this.preserveSettings };
   }
   scheduleZonePlan() {
@@ -4974,7 +5109,7 @@ class DysonPlannerZone extends HTMLElement {
     return values;
   }
   async loadSavedPlan(plan) {
-    if(this.editorOnly || this.sending || String(this.adapter.mapId(this.hass,this.vacuum,this.registry ?? []))!==plan.mapId)return false;
+    if(this.editorOnly || this.rects?.length>1 || this.sending || String(this.adapter.mapId(this.hass,this.vacuum,this.registry ?? []))!==plan.mapId)return false;
     const values=this.validateSavedPlanSettings(plan);
     this._savedEditorPlan=structuredClone(plan);
     this.preserveSettings=true;Object.assign(this,values);
@@ -5004,7 +5139,7 @@ class DysonPlannerZone extends HTMLElement {
   zoneRequest() {
     return { vacuum:this.vacuum, camera:this.camera, calibration:this.calibration, trusted:this.trusted, preview:this.preview,
       registry:this.registry ?? [],devices:this.devices ?? [],backend:this.adapter.zonePlanContext?.(this.hass,this.registry ?? [],this.vacuum),
-      rect:this.rect, rotation:this.rotation, mode:this.mode, strategy:this.strategy, water:this.water, passes:this.passes };
+      rect:this.rect, ...(this.rects.length>1 ? {rects:this.rects.map(r=>[...r])} : {}), rotation:this.rotation, mode:this.mode, strategy:this.strategy, water:this.water, passes:this.passes };
   }
   calibrationCurrent() {
     const current = this.adapter.mapCalibration(this.hass,this.camera), stored = this.calibration;
@@ -5017,14 +5152,14 @@ class DysonPlannerZone extends HTMLElement {
     return !!(!this.sending && !this.controller && !this.preview && this.trusted && this.objectUrl
       && this.settingsReady() && typeof this.adapter.zoneAutomationYaml === 'function'
       && (!this.adapter.zonePlanContext || !!this.adapter.zonePlanContext(this.hass,this.registry ?? [],this.vacuum))
-      && validZoneCalibration(c) && zoneHasMinimumSize(this.rect,c,this.rotation)
+      && validZoneCalibration(c) && this.zonesValid
       && String(this.adapter.mapId(this.hass,this.vacuum,this.registry ?? [])) === String(c.map_id)
       && this.calibrationCurrent());
   }
   openYaml() {
     if (!this.exportReady()) return;
     const request = structuredClone(this.zoneRequest());
-    this.yamlExport = { request, yaml:this.adapter.zoneAutomationYaml(request),
+    this.yamlExport = { request, yaml:this.adapter.zoneAutomationYaml(request,this.hass),
       widthCm:(this.rect[2]-this.rect[0])*this.width/this.calibration.pixels_per_metre*100,
       heightCm:(this.rect[3]-this.rect[1])*this.height/this.calibration.pixels_per_metre*100 };
     this.shadowRoot.querySelector('.yaml-code').value = this.yamlExport.yaml;
@@ -5046,7 +5181,7 @@ class DysonPlannerZone extends HTMLElement {
     if (!this.yamlExport) return;
     const { request:r, widthCm, heightCm } = this.yamlExport;
     const lengthUnit = this.dimensionUnit === 'inch' ? 'in' : this.dimensionUnit === 'cm' ? 'cm' : this.hass?.config?.unit_system?.length;
-    root.querySelector('.yaml-summary strong').textContent = zoneDimensionText(widthCm,heightCm,lengthUnit);
+    root.querySelector('.yaml-summary strong').textContent = r.rects ? this.t('Zones') + ' · ' + r.rects.length : zoneDimensionText(widthCm,heightCm,lengthUnit);
     const label = (key,value) => this.t(this.capabilities?.[key]?.options.find(([,v]) => v === value)?.[0] ?? 'Unavailable');
     const details = [label('mode',r.mode)];
     if (r.mode !== 'mop') details.push(label('strategy',r.strategy));
@@ -5084,7 +5219,7 @@ class DysonPlannerZone extends HTMLElement {
     }); this.observer.observe(this);
     if (this.hasAttribute('fit-height') || this.hasAttribute('manual-height') || this.hasAttribute('fullscreen')) this.observer.observe(this.shadowRoot.querySelector('.map-frame'));
     if (this.hasAttribute('manual-height')) {
-      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer.observe(element);
+      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-tools,.zone-retry,.editor-message')) this.observer.observe(element);
     }
   }
   // The card's fullscreen shell changes only presentation. Keep this editor's
@@ -5179,12 +5314,12 @@ class DysonPlannerZone extends HTMLElement {
     const frame = this.shadowRoot.querySelector('.map-frame');
     if (manual) {
       this.observer?.observe(frame);
-      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer?.observe(element);
+      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-tools,.zone-retry,.editor-message')) this.observer?.observe(element);
     } else {
       cancelAnimationFrame(this._manualResizeFrame); this._manualResizeFrame = null;
       frame.style.removeProperty('--manual-map-min-height');
       if (!this.hasAttribute('fit-height') && !this.hasAttribute('fullscreen')) this.observer?.unobserve(frame);
-      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-retry,.editor-message')) this.observer?.unobserve(element);
+      for (const element of this.shadowRoot.querySelectorAll('.actions,.zone-tools,.zone-retry,.editor-message')) this.observer?.unobserve(element);
       this._manualHeightMinimum = undefined;
     }
     this.updateManualHeightMinimum();
@@ -5374,7 +5509,7 @@ class DysonPlannerZone extends HTMLElement {
   }
   async load() {
     if (this.sending) return;
-    const previous = this.calibration && this.rect ? { calibration: this.calibration, rect: [...this.rect] } : this.restoreDraft;
+    const previous = this.calibration && this.rect ? this.snapshot() : this.restoreDraft;
     this.restoreDraft = null;
     this.controller?.abort(); this.clear(); this.attempted = true;this.loadFailed=false;
     const controller = new AbortController(); this.controller = controller;
@@ -5419,14 +5554,18 @@ class DysonPlannerZone extends HTMLElement {
               view[0]+(view[2]-view[0])*.7,view[1]+(view[3]-view[1])*.7];
             const sameTransform = previous?.calibration && previous.rect && ['version','map_id','units','image_width','image_height','pixels_per_metre','padding','min_x','max_y','world_to_image']
               .every(key => String(previous.calibration[key]) === String(c[key]));
-            this.rect = sameTransform ? previous.rect : initial;
+            if (sameTransform && previous.rects && !this._savedEditorPlan && !this.editorOnly) {
+              this.rects = previous.rects.map(r => fitZoneMinimum(r,this.calibration,this.rotation));
+              this.activeIndex = previous.activeIndex;
+            } else this.rect = sameTransform ? previous.rect : initial;
             if (this._savedEditorPlan) {
               if (this._savedEditorPlan.mapId !== this.calibration.map_id) throw new Error('The zone schedule context changed. Reopen the editor.');
               this.rect = zoneImageRectangle(this._savedEditorPlan.rectangle,this.calibration,this.rotation);
               this._savedEditorPlan = null;
             }
             this.rect = fitZoneMinimum(this.rect,this.calibration,this.rotation);
-            this.viewport = zoneViewport(this.contentBounds,this.rotation,this.rect);
+            this.viewport = zoneViewport(this.contentBounds,this.rotation);
+            for (const rect of this.rects) this.viewport = zoneViewport(this.viewport,0,rect);
             this._mapRefreshPending = false; this.note = ''; return;
           }
           await new Promise(resolve => setTimeout(resolve, 150));
@@ -5444,6 +5583,60 @@ class DysonPlannerZone extends HTMLElement {
       if (this.controller === controller) { this.controller = null; this.draw(); }
     }
   }
+  updateZoneTools() {
+    const count = this.rects.length;
+    this.zoneTools.hidden = !count || this.editorOnly || (!this.multiAvailable && count < 2);
+    if (this.zoneTools.hidden) return;
+    const busy = !!(this.sending || this.controller || this.fullscreenPending);
+    const add = this.zoneTools.querySelector('[data-do="add-zone"]');
+    const remove = this.zoneTools.querySelector('[data-do="delete-zone"]');
+    add.disabled = busy || !this.multiAvailable || count >= MAX_ZONE_COUNT;
+    remove.disabled = busy || count === 1;
+    this.zonePicker.disabled = busy || count === 1;
+    if (this.zonePicker.options.length !== count || this.pickerLanguage !== this.language) {
+      this.pickerLanguage = this.language;
+      for (const [el,key] of [[add,'Add zone'],[remove,'Delete selected zone'],[this.zonePicker,'Selected zone']]) {
+        el.title = this.t(key);
+        el.setAttribute('aria-label',el.title);
+      }
+      this.zonePicker.replaceChildren(...this.rects.map((_,i) =>
+        new Option(this.t('Zone') + ' ' + (i+1) + (count>1 ? ' / ' + count : ''),String(i))));
+    }
+    if (this.zonePicker.selectedIndex !== this.activeIndex) this.zonePicker.selectedIndex = this.activeIndex;
+  }
+  drawZoneOrder(scale) {
+    const areas = this.svg.querySelector('.other-zones'), badges = this.svg.querySelector('.zone-numbers');
+    const count = this.rects.length > 1 ? this.rects.length : 0;
+    // Keep nodes stable while dragging and on HA state updates.
+    if (badges.childElementCount !== count) {
+      areas.replaceChildren();
+      badges.replaceChildren();
+      const svg = tag => document.createElementNS('http://www.w3.org/2000/svg',tag);
+      for (let i=0; i<count; i++) {
+        const rect=svg('rect'), badge=svg('g'), circle=svg('circle'), text=svg('text');
+        rect.classList.add('zone-inactive');
+        badge.classList.add('zone-number');
+        rect.dataset.index=badge.dataset.index=String(i);
+        circle.setAttribute('r',11);
+        text.textContent=String(i+1);
+        badge.append(circle,text);
+        areas.append(rect);
+        badges.append(badge);
+      }
+    }
+    for (let i=0; i<count; i++) {
+      const area=areas.children[i], badge=badges.children[i], selected=i===this.activeIndex;
+      const [x,y,x2,y2]=this.rects[i];
+      area.toggleAttribute('hidden',selected);
+      if (!selected) {
+        area.setAttribute('x',x*this.width); area.setAttribute('y',y*this.height);
+        area.setAttribute('width',(x2-x)*this.width); area.setAttribute('height',(y2-y)*this.height);
+      }
+      badge.classList.toggle('selected',selected);
+      const dx=Math.min(14*scale,(x2-x)*this.width/2), dy=Math.min(14*scale,(y2-y)*this.height/2);
+      badge.setAttribute('transform',`translate(${x*this.width+dx} ${y*this.height+dy}) scale(${scale})`);
+    }
+  }
   draw() {
     if (!this.svg) return;
     if (this.editorOnly) this.dialog.hidden=false;
@@ -5452,8 +5645,9 @@ class DysonPlannerZone extends HTMLElement {
     // Safari can scroll a focused SVG back into view when its geometry is
     // rewritten. HA telemetry must not touch the frozen selection's DOM.
     const lengthUnit = this.dimensionUnit === 'inch' ? 'in' : this.dimensionUnit === 'cm' ? 'cm' : this.hass?.config?.unit_system?.length;
+    this.updateZoneTools();
     const svgBox=this.svg.getBoundingClientRect();
-    const geometry = JSON.stringify([c, this.rotation, this.viewport, this.rect, svgBox.width, svgBox.height, lengthUnit, this.dimensionUnit]);
+    const geometry = JSON.stringify([c, this.rotation, this.viewport, this.rects, this.activeIndex, svgBox.width, svgBox.height, lengthUnit, this.dimensionUnit]);
     const geometryChanged = geometry !== this._geometry;
     this._geometry = geometry;
     if (geometryChanged) {
@@ -5472,10 +5666,12 @@ class DysonPlannerZone extends HTMLElement {
         this.image.setAttribute('transform', transform);
       }
       for (const el of [this.area,this.handle,this.handleVisual,this.hint,this.shadowRoot.querySelector('.zone-size')]) el.toggleAttribute('hidden', !this.rect);
+      if (!this.rect) this.drawZoneOrder(1);
       if (c && this.rect) {
         const [x,y,x2,y2] = this.rect;
         const matrix=this.svg.getScreenCTM();
-        const scale=matrix ? 1/Math.hypot(matrix.a,matrix.b) : 1;
+        const scale=matrix ? 1/(Math.hypot(matrix.a,matrix.b) || 1) : 1;
+        this.drawZoneOrder(scale);
         for (const [key,value] of Object.entries({ x:x*this.width,y:y*this.height,width:(x2-x)*this.width,height:(y2-y)*this.height })) this.area.setAttribute(key,value);
         for (const [el,radius] of [[this.handle,20],[this.handleVisual,13]]) {
           el.setAttribute('cx',x2*this.width); el.setAttribute('cy',y2*this.height); el.setAttribute('r',radius*scale);
@@ -5512,10 +5708,12 @@ class DysonPlannerZone extends HTMLElement {
     const exportReady = this.exportReady();
     const create = this.shadowRoot.querySelector('[data-do="create-ha-schedule"]');
     create.hidden = !this.haSchedules;
-    create.disabled = !exportReady || !this.haScheduleWritable;
-    create.title = this.haScheduleWritable ? '' : this.t('Administrator access is required to manage HA zone schedules.');
+    const multi = this.rects.length > 1;
+    create.disabled = multi || !exportReady || !this.haScheduleWritable;
+    create.title = multi ? this.t('Saved zones and schedules support one rectangle.') : this.haScheduleWritable ? '' : this.t('Administrator access is required to manage HA zone schedules.');
     const library=this.shadowRoot.querySelector('[data-do="saved-zones"]');
-    library.hidden=this.editorOnly || !this.haSchedules;library.disabled=!!this.sending || this.fullscreenPending || !this.haScheduleWritable;
+    library.hidden=this.editorOnly || !this.haSchedules;library.disabled=multi || !!this.sending || this.fullscreenPending || !this.haScheduleWritable;
+    library.title=this.t(multi ? 'Saved zones and schedules support one rectangle.' : 'Load saved zones');
     const staleCalibration = validZoneCalibration(c) && !this.calibrationCurrent();
     this.shadowRoot.querySelector('[data-do="refresh"]').hidden=!(this.loadFailed || staleCalibration) || !!this.controller;
     if (this.editorOnly) {
@@ -5535,13 +5733,15 @@ class DysonPlannerZone extends HTMLElement {
     for (const action of ['settings','refresh','start']) {
       const button = this.shadowRoot.querySelector(`[data-do="${action}"]`);
       const disabled = !!this.sending || this.fullscreenPending
-        || (action === 'start' && (!ready || !zoneHasMinimumSize(this.rect,c,this.rotation) || !!this.controller))
+        || (action === 'start' && (!ready || !this.zonesValid || (multi && staleCalibration) || !!this.controller))
         || (action === 'refresh' && !!this.controller);
       if (button.disabled !== disabled) button.disabled = disabled;
     }
     const message = this.t(this.note || (!this.trusted ? 'Camera must belong to the selected robot.'
       : staleCalibration ? 'Image and calibration do not match. Reload the map.'
-      : !c ? 'A calibrated map is required. Reload the map.' : !ready && !this.editorOnly ? 'Zone start unavailable: check robot readiness, map and integration action.'
+      : !c ? 'A calibrated map is required. Reload the map.'
+      : multi && !this.multiAvailable ? 'Multiple zones are unavailable. Remove extra zones or check the integration.'
+      : !ready && !this.editorOnly ? 'Zone start unavailable: check robot readiness, map and integration action.'
       : ''));
     const editorMessage=this.shadowRoot.querySelector('.editor-message');
     editorMessage.hidden=!this.editorOnly || !message;
@@ -5558,8 +5758,14 @@ class DysonPlannerZone extends HTMLElement {
     return [p.x/this.width,p.y/this.height];
   }
   pointerDown(event) {
-    if (!this.rect || this.sending || this.fullscreenPending || (event.pointerType === 'mouse' && event.button !== 0)
-      || ![this.area,this.handle].includes(event.target)) return;
+    if (!this.rect || this.drag || this.sending || this.fullscreenPending || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    const inactive = event.target.closest('.zone-inactive,.zone-number');
+    if (inactive) {
+      event.preventDefault(); event.stopPropagation();
+      this.selectZone(Number(inactive.dataset.index));
+      return;
+    }
+    if (![this.area,this.handle].includes(event.target)) return;
     event.preventDefault(); event.stopPropagation(); this.drag = { id:event.pointerId,start:this.point(event),rect:[...this.rect],resize:event.target === this.handle };
     this.svg.setPointerCapture(event.pointerId);
   }
@@ -5579,8 +5785,9 @@ class DysonPlannerZone extends HTMLElement {
   }
   async start() {
     if (this.editorOnly) return;
-    if (this.sending || !this.settingsReady() || !zoneHasMinimumSize(this.rect,this.calibration,this.rotation) || !this.adapter.zoneReady(this.hass,this.vacuum,this.camera,this.calibration,this.trusted,this.preview,this.registry ?? [])) return;
-    const dimensions = { widthCm:(this.rect[2]-this.rect[0])*this.width/this.calibration.pixels_per_metre*100,
+    if (this.sending || this.fullscreenPending || this.controller || !this.settingsReady() || !this.zonesValid
+        || (this.rects.length>1 && !this.calibrationCurrent()) || !this.adapter.zoneReady(this.hass,this.vacuum,this.camera,this.calibration,this.trusted,this.preview,this.registry ?? [])) return;
+    const dimensions = this.rects.length>1 ? {count:this.rects.length} : { widthCm:(this.rect[2]-this.rect[0])*this.width/this.calibration.pixels_per_metre*100,
       heightCm:(this.rect[3]-this.rect[1])*this.height/this.calibration.pixels_per_metre*100 };
     this.sending = true; this.labels(); this.note = 'Sending zone start …'; this.draw();
     const start = {};
@@ -10202,7 +10409,8 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     title.textContent = this.t(view.simulated ? 'Cleaning session preview' : 'Cleaning session');
     const zone = this.requestedPlan?.zone;
     const unit = this.config.zone_dimension_unit === 'inch' ? 'in' : this.config.zone_dimension_unit === 'cm' ? 'cm' : this._hass?.config?.unit_system?.length;
-    const chips = zone ? `<li>${this.ht('Zone')}: ${h(zoneDimensionText(zone.widthCm,zone.heightCm,unit))}</li>`
+    const chips = zone?.count ? `<li>${this.ht('Zones')} · ${zone.count}</li>`
+      : zone ? `<li>${this.ht('Zone')}: ${h(zoneDimensionText(zone.widthCm,zone.heightCm,unit))}</li>`
       : (this.requestedPlan?.rooms ?? []).map(r => `<li>${h(r.name)}</li>`).join('');
     const list = root.querySelector('.requested');
     if (list.innerHTML !== chips) list.innerHTML = chips;
@@ -10283,7 +10491,9 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const valid = dimensions && ['widthCm','heightCm'].every(key => Number.isFinite(dimensions[key]) && dimensions[key] > 0);
     const fullscreenWaiting = this.acceptFullscreenStart(attempt);
     this.zoneView = fullscreenWaiting; this.zoneDraft = fullscreenWaiting ? this.zonePlanner().snapshot() : null;
-    this.requestedPlan = valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null; this.message = ''; this.error = false;
+    this.requestedPlan = Number.isInteger(dimensions?.count) && dimensions.count>1 ? {zone:{count:dimensions.count}}
+      : valid ? {zone:{widthCm:dimensions.widthCm,heightCm:dimensions.heightCm}} : null;
+    this.message = ''; this.error = false;
     attempt.accepted=true; attempt.plan=this.requestedPlan;
     this.clearPendingStart();
     this.beginFullscreenStartConfirmation(attempt);

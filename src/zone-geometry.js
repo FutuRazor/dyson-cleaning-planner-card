@@ -97,6 +97,25 @@ export function zoneHasMinimumSize(rect, c, rotation = 0) {
   const [w,h] = zoneMinimumSize(c, rotation);
   return rect[2]-rect[0]+1e-10 >= w && rect[3]-rect[1]+1e-10 >= h;
 }
+
+// Beta planning limit based on an observed RB05 run. The firmware limit is unknown.
+export const MAX_ZONE_COUNT = 12;
+
+// Both adapters use the same ordered metric targets for live starts and export.
+// In a multi-zone draft, rect is only the active selection inside rects.
+export function zoneTargetPayload({ rect, rects, calibration, rotation }) {
+  const convert = selection => {
+    const target = zoneRobotRectangle(selection, calibration, rotation);
+    if (!zoneHasMinimumSize(selection, calibration, rotation) || !target.every(Number.isFinite)
+        || target[0] >= target[2] || target[1] >= target[3]) throw new Error('Invalid zone geometry');
+    return target;
+  };
+  if (rects === undefined) return { rectangle:convert(rect) };
+  if (!Array.isArray(rects) || rects.length < 2 || rects.length > MAX_ZONE_COUNT) throw new Error('Invalid zone count');
+  // Visit sparse entries too. Reject incomplete lists and preserve deliberate repeats.
+  return { rectangles:Array.from(rects, convert) };
+}
+
 export function fitZoneMinimum(rect, c, rotation = 0) {
   const [mw,mh] = zoneMinimumSize(c, rotation);
   const w=Math.min(1,Math.max(mw,rect[2]-rect[0])), h=Math.min(1,Math.max(mh,rect[3]-rect[1]));

@@ -1,5 +1,11 @@
 // German display text. Entity names and protocol values are never rewritten.
 export const de = {
+  "Zones": "Zonen",
+  "Add zone": "Zone hinzufügen",
+  "Delete selected zone": "Ausgewählte Zone löschen",
+  "Selected zone": "Ausgewählte Zone",
+  "Saved zones and schedules support one rectangle.": "Vorlagen und Zeitpläne unterstützen ein Rechteck.",
+  "Multiple zones are unavailable. Remove extra zones or check the integration.": "Mehrere Zonen sind nicht verfügbar. Entferne weitere Zonen oder prüfe die Integration.",
   "Open fullscreen cleaning view": "Reinigungsansicht im Vollbild öffnen",
   "Open fullscreen zone planner": "Zonenplanung im Vollbild öffnen",
   "Exit fullscreen": "Vollbild verlassen",
