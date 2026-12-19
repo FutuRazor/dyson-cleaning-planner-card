@@ -1,4 +1,178 @@
-# Testing v1.12.0
+# Testing v1.12.1
+
+## Multi-zone and non-admin integration - 19 December 2026
+
+`npm.cmd run check` passes **594 unit tests**, rebuilds the v1.12.1 bundle from
+source and passes its standalone smoke check. This includes the 15 multi-zone
+adapter/planner cases and two added library-access cases combining multi-zone
+drafts with administrator and non-admin permissions.
+
+The integration retains ordered multi-zone drafts and the compact selection bar
+alongside the non-admin HA schedule and saved-template workflows. Multi-zone
+start/export uses one action with shared cleaning settings; selecting a target
+does not select a separate profile. Backend capability loss blocks the multi-zone
+request without falling back to individual starts. Saved-zone loading, saving
+and schedules remain single-zone workflows for every account.
+
+`multizone-adapters.test.mjs` verifies exact ordered payloads and shared settings
+for both adapters, readiness/capability changes, malformed targets and rejection
+without retries. `multizone-planner.test.mjs` covers selection, deletion, draft
+restoration and limits; `multizone-browser.mjs` exercises the compact controls,
+fullscreen/tab draft preservation, YAML and a single start against the offline
+preview. On the merged bundle, the Edge `multizone-browser` suite passes,
+including non-admin folder access with one rectangle, blocked access with
+multiple rectangles and recovery after removing the extra target. The Edge
+`saved-zone-access-browser` and `ha-schedule-display-browser` suites also pass
+all 16 variants each. `fullscreen-start-lifecycle-browser` passes for both
+adapters on the merged bundle. These simulations do not establish new live HA
+or hardware acceptance for the experimental multi-zone APIs.
+
+## Saved-zone templates for non-admin accounts - 19 December 2026
+
+`npm.cmd run check` passes **594 unit tests**, rebuilds the v1.12.1 bundle from
+source and passes its standalone smoke check. The new
+`saved-zone-access.test.mjs` and `zone-library-access.test.mjs` simulate
+session/permission and folder/option guards. They cover both
+adapters, initial admin backfill and live changes, separate metadata/catalog
+namespaces, strict projection without coordinates or raw data, no protected
+config reads or System Data writes by non-admins, admin-closed execution,
+read-only denial, current registry/map/robot/identity validation, duplicate-click
+locks, revoked or replaced metadata entries during preflight, synchronous dispatch marking, preserved
+sent-result ownership, reconnect and raw-data retirement. Admin script writes
+retain the original full-configuration comparison. Shared-store freshness and
+orphan cleanup use the same tested protocol as HA schedules with a separate
+script namespace and protected endpoint.
+
+`saved-zone-target.test.mjs` adds PR #63 contract regressions. Together with the
+access tests, it checks generated-v2 runtime target/literal identity comparisons,
+full backend identity matching, legacy-v1 admin
+compatibility, explicit Edit/Save upgrades and rejection of cached version-1
+display records. Non-admin legacy rows remain readable with Play disabled.
+Reads must not rewrite/migrate scripts. The target carries no geometry/full
+settings; calls without it retain their existing readiness behavior. Generated
+target mismatches must stop before any robot action. Arbitrary HA edits removing
+or changing the guard, or downgrading the same ID, remain outside this guarantee.
+The unit fixture evaluates the emitted comparison subset, not HA's Jinja engine.
+
+A separate local Jinja2 check passes **42/42 generated-condition cases** across
+both adapters, using `StrictUndefined` and mocked HA helpers. It covers matching,
+mismatching and malformed targets, omitted-target direct calls, readiness, stale
+maps and every backend identity field. This check is an ignored artifact,
+separate from the 594 Node tests and live HA/device acceptance.
+
+The new `saved-zone-access-browser` suite passes **16 cases** in installed Edge:
+both adapters × Modern/Classic × 320/900 px × natural/fixed height. It opens the
+actual non-admin folder while Save remains disabled, backfills an already-open
+library, verifies escaped readable chips without loader/edit/delete controls,
+handles a denied invocation once, and reconnects/runs with the admin card removed.
+Within each variant it also keeps legacy rows readable with disabled Play, then
+verifies that explicit admin Edit/Save enables Play without migration from reads.
+Missing/corrupt metadata, changed map and duplicate IDs cannot run another
+template. A renamed script is resolved from the fresh registry. The exact
+frontend execution call is `script.turn_on` with
+`variables: {dyson_planner_target: ...}`; script completion alone leaves the
+start unconfirmed until simulated positive robot-cleaning telemetry arrives.
+Screenshots are under `artifacts/saved-zone-access/` (not tracked).
+
+Existing `saved-zones-browser`, `saved-zone-reliability-browser`,
+`ha-schedule-display-browser` and `fullscreen-start-lifecycle-browser` suites
+also pass; fullscreen start lifecycle covers both adapters. These are offline
+simulations, not a live HA account or robot test.
+After installing the updated bundle, reload every admin and non-admin card
+session so older loaded frontends cannot keep sending target-less starts.
+Target-less HA/hardware calls intentionally remain compatible. The first
+successful admin read/publication is required; that card can then close.
+HA read-only accounts retain viewing access without execution. Follow the
+[saved-zone template live acceptance sequence](docs/zone-cleaning.md#saved-zone-template-live-acceptance)
+to verify actual account permissions, script execution and device behavior.
+
+## Shared HA schedules for non-admin accounts - 19 December 2026
+
+Release verification for **v1.12.1**. `npm run check`
+passes **594 unit tests**, rebuilds the v1.12.1 distribution from `src/`, and
+passes the standalone bundle smoke check. On Windows with restricted PowerShell
+script execution, the equivalent command used here is `npm.cmd run check`.
+
+`tests/ha-schedule-display-fixture.mjs` models separate admin and normal-user HA
+connections, independent state snapshots and a common persistent, keyed System
+Data store. `tests/ha-schedule-display.test.mjs` covers both adapters and room/
+zone plans, legacy backfill, automatic/manual zone labels, allowlisted records
+without geometry/executable data, no redundant metadata writes, live entity
+renaming, ambiguous IDs, foreign robot/map/adapter data, reused room IDs on two
+maps, current hass-dyson registry checks, missing/corrupt details, unsupported
+API fallback, confirmed deletion and invalidation versus transient read errors,
+lost storage replies, repair after save, delayed pre-edit/delete reads, delayed
+subscription setup, reconnect, context/access changes and raw-config retirement
+on rights loss. Non-admin config reads and System Data writes are asserted
+absent. Toggle coverage includes both directions, denied control, duplicate
+clicks, lost service responses, timeout/late confirmation and disconnect without
+automatic retries. Unknown states/ambiguous identities keep counts and next
+clean predictions incomplete.
+
+The [PR #63](https://github.com/FutuRazor/dyson-cleaning-planner-card/pull/63)
+review follow-up reproduced all seven supplied cases in
+`ha-schedule-display-regressions.test.mjs` before the fixes and passes them
+afterward without changing their assertions. The cases cover a pending System
+Data request during a confirmed admin edit, confirmed backend mismatch, delayed
+independent admin publication, early live confirmation with a lost service reply,
+restored IDs during cleanup, recovery by a fresh admin session and deletion
+tracking across map changes.
+
+Additional coverage in `ha-schedule-display-publication.test.mjs` exercises
+delayed storage replies, same-connection cards, withdrawn-record resurrection,
+registry gaps and rights loss. `ha-schedule-access.test.mjs` checks the existing
+localized unsaved-editor notice only for a confirmed same-account map change;
+account/rights/connection/robot/adapter/preview and unknown-map transitions do
+not produce that notice. The two existing held-GET tests now race explicit
+start signals against refresh completion and a bounded deadline instead of
+starving the event loop.
+
+`ha-schedule-display-cleanup.test.mjs` adds 13 cases for the ID-only catalog,
+registration before plan publication, no catalog reads by non-admins, fresh
+independent-fixture recovery from persisted data, absent/live/restored IDs,
+transient errors, malformed catalogs and stale invalidation. A cataloged orphan
+is cleared only after protected config 404 and repeated live absence. Ordinary
+missing lists or failed live-ID reads preserve data. These are bounded offline
+regressions, not new hardware acceptance. The catalog and per-plan config check
+still have the [documented independent-client atomicity and pre-catalog discovery
+limits](docs/spot-scrub-schedules.md#shared-ha-schedules-for-non-admin-accounts).
+
+The following complete offline browser suites passed using installed Edge
+(`BROWSER_CHANNEL=msedge`); Playwright's separate Chromium executable is not
+installed in this workspace:
+
+- `ha-schedule-display-browser`: **16 cases**, both adapters × Modern/Classic ×
+  320/900 px × natural/fixed height. Two authenticated sessions share an in-memory
+  HA backend/store. The already-open non-admin card receives create/edit/invalidation
+  updates, preserves readable escaped chips and mode/phase colours, has no HA
+  menu, shows a pending switch spinner, handles a single denied switch, updates
+  counts, and reconnects/toggles after the admin card is removed. No horizontal
+  row overflow, browser errors, non-admin config requests or System Data writes.
+  Screenshots are under `artifacts/ha-schedule-display/` (not tracked).
+- `ha-room-schedules-browser`, `ha-zone-schedules-browser` and
+  `hass-room-schedules-browser`: existing admin room/zone CRUD and supported
+  adapter behavior.
+- `map-schedules-browser` and `hass-map-schedules-browser`: existing native/HA
+  active-map scope, counts, countdowns and context protection.
+- `ha-schedule-reliability-browser`: existing lost-response, stable retry-ID,
+  recovery and target-specific confirmation behavior.
+- `saved-zones-browser` and `hass-zones-browser`: saved-script independence,
+  zone controls and hass-dyson zone/HA schedule compatibility.
+
+All these automated tests are simulations. Maintainer live feedback confirms
+that opening the card first without admin rights displayed the setup notice;
+opening it later as admin then loaded the HA plans into the already-open
+schedule list. This report does not establish enable/disable control,
+closed-admin reload or actual scheduled robot execution; those retain their
+separate live acceptance scope. Device-specific checks, for example on a Shelly
+Wall Display, also remain separate. The first
+successful admin read is required to publish existing plans, after which that
+dashboard can close. HA-editor changes can remain stale until another
+successful admin read. Shared records are readable by any authenticated user
+who knows the key. Use the [admin/non-admin account live acceptance sequence](docs/spot-scrub-schedules.md#admin-and-non-admin-account-live-acceptance)
+for the remaining account checks. It supports separate browser profiles on one
+device or sessions on different devices connected to the same HA instance, and
+includes an optional hardware example.
 
 ## Room request completion - 17 December 2026
 

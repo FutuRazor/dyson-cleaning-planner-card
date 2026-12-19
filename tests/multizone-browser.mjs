@@ -42,6 +42,35 @@ try {
   assert.equal((await draft()).rects.length, 1);
   assert.equal(await zone.locator('.zone-number:visible').count(), 0);
 
+  // The merged account-access and multi-zone guards are independent: normal
+  // users may browse single-zone templates, but never replace a multi-zone draft.
+  await page.evaluate(() => {
+    window.multizoneAdminUser=demo.hass.user;
+    demo.hass.user={...demo.hass.user,id:'multizone-user',is_admin:false};
+    demo.card.hass={...demo.hass};
+  });
+  assert.ok(await button('saved-zones').isEnabled());
+  assert.ok(await button('create-ha-schedule').isDisabled());
+  await button('saved-zones').tap();
+  const library=card.locator('.saved-zones-overlay');
+  await library.waitFor();
+  await library.locator('[data-saved-zone-close]').tap();
+  await library.waitFor({state:'detached'});
+  await button('add-zone').tap();
+  assert.equal((await draft()).rects.length,2);
+  assert.ok(await button('saved-zones').isDisabled());
+  assert.ok(await button('create-ha-schedule').isDisabled());
+  await button('delete-zone').tap();
+  assert.equal((await draft()).rects.length,1);
+  assert.ok(await button('saved-zones').isEnabled());
+  assert.ok(await button('create-ha-schedule').isDisabled());
+  await page.evaluate(() => {
+    demo.hass.user=window.multizoneAdminUser;
+    delete window.multizoneAdminUser;
+    demo.card.hass={...demo.hass};
+  });
+  assert.ok(await button('create-ha-schedule').isEnabled());
+
   // Keep the rectangles apart so a real tap can always reach the inactive one.
   const move = async key => {
     await zone.locator('.area').focus();

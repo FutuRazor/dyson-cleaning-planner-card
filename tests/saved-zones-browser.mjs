@@ -64,7 +64,9 @@ try{
       savedZoneNoteBaseline.description=prefix+savedZoneNoteBaseline.description+suffix;
       await demo.hass.callApi('POST',`config/script/config/${id}`,savedZoneNoteBaseline);
       const otherId='dyson_planner_zone_'+'e'.repeat(32);
-      await demo.hass.callApi('POST',`config/script/config/${otherId}`,{...savedZoneNoteBaseline,alias:'Other valid template'});
+      const {haZoneScript,readHaZoneScript}=await import('/src/ha-zone-scripts.js');
+      await demo.hass.callApi('POST',`config/script/config/${otherId}`,
+        haZoneScript(otherId,{...readHaZoneScript(id,savedZoneNoteBaseline),name:'Other valid template'}));
       return {prefix,suffix,otherId};
     },id);
     const otherRow=library.locator(`[data-saved-zone-id="${notes.otherId}"]`);await otherRow.waitFor();
