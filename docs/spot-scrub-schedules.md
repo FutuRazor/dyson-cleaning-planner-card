@@ -298,7 +298,7 @@ The automation integration and writable UI-managed automation configuration must
 be available. HA enforces administrator access to this API. Administrators read
 the complete configuration for discovery, editing, deletion and protected
 configuration comparisons. Non-admin display and switching use the separate
-[shared display contract](#shared-ha-schedules-on-wall-displays) below; Dyson
+[shared display contract](#shared-ha-schedules-for-non-admin-accounts) below; Dyson
 capabilities remain independently determined by their integration. No separate
 token or browser-local schedule database is used. Automation IDs use the
 `dyson_planner_zone_` prefix plus a random 128-bit value; a versioned description
@@ -317,7 +317,12 @@ rather than having their extra actions/conditions removed. Same-session writes
 to one automation are mutually exclusive. The HA config API has no compare-and-
 swap contract, so edits from separate clients cannot be made fully atomic.
 
-### Shared HA schedules on wall displays
+### Shared HA schedules for non-admin accounts
+
+Accounts without administrator rights can view published HA room/zone schedules
+and control their automations with HA's usual permissions. Sessions can run in
+separate browser profiles on the same device or on different devices connected
+to the same HA instance.
 
 This applies to both `dyson_spot_scrub` and the experimental `hass_dyson`
 adapter within their existing room/zone capabilities. The automation remains
@@ -368,7 +373,7 @@ partial lists and map changes do not by themselves invalidate stored metadata.
 Storage errors are reported separately from successful automation operations;
 the next successful admin read repairs the record without recreating or blindly
 repeating the automation operation. An unreadable admin row is not editable
-until a valid config read succeeds, while another wall session may retain its
+until a valid config read succeeds, while another non-admin session may retain its
 last published details.
 
 Changes made in HA's editor can remain stale until a successful admin read.
@@ -377,8 +382,8 @@ published snapshot. Their toggle trusts the last admin-validated record and the
 current live identity, not a fresh protected config read. This is a deliberate
 limit of the frontend-only design, not an atomic synchronization guarantee.
 The administrator's normal 30-second config reconciliation runs while its card
-is open; the administrator does **not** have to remain connected for an already
-published wall display or automation to keep working.
+is open. Non-admin sessions can continue using published schedule data after
+the admin card closes, and the automations continue to run independently.
 
 Viewing, control and editing are independent. Non-admin HA rows keep readable
 chips/time/day content without a three-dot menu. A toggle rechecks connection,
@@ -392,32 +397,43 @@ Subscription cleanup and context guards prevent old data/late callbacks from
 being adopted across account, rights, robot, adapter, map or connection changes;
 admin raw configs are discarded on rights loss.
 
-#### Laptop and Shelly live acceptance
+#### Admin and non-admin account live acceptance
 
 The automated tests use simulated HA sessions. Maintainer live feedback confirms
 the initial non-admin setup notice and publication into an already-open schedule
 list after opening the card as admin. Enable/disable control, closed-admin
-reload, device-specific Shelly behavior and actual scheduled robot execution
-remain separate live acceptance work.
+reload and actual scheduled robot execution remain separate live acceptance
+work. Device-specific checks, for example on a Shelly Wall Display, also remain
+separate.
 
-1. On the laptop, sign in as admin, open the updated card on one map and wait
-   for discovery. Leave the Shelly on the same robot/map with a normal user.
-   Compare an existing room/zone plan's time, weekdays, chips, colours, active
-   count and countdown. Confirm that the Shelly has no HA edit/delete menu.
-2. Create and edit one room plan and one zone plan on the laptop, trying an
-   automatic dimension label and a manual zone name. Verify the already open
-   Shelly updates without a reload. Close the laptop dashboard, reload the
-   Shelly and verify the plans still appear.
-3. Switch one plan off and on from the Shelly. Verify its live automation state,
-   count and countdown in HA; no immediate cleaning should start. Repeat with
-   a read-only account and verify rejection without a success notice.
-4. Repeat on a second map/robot, reconnect the display, and verify that no
-   foreign plans appear. With the laptop card closed, change a plan in HA's
+Use two signed-in sessions on the same HA instance: one with an administrator
+account and one with an account without admin rights. Separate browser profiles
+on one device or sessions on different devices both support this workflow.
+
+1. Open the card with the non-admin account. If plan details have not yet been
+   published, verify the setup notice. Then open the updated card as admin on
+   the same robot/map and wait for discovery. Compare an existing room/zone
+   plan's time, weekdays, chips, colours, active count and countdown in both
+   sessions. Confirm that the non-admin account has no HA edit/delete menu.
+2. Create and edit one room plan and one zone plan as admin, trying an automatic
+   dimension label and a manual zone name. Verify the already-open non-admin
+   session updates without a reload. Close the admin card, reload the non-admin
+   session and verify the plans still appear.
+3. Switch one plan off and on from the non-admin session. Verify its live
+   automation state, count and countdown in HA; no immediate cleaning should
+   start. Repeat with a read-only account and verify rejection without a
+   success notice.
+4. Repeat on a second map/robot, reconnect the non-admin session, and verify that
+   no foreign plans appear. With the admin card closed, change a plan in HA's
    editor; expect possibly stale details until reopening the admin card.
    A confirmed unsupported change should remove that shared entry; a temporary
    config-read outage should preserve its last published data.
-5. Delete the test plans as admin and verify they disappear on the Shelly and
-   from HA. Leave other plans and native schedules intact.
+5. Delete the test plans as admin and verify they disappear from the non-admin
+   session and HA. Leave other plans and native schedules intact.
+
+**Optional device check:** repeat this account-based sequence in the HA frontend
+used by a Shelly Wall Display or another kiosk device to check that environment.
+The same account workflow applies to any supported frontend.
 
 HA executes the time trigger in its configured time zone with the saved weekday
 condition, even while the dashboard is closed. It checks the vacuum's active

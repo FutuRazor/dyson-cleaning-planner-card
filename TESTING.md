@@ -1,6 +1,6 @@
 # Testing v1.12.1
 
-## Shared HA schedules on wall displays - 19 December 2026
+## Shared HA schedules for non-admin accounts - 19 December 2026
 
 Release verification for **v1.12.1**. `npm run check`
 passes **481 unit tests**, rebuilds the v1.12.1 distribution from `src/`, and
@@ -29,7 +29,7 @@ installed in this workspace:
 
 - `ha-schedule-display-browser`: **16 cases**, both adapters × Modern/Classic ×
   320/900 px × natural/fixed height. Two authenticated sessions share an in-memory
-  HA backend/store. The already-open wall card receives create/edit/invalidation
+  HA backend/store. The already-open non-admin card receives create/edit/invalidation
   updates, preserves readable escaped chips and mode/phase colours, has no HA
   menu, shows a pending switch spinner, handles a single denied switch, updates
   counts, and reconnects/toggles after the admin card is removed. No horizontal
@@ -49,13 +49,16 @@ All these automated tests are simulations. Maintainer live feedback confirms
 that opening the card first without admin rights displayed the setup notice;
 opening it later as admin then loaded the HA plans into the already-open
 schedule list. This report does not establish enable/disable control,
-closed-admin reload, device-specific Shelly behavior or actual scheduled robot
-execution; those retain their separate live acceptance scope. The first
+closed-admin reload or actual scheduled robot execution; those retain their
+separate live acceptance scope. Device-specific checks, for example on a Shelly
+Wall Display, also remain separate. The first
 successful admin read is required to publish existing plans, after which that
 dashboard can close. HA-editor changes can remain stale until another
 successful admin read. Shared records are readable by any authenticated user
-who knows the key. Use the [laptop/Shelly live acceptance sequence](docs/spot-scrub-schedules.md#laptop-and-shelly-live-acceptance)
-for the remaining device checks.
+who knows the key. Use the [admin/non-admin account live acceptance sequence](docs/spot-scrub-schedules.md#admin-and-non-admin-account-live-acceptance)
+for the remaining account checks. It supports separate browser profiles on one
+device or sessions on different devices connected to the same HA instance, and
+includes an optional hardware example.
 
 ## Room request completion - 17 December 2026
 
