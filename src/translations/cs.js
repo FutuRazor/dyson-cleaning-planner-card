@@ -1,5 +1,13 @@
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
 export const cs = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "Správce musí starší šablony jednou uložit v této kartě, aby je mohly spouštět i účty bez práv správce.",
+  "Use the play button to start a saved zone.": "Uloženou zónu spustíte tlačítkem přehrávání.",
+  "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Některé údaje uložených zón nejsou dostupné. Správce musí jednou otevřít tuto kartu a zveřejnit stávající zóny.",
+  "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Sdílené údaje uložených zón se nepodařilo synchronizovat. Skripty zůstávají uložené; synchronizace se zkusí znovu.",
+  "Creating, editing and deleting HA schedules require administrator access.": "Vytváření, úpravy a mazání plánů HA vyžadují přístup správce.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Některé údaje plánů HA nejsou dostupné. Správce musí jednou otevřít tuto kartu a zveřejnit stávající plány.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Sdílené údaje plánů HA se nepodařilo synchronizovat. Automatizace zůstávají uložené; synchronizace se zkusí znovu.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Plán HA se nepodařilo přepnout. Zkontrolujte oprávnění k ovládání a připojení. {error}",
   "Open fullscreen cleaning view": "Otevřít zobrazení úklidu na celou obrazovku",
   "Open fullscreen zone planner": "Otevřít plánování zóny na celou obrazovku",
   "Exit fullscreen": "Ukončit celou obrazovku",

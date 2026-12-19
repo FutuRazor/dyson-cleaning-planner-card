@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { hassDysonAdapter as adapter } from '../src/adapters/hass-dyson.js';
 import { validZoneCalibration, zoneRobotRectangle, zoneImageRectangle, zoneHasMinimumSize } from '../src/zone-geometry.js';
 import { haZoneAutomation, readHaZoneAutomation, writeHaZoneAutomation, validateHaZonePlan } from '../src/ha-zone-schedules.js';
-import { haZoneScript, readHaZoneScript, haSavedZoneReady, writeHaZoneScript } from '../src/ha-zone-scripts.js';
+import { haZoneScript, readHaZoneScript, haSavedZoneReady, writeHaZoneScript, haSavedZoneStartTarget } from '../src/ha-zone-scripts.js';
 import { haScheduleCardMethods } from '../src/ha-schedules-ui.js';
 import { savedZoneCardMethods } from '../src/saved-zones-ui.js';
 import { addHaZoneSchedules } from './ha-zone-schedules-fixture.mjs';
@@ -107,7 +107,8 @@ test('HA scripts and automations round-trip the adapter identity and retain chec
   assert.match(script.sequence[0].value_template,/DRYING_MOP/);
   assert.equal(haSavedZoneReady(f.hass,saved,f.registry),true);
   await writeHaZoneScript(f.hass,{kind:'start',id,baseline:script});
-  assert.deepEqual(f.calls,[{domain:'script',service:'turn_on',data:{entity_id:`script.${id}`}},
+  assert.deepEqual(f.calls,[{domain:'script',service:'turn_on',data:{entity_id:`script.${id}`,
+    variables:{dyson_planner_target:haSavedZoneStartTarget(id,p)}}},
     {domain:'hass_dyson',service:'start_target_clean',data:{device_id:'hd-device',map_id:'123',rectangle:p.rectangle,
       cleaning_mode:'vacuumAndMop',vacuum_power:'boost',water_level:'high',mop_passes:2,dry_passes:1}}]);
   f.calls.length=0;

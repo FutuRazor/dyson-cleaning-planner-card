@@ -111,6 +111,6 @@ test('readback requires independent zone label and naming modes, beyond matching
 
 test('saved-zone scripts retain their existing naming contract and never receive schedule naming metadata',()=>{
   const raw=haZoneScript(zoneId,{...zone,naming:{nameMode:'auto',zoneLabelMode:'auto',zoneLabel:'180 × 120 cm'}});
-  assert.match(raw.description,/saved zone v1\n/);assert.equal(raw.description.includes('naming'),false);
+  assert.match(raw.description,/saved zone v2\n/);assert.equal(raw.description.includes('naming'),false);
   assert.equal(readHaZoneScript(zoneId,raw).name,zone.name);assert.equal(readHaZoneScript(zoneId,raw).zoneLabel,undefined);
 });

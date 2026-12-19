@@ -177,9 +177,12 @@ try {
   const savedPhaseActions=page=>page.evaluate(()=>demo.calls.filter(call=>
     (call.domain==='script'&&call.service==='turn_on')||['clean_zone','start_target_clean'].includes(call.service)));
   const assertSavedPhaseActions=async page=>{
-    const actions=await savedPhaseActions(page),expected=await page.evaluate(()=>{
+    const actions=await savedPhaseActions(page),expected=await page.evaluate(async()=>{
+      const {readHaZoneScript,haSavedZoneStartTarget}=await import('/src/ha-zone-scripts.js');
       const action=demo.scripts.get(lifecycleScriptId).sequence[1],[domain,service]=action.action.split('.');
-      return [{domain:'script',service:'turn_on',data:{entity_id:`script.${lifecycleScriptId}`}},
+      const plan=readHaZoneScript(lifecycleScriptId,demo.scripts.get(lifecycleScriptId));
+      return [{domain:'script',service:'turn_on',data:{entity_id:`script.${lifecycleScriptId}`,
+        variables:{dyson_planner_target:haSavedZoneStartTarget(lifecycleScriptId,plan)}}},
         {domain,service,data:action.data}];
     });
     assert.deepEqual(actions,expected,'one saved-script invocation issues one unchanged native Zone payload');
