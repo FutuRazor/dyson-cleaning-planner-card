@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate as nextTurn} from 'node:timers/promises';
-import {haZoneScript,readHaZoneScript,startSharedHaZoneScript} from '../src/ha-zone-scripts.js';
-import {haZoneAutomation} from '../src/ha-zone-schedules.js';
+import {haZoneScript,readHaZoneScript,startSharedHaZoneScript,haSavedZoneStartTarget,writeHaZoneScript} from '../src/ha-zone-scripts.js';
+import {haZoneAutomation,haZoneReadinessTemplate} from '../src/ha-zone-schedules.js';
 import {savedZoneCardMethods} from '../src/saved-zones-ui.js';
 import {haSavedZoneDisplay,readHaSavedZoneDisplay,haSavedZoneDisplayKey,haSavedZoneDisplayCatalogKey} from '../src/saved-zone-display.js';
 import {haScheduleDisplayKey,haScheduleDisplayCatalogKey} from '../src/ha-schedule-display.js';
@@ -102,7 +102,8 @@ for(const adapter of ['dyson_spot_scrub','hass_dyson']){
     const session=f.session(false),card=cardFor(f,session);await refresh(card);await settle(f);
     assert.ok(row(card)?.canStart);
     await card.startSavedZone(id);await settle(f);
-    assert.deepEqual(session.serviceCalls,[['script','turn_on',{entity_id:row(card).entity}]]);
+    assert.deepEqual(session.serviceCalls,[['script','turn_on',{entity_id:row(card).entity,
+      variables:{dyson_planner_target:haSavedZoneStartTarget(id,f.savedPlan)}}]]);
     assert.ok(card.acceptedStart);assert.equal(card.acceptedStart.dimensions.widthCm,180);
     assert.equal(card.acceptedStart.dimensions.heightCm,120);
     assert.equal(session.apiCalls.length,0);assert.equal(card.savedZonesOpen,false);
@@ -129,10 +130,35 @@ test('shared template decoding rejects unknown fields, geometry, executable data
   const f=haScheduleDisplayFixture(),plan=readHaZoneScript(id,haZoneScript(id,{...f.plan('zone'),name:'Template'}));
   const value=haSavedZoneDisplay(plan);
   assert.ok(readHaSavedZoneDisplay(value,id));
-  for(const patch of [{version:2},{id:id.replace(/9/g,'8')},{vacuum:'light.other'},{mapId:null},{mapId:0},
+  for(const patch of [{version:1},{version:3},{startVersion:undefined},{startVersion:2},{id:id.replace(/9/g,'8')},{vacuum:'light.other'},{mapId:null},{mapId:0},
     {raw:{}},{rectangle:[0,0,1,1]},{sequence:[]},{actions:[]},{widthCm:0},{heightCm:Infinity},{adapter:'other'},
     {backend:{integration:'hass_dyson',deviceId:'unknown'}}]){
     assert.equal(readHaSavedZoneDisplay({...value,...patch},id),null,JSON.stringify(patch));
+  }
+});
+
+test('legacy templates remain readable until an explicit admin save enables their bound non-admin starts',async()=>{
+  for(const adapter of ['dyson_spot_scrub','hass_dyson']){
+    const f=await setup(adapter,{publish:false}),legacy=haZoneScript(id,f.savedPlan);
+    legacy.description=legacy.description.replace('saved zone v2\n','saved zone v1\n');
+    legacy.sequence[0].value_template=haZoneReadinessTemplate(f.savedPlan);
+    await f.base.hass.callApi('POST',path(id),legacy);await settle(f);
+    const posts=f.admin.apiCalls.filter(([method])=>method==='POST').length;
+    f.editor=cardFor(f,f.admin);await refresh(f.editor);await settle(f);
+    assert.equal(f.admin.apiCalls.filter(([method])=>method==='POST').length,posts,'admin reconciliation never silently rewrites legacy scripts');
+    const value=f.values.get(haSavedZoneDisplayKey(id));
+    assert.equal(value.version,2);assert.equal(value.startVersion,0);
+    assert.equal(row(f.reader).name,'Under the table');assert.equal(row(f.reader).canStart,false);
+    f.reader.openSavedZones();await settle(f);
+    assert.match(f.reader.savedZonesOverlayHtml(),/An administrator must save older templates once in this card to enable their play buttons for non-admin accounts\./);
+    await f.reader.startSavedZone(id);assert.equal(f.wall.serviceCalls.length,0);
+    await writeHaZoneScript(f.admin.hass,{kind:'edit',id,plan:f.savedPlan,baseline:legacy});
+    await refresh(f.editor);await settle(f);
+    assert.equal(readHaZoneScript(id,f.base.scripts.get(id)).startVersion,1);
+    assert.equal(f.values.get(haSavedZoneDisplayKey(id)).startVersion,1);assert.equal(row(f.reader).canStart,true);
+    await f.reader.startSavedZone(id);await settle(f);
+    assert.deepEqual(f.wall.serviceCalls,[['script','turn_on',{entity_id:row(f.reader).entity,
+      variables:{dyson_planner_target:haSavedZoneStartTarget(id,f.savedPlan)}}]]);
   }
 });
 
@@ -155,7 +181,8 @@ test('live entity renaming is followed while duplicate registry identities block
   f.sync();await settle(f);
   assert.equal(row(f.reader).entity,renamed);assert.equal(row(f.reader).name,'Template <Renamed>');
   await f.reader.startSavedZone(id);await settle(f);
-  assert.deepEqual(f.wall.serviceCalls.at(-1),['script','turn_on',{entity_id:renamed}]);
+  assert.deepEqual(f.wall.serviceCalls.at(-1),['script','turn_on',{entity_id:renamed,
+    variables:{dyson_planner_target:haSavedZoneStartTarget(id,f.savedPlan)}}]);
   f.base.registry.push({...entry,entity_id:'script.duplicate_template'});
   f.base.hass.states['script.duplicate_template']=structuredClone(f.base.hass.states[renamed]);f.sync();await settle(f);
   assert.ok(!row(f.reader)?.canStart);const calls=f.wall.serviceCalls.length;
@@ -173,13 +200,14 @@ test('read-only accounts can read templates, and a rejected run is sent once wit
   assert.equal(f.wall.apiCalls.length,0);
 });
 
-test('the non-admin dispatch callback runs before synchronous script activity, with only a live entity target',async()=>{
+test('the non-admin dispatch callback runs before synchronous script activity, with the live entity and expected target identity only',async()=>{
   const f=await setup(),plan=row(f.reader),events=[];let dispatched=false;
   const service=f.wall.hass.callService;
   f.wall.hass.callService=(...args)=>{events.push('service');assert.equal(dispatched,true);return service(...args);};
   await startSharedHaZoneScript(f.wall.hass,{id,plan},()=>true,()=>f.wall.hass,()=>row(f.reader),()=>{events.push('dispatch');dispatched=true;});
   assert.deepEqual(events,['dispatch','service']);
-  assert.deepEqual(f.wall.serviceCalls,[['script','turn_on',{entity_id:plan.entity}]]);
+  assert.deepEqual(f.wall.serviceCalls,[['script','turn_on',{entity_id:plan.entity,
+    variables:{dyson_planner_target:{version:1,id,adapter:'dyson_spot_scrub',vacuum:f.base.entity,mapId:plan.mapId}}}]]);
   assert.equal(f.wall.apiCalls.length,0);
 });
 
@@ -298,6 +326,30 @@ test('revoked and reinstated shared metadata cannot revive an earlier registry p
     assert.ok(row(f.reader)?.canStart,'the replacement itself is valid for a new click');
   }finally{gate.resolve();await running;await settle(f);}
   assert.equal(f.wall.serviceCalls.length,0);assert.equal(f.reader.acceptedStart,undefined);
+});
+
+test('a recreated template entry with the same revision cannot revive an earlier registry preflight',{timeout:15000},async()=>{
+  const f=await setup(),original=f.reader._savedDisplayEntries.get(id),raw=structuredClone(f.base.scripts.get(id));
+  f.editor.isConnected=false;f.admin.onChange=null;
+  const entered=Promise.withResolvers(),gate=Promise.withResolvers(),call=f.wall.hass.callWS;
+  f.wall.hass.callWS=async message=>{
+    if(message.type==='config/entity_registry/list'){entered.resolve();await gate.promise;}
+    return call(message);
+  };
+  const running=f.reader.startSavedZone(id);
+  try{
+    await waitForStart(entered.promise,running);
+    await f.base.hass.callApi('DELETE',path(id));await settle(f);
+    assert.equal(f.reader._savedDisplayEntries.has(id),false);
+    await f.base.hass.callApi('POST',path(id),raw);await settle(f);
+    const replacement=f.reader._savedDisplayEntries.get(id);
+    assert.notEqual(replacement,original);
+    assert.equal(replacement.revision,original.revision,'entry replacement can reuse the same numeric revision');
+    assert.ok(row(f.reader)?.canStart,'the replacement itself is valid for a new click');
+  }finally{gate.resolve();await running;await settle(f);}
+  assert.equal(f.wall.serviceCalls.length,0);assert.equal(f.reader.acceptedStart,undefined);
+  await f.reader.startSavedZone(id);await settle(f);
+  assert.equal(f.wall.serviceCalls.length,1);assert.ok(f.reader.acceptedStart);
 });
 
 for(const interruption of ['offline','unready','unknown map']){

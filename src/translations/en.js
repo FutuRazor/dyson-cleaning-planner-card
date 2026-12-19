@@ -1,5 +1,6 @@
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 export const en = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.",
   "Use the play button to start a saved zone.": "Use the play button to start a saved zone.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.",

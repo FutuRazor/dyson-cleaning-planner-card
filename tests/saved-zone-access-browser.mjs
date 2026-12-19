@@ -75,6 +75,36 @@ try {
     assert.equal(await library.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
     await user.screenshot({path:`artifacts/saved-zone-access/${adapter}-${theme}-${width}-${fixed?'fixed':'natural'}.png`});
 
+    // Legacy templates stay visible, but only an explicit admin save installs
+    // the runtime target guard needed for non-admin execution.
+    await page.evaluate(async()=>{
+      const {haZoneScript}=await import('/src/ha-zone-scripts.js');
+      const {haZoneReadinessTemplate}=await import('/src/ha-zone-schedules.js');
+      window.legacySavedRaw=haZoneScript(savedId,savedPlan);
+      legacySavedRaw.description=legacySavedRaw.description.replace('saved zone v2\n','saved zone v1\n');
+      legacySavedRaw.sequence[0].value_template=haZoneReadinessTemplate(savedPlan);
+      await shared.admin.hass.callApi('POST',`config/script/config/${savedId}`,legacySavedRaw);
+      window.legacyReadPosts=shared.admin.apiCalls.filter(([method])=>method==='POST').length;
+      await adminCard.refreshSavedZones(true);await Promise.all([...adminCard._savedDisplayTasks??[]]);
+    });
+    const upgradeNote=library.getByText('An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.',{exact:true});
+    await upgradeNote.waitFor();await row.getByText('Desk <West>',{exact:true}).waitFor();
+    assert.equal(await row.locator('[data-saved-zone-start]').isDisabled(),true);
+    assert.equal(await page.evaluate(()=>shared.values.get(savedKey).startVersion),0);
+    assert.equal(await page.evaluate(()=>shared.admin.apiCalls.filter(([method])=>method==='POST').length===legacyReadPosts),true);
+    const beforeLegacyStart=await page.evaluate(()=>shared.wall.serviceCalls.length);
+    await page.evaluate(async()=>{await userCard.startSavedZone(savedId);});
+    assert.equal(await page.evaluate(()=>shared.wall.serviceCalls.length),beforeLegacyStart);
+    await page.evaluate(async()=>{
+      const {writeHaZoneScript}=await import('/src/ha-zone-scripts.js');
+      await writeHaZoneScript(shared.admin.hass,{kind:'edit',id:savedId,plan:savedPlan,baseline:legacySavedRaw});
+      await adminCard.refreshSavedZones(true);await Promise.all([...adminCard._savedDisplayTasks??[]]);
+    });
+    await page.waitForFunction(()=>userCard.savedZoneById(savedId)?.canStart);
+    assert.equal(await row.locator('[data-saved-zone-start]').isEnabled(),true);
+    assert.equal(await upgradeNote.count(),0);
+    assert.equal(await page.evaluate(()=>shared.values.get(savedKey).startVersion),1);
+
     // A denied script invocation is attempted once and cannot report an accepted
     // zone start. A real cleaning confirmation remains independently necessary.
     const rejectedBefore=await page.evaluate(()=>{shared.wall.flags.denyControl=true;return shared.wall.serviceCalls.length;});
@@ -150,7 +180,10 @@ try {
     await row.locator('[data-saved-zone-start]').click();
     await page.waitForFunction(()=>!userCard.savedZoneStarting && !userCard.savedZonesOpen);
     assert.equal(await page.evaluate(()=>shared.wall.serviceCalls.length),guardedBefore+1);
-    assert.deepEqual(await page.evaluate(()=>shared.wall.serviceCalls.at(-1)),['script','turn_on',{entity_id:'script.renamed_saved_template'}]);
+    const expectedTarget=await page.evaluate(()=>({version:1,id:savedId,adapter:shared.adapter.id,
+      vacuum:savedPlan.vacuum,mapId:savedPlan.mapId,...(savedPlan.backend?{backend:savedPlan.backend}:{})}));
+    assert.deepEqual(await page.evaluate(()=>shared.wall.serviceCalls.at(-1)),['script','turn_on',
+      {entity_id:'script.renamed_saved_template',variables:{dyson_planner_target:expectedTarget}}]);
     assert.equal(await page.evaluate(()=>shared.wall.wsCalls.filter(call=>call.type==='config/entity_registry/list').length),registryBefore+1);
     assert.equal(await page.evaluate(()=>userCard._zoneStart?.accepted),true);
     assert.equal(await page.evaluate(()=>userCard._zoneStart?.confirmed===true),false,'a completed script is not robot confirmation');

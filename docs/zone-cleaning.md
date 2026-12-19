@@ -190,8 +190,8 @@ Saved zones are separate from Schedules and never enter its enabled count or
 next-clean countdown.
 
 Accounts without admin rights can view published saved-zone templates and use
-their play buttons. Their rows keep readable names and cleaning-mode chips,
-without a load-into-editor action or edit/delete menu. Creating, editing and
+Play for the current guarded script format. Their rows keep readable names and
+cleaning-mode chips, without a load-into-editor action or edit/delete menu. Creating, editing and
 deleting templates, and loading their geometry into the planner, remain admin
 functions. See [saved-zone templates for non-admin accounts](#saved-zone-templates-for-non-admin-accounts)
 for the initial admin reconciliation and live checks.
@@ -235,8 +235,12 @@ retry uses the same ID. Only an explicit 404 permits creation; other read failur
 and conflicting configurations stop the request. Rediscovery does not start the
 script or overwrite changed settings, notes or sequence actions.
 
-The direct play button calls `script.turn_on` on the saved script. Its sequence
-checks the robot's saved map and literal `ready_to_start: true` before calling
+The direct play button calls `script.turn_on` on the saved script with an
+identity-only target variable. Current-format scripts compare that target with
+their own literal identity before proceeding. Calls from other HA automations,
+dashboard buttons or hardware buttons that omit the variable keep their existing
+behavior. The sequence checks the robot's saved map and literal
+`ready_to_start: true` before calling
 `dyson_spot_scrub.clean_zone` once. These checks also apply when the script is
 called from other automations, dashboard buttons or hardware buttons. The card
 additionally checks current readiness and that the script is available and idle.
@@ -260,20 +264,36 @@ requires reviewing/recreating it.
 
 ### Saved-zone templates for non-admin accounts
 
-After one successful admin reconciliation, non-admin accounts can view and run
-the recognized templates. Existing scripts are backfilled without resaving.
+After one successful admin reconciliation, non-admin accounts can view recognized
+templates and run those using the guarded script format described below.
 Use separate browser profiles on one device or sessions on different devices
 connected to the same HA instance. Published details persist after the admin
 card closes, and another open session receives later published changes without
 reloading. Missing, damaged or ambiguous details omit the entry; the script
 name alone never establishes its robot or map.
 
+After installing the updated bundle, reload **all admin and non-admin card
+sessions**, including other devices and browser profiles. An already-loaded
+older frontend sends no target expectation; the script intentionally permits
+target-less calls for compatibility with ordinary HA and hardware-button calls.
+
+New and explicitly edited/saved templates use saved-zone script format **v2**.
+Legacy **v1** scripts remain readable, editable and startable by administrators;
+non-admins can see them with Play disabled. An administrator must save older
+templates once in this card to enable their play buttons for non-admin accounts.
+Open **Edit**, then save; no geometry change is needed.
+Reading or opening the library never rewrites or
+automatically migrates a script.
+
 HA Core 2026.12.2 restricts both the REST script configuration
 [GET endpoint](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/config/view.py)
 and the WebSocket [script/config command](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/script/__init__.py)
 to administrators. Non-admin discovery therefore reads a separate allowlisted
-System Data record at `dyson_cleaning_planner.saved-zone.v1.<id>`. It contains
-its schema version, stable script ID, adapter, robot/map identity, clean type,
+System Data record at `dyson_cleaning_planner.saved-zone.v1.<id>`. The record now
+uses schema **version 2**, including `startVersion: 0` for legacy scripts or
+`startVersion: 1` for guarded scripts. The updated card rejects cached version-1
+records until an admin read republishes them. The key stays unchanged. The record
+also contains its stable script ID, adapter, robot/map identity, clean type,
 derived width/height in centimetres and any required hass-dyson backend identity.
 The live entity provides its name and availability. **No rectangle coordinates,
 position, executable actions, raw configuration, notes or full cleaning settings
@@ -290,10 +310,18 @@ discovery. Its namespace and cleanup endpoint are separate from HA schedules.
 
 Play refreshes the entity registry and rechecks the live script ID/entity,
 adapter, robot, active map, backend identity, idle script state and current
-readiness immediately before calling only `script.turn_on({entity_id})`.
-HA enforces the script's execution permissions. The existing script sequence
-performs its runtime map/readiness checks and owns the cleaning coordinates and
-parameters. No shared geometry or service payload is submitted by the caller.
+readiness. Revoking or replacing the shared record cancels a pending preflight,
+even if equivalent metadata returns before the registry request completes.
+The only execution action is `script.turn_on`, with `entity_id` and
+`variables: {dyson_planner_target: ...}`. The target contains only
+`{version: 1, id, adapter, vacuum, mapId, backend?}`; any backend includes
+`integration`, `deviceId`, `mapEntity` and `dockEntity`. A generated v2 script
+compares this with its own literal target at runtime and stops before the robot
+action on a mismatch.
+It also performs the existing map/readiness checks and owns the cleaning
+coordinates and parameters. The caller sends no geometry or full settings.
+HA read-only accounts can view templates but cannot start them; normal HA
+execution permissions still apply.
 A rejected request is not retried automatically. Script state or service
 acceptance alone does not confirm cleaning: after acceptance, the existing
 positive robot-telemetry confirmation and 30-second start deadline still apply.
@@ -304,7 +332,11 @@ unsupported configurations or a known backend mismatch can withdraw published
 details; temporary read/registry gaps preserve them. Cataloged orphan cleanup
 requires an explicit protected script-config 404 and repeated live absence.
 Changes in HA's own editor can remain stale until another successful admin read,
-and non-admin execution trusts that last validated snapshot. The shared store's
+including displayed cleaning modes and dimensions. The runtime target guard
+protects identity changes in cooperating generated v2 scripts; it does not bind
+geometry/settings or guarantee safety after arbitrary HA-editor changes that
+remove/change the guard or replace the script with v1 under the same ID. The
+shared store's
 [independent-client atomicity and uncataloged-record limits](spot-scrub-schedules.md#shared-ha-schedules-for-non-admin-accounts)
 also apply to this separate script namespace.
 
@@ -314,20 +346,27 @@ The new account workflow has simulated unit/browser coverage; it has not yet
 received separate live-device acceptance. Existing historical saved-zone live
 reports below do not establish non-admin behavior.
 
-1. Open the saved-zone folder with a non-admin account. If details have not been
+1. Install the updated bundle and reload every admin and non-admin card session.
+   Open the saved-zone folder with a non-admin account. If details have not been
    published, verify the setup notice. Open the card as admin on the same
    robot/map and wait for the templates to appear in the already-open list.
    Confirm readable chips and no load/edit/delete actions for the non-admin.
-2. Change a template's name or cleaning mode as admin and verify the other
+2. For a legacy template, verify that non-admin Play is disabled. Edit and save
+   it once as admin in the card, then verify Play becomes available without a
+   script rewrite from merely reading the list.
+3. Change a template's name or cleaning mode as admin and verify the other
    session updates. Close the admin card, reload the non-admin session and
    verify that the template remains available.
-3. With the robot ready on the saved floor, start one small reachable template
+4. With the robot ready on the saved floor, start one small reachable template
    through Play. Verify one script call and actual robot cleaning, rather than
    relying only on the script's temporary on/off state or a service reply.
-4. Repeat with a read-only account, a different active map and a reconnect.
+5. Simulate a stale caller target: invoke a generated v2 test script with a
+   deliberately mismatched `dyson_planner_target`. Verify that its trace stops
+   before the robot action. Do not remove the guard to perform this check.
+6. Repeat with a read-only account, a different active map and a reconnect.
    Verify understandable rejection or a hidden/disabled entry, no foreign
    robot/map target and no automatic retry.
-5. Delete the test template as admin and verify it disappears for the non-admin.
+7. Delete the test template as admin and verify it disappears for the non-admin.
    Schedule counts and countdowns must remain unchanged.
 
 `tests/saved-zones.test.mjs` covers script contracts, strict ownership, stable

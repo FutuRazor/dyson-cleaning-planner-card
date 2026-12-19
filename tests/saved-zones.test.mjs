@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {LANGUAGES,translate} from '../src/localize.js';
-import {haZoneScript,readHaZoneScript,haZoneScriptCandidates,haSavedZoneReady,writeHaZoneScript,savedZoneRequestConfirmed} from '../src/ha-zone-scripts.js';
+import {haZoneScript,readHaZoneScript,haZoneScriptCandidates,haSavedZoneReady,writeHaZoneScript,savedZoneRequestConfirmed,haSavedZoneStartTarget} from '../src/ha-zone-scripts.js';
 import {readHaZoneAutomation} from '../src/ha-zone-schedules.js';
 import {haScheduleCardMethods} from '../src/ha-schedules-ui.js';
 import {savedZoneCardMethods} from '../src/saved-zones-ui.js';
@@ -80,7 +80,8 @@ test('direct starts target the renamed script and revalidate map, readiness, ser
   assert.equal(f.calls.length,0);
   f.hass.states['script.renamed']=f.hass.states[entity];delete f.hass.states[entity];f.registry.find(row=>row.unique_id===id).entity_id='script.renamed';
   await writeHaZoneScript(f.hass,{kind:'start',id,baseline:raw});
-  assert.deepEqual(f.calls[0],{domain:'script',service:'turn_on',data:{entity_id:'script.renamed'}});
+  assert.deepEqual(f.calls[0],{domain:'script',service:'turn_on',data:{entity_id:'script.renamed',
+    variables:{dyson_planner_target:haSavedZoneStartTarget(id,f.plan)}}});
   assert.equal(f.calls[1].service,'clean_zone');
 });
 
@@ -106,7 +107,8 @@ test('saved start dispatch callback waits for GET and registry validation and pr
     assert.equal(observedDispatch,true,'synchronous activity inside callService observes the dispatched phase');
     assert.equal(callbacks,1);assert.equal(finished,false,'dispatch is distinct from service acceptance');
     assert.ok(events.indexOf('registry')<events.indexOf('dispatch')&&events.indexOf('dispatch')<events.indexOf('service'));
-    assert.deepEqual(f.calls,[{domain:'script',service:'turn_on',data:{entity_id:'script.'+id}}]);
+    assert.deepEqual(f.calls,[{domain:'script',service:'turn_on',data:{entity_id:'script.'+id,
+      variables:{dyson_planner_target:haSavedZoneStartTarget(id,f.plan)}}}]);
     response.resolve();await operation;
     assert.equal(finished,true);assert.equal(callbacks,1);assert.equal(f.calls.length,1);
   }finally{releaseRead.resolve();releaseRegistry.resolve();response.resolve();await operation.catch(()=>{});}
@@ -166,7 +168,8 @@ test('rejected or uncertain saved-start service responses keep exactly one dispa
       f.calls.push({domain,service,data:structuredClone(data)});return Promise.reject(failure);
     };
     await assert.rejects(writeHaZoneScript(f.hass,{kind:'start',id,baseline:raw},()=>true,()=>f.hass,()=>{callbacks++;dispatched=true;}),error=>error===failure);
-    assert.equal(callbacks,1);assert.deepEqual(f.calls,[{domain:'script',service:'turn_on',data:{entity_id:'script.'+id}}]);
+    assert.equal(callbacks,1);assert.deepEqual(f.calls,[{domain:'script',service:'turn_on',data:{entity_id:'script.'+id,
+      variables:{dyson_planner_target:haSavedZoneStartTarget(id,f.plan)}}}]);
     assert.deepEqual(f.scripts.get(id),raw,'an uncertain Start does not rewrite or retry the saved script');
   }
 });

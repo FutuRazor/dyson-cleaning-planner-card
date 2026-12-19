@@ -103,7 +103,7 @@ export const savedZoneCardMethods = {
       if(!entity)continue;
       const deleting=!!this._savedDeleted?.has(plan.id);
       const name=this._hass.states[entity.entity]?.attributes?.friendly_name;
-      const canControl=admin?this.haZoneScheduleWritable():this.savedZonesReadable() && this._hass.user?.is_read_only!==true;
+      const canControl=admin?this.haZoneScheduleWritable():plan.startVersion===1 && this.savedZonesReadable() && this._hass.user?.is_read_only!==true;
       zones.push({...plan,name:typeof name==='string' && name.trim()?name:entity.entity,entity:entity.entity,deleting,readable:true,
         editable:this.haZoneScheduleWritable() && !!entity && !deleting,
         writable:this.haZoneScheduleWritable() && !!entity && !deleting,
@@ -139,6 +139,7 @@ export const savedZoneCardMethods = {
       ${!state.available?`<p class="schedule-note">${this.ht('Loading saved zones …')}</p>`:''}
       ${this._savedReadError?`<p class="schedule-note error">${this.ht('Some saved zones could not be read. Check the scripts and permissions in Home Assistant.')}</p>`:''}
       ${this._hass.user?.is_admin!==true && state.available && !state.complete?`<p class="schedule-note">${this.ht('Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.')}</p>`:''}
+      ${state.zones.some(zone=>zone.startVersion===0)?`<p class="schedule-note">${this.ht('An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.')}</p>`:''}
       ${this._savedDisplayWriteError?`<p class="schedule-note error">${this.ht('Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.')}</p>`:''}
       ${state.available && !state.zones.length?`<p class="schedule-note">${this.ht('No saved zones for this map.')}</p>`:''}
       <div class="saved-zone-list">${state.zones.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(zone=>`<div class="saved-zone-row" data-saved-zone-id="${zone.id}">
@@ -207,7 +208,7 @@ export const savedZoneCardMethods = {
     if(!plan?.canStart || this.busy || !this.isConnected || this.savedZoneStarting || this.savedZoneLoading || this.scheduleSending || this.view.active || this._mapRequest)return;
     const config=this.config,context=this.savedZoneState().context,detach=this._detachRevision;
     const shared=this._hass.user?.is_admin!==true,connection=this._hass.connection,access=this.haScheduleAccessKey(),revision=this._savedRevision;
-    const metadataRevision=this._savedDisplayEntries?.get(id)?.revision;
+    const metadataEntry=this._savedDisplayEntries?.get(id),metadataRevision=metadataEntry?.revision;
     const account=()=>JSON.stringify([this._hass.user?.id,this._hass.user?.is_admin,this._hass.user?.is_owner,
       this._hass.user?.is_read_only,this._hass.user?.group_ids,!!this._previewDialog]);
     const owner=account();
@@ -218,7 +219,7 @@ export const savedZoneCardMethods = {
       && (!shared || (this._hass.connection===connection && account()===owner));
     const beforeDispatch=()=>ownsAttempt() && !attempt.dispatched && !this.view.active && !this.busy && !this._mapRequest
       && (shared?this.savedZonesReadable() && this.savedZoneAccessCurrent() && this.haScheduleAccessKey()===access
-        && this._savedRevision===revision && this._savedDisplayEntries?.get(id)?.revision===metadataRevision:this.haZoneScheduleWritable())
+        && this._savedRevision===revision && this._savedDisplayEntries?.get(id)===metadataEntry && metadataEntry?.revision===metadataRevision:this.haZoneScheduleWritable())
       && this.savedZoneState().context===context;
     const afterDispatch=()=>ownsAttempt() && attempt.dispatched;
     let accepted=false;

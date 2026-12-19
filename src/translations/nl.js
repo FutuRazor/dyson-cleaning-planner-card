@@ -1,5 +1,6 @@
 // Dutch UI text. Protocol values and entity names remain unchanged.
 export const nl = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "Een beheerder moet oudere sjablonen eenmaal in deze kaart opslaan om starten via de afspeelknop voor niet-beheerders mogelijk te maken.",
   "Use the play button to start a saved zone.": "Gebruik de afspeelknop om een opgeslagen zone te starten.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Sommige gegevens van opgeslagen zones zijn niet beschikbaar. Een beheerder moet deze kaart eenmaal openen om bestaande zones te publiceren.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Gedeelde gegevens van opgeslagen zones konden niet worden gesynchroniseerd. Scripts blijven opgeslagen; de synchronisatie wordt opnieuw geprobeerd.",

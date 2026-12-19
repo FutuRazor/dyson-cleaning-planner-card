@@ -1,5 +1,6 @@
 // German display text. Entity names and protocol values are never rewritten.
 export const de = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "Ein Administrator muss ältere Vorlagen einmal in dieser Karte speichern, damit sie auch ohne Administratorrechte über Play gestartet werden können.",
   "Use the play button to start a saved zone.": "Mit der Play-Taste eine gespeicherte Zone starten.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Einige Daten gespeicherter Zonen fehlen. Ein Administrator muss diese Karte einmal öffnen, um bestehende Zonen bereitzustellen.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Gemeinsame Daten gespeicherter Zonen konnten nicht abgeglichen werden. Skripte bleiben gespeichert; der Abgleich wird erneut versucht.",

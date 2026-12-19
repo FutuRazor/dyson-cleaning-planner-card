@@ -9,8 +9,8 @@ const savedDisplayFields=(value,fields)=>value && typeof value==='object' && !Ar
 
 export function readHaSavedZoneDisplay(value,id) {
   try {
-    if (!savedDisplayFields(value,['version','id','adapter','vacuum','mapId','backend','clean_type','widthCm','heightCm'])
-      || value.version!==1 || !haZoneId(id) || value.id!==id
+    if (!savedDisplayFields(value,['version','id','adapter','vacuum','mapId','backend','clean_type','widthCm','heightCm','startVersion'])
+      || value.version!==2 || ![0,1].includes(value.startVersion) || !haZoneId(id) || value.id!==id
       || !['dyson_spot_scrub','hass_dyson'].includes(value.adapter)
       || typeof value.vacuum!=='string' || !/^vacuum\.[a-z0-9_]+$/.test(value.vacuum)
       || typeof value.mapId!=='string' || !/^[1-9]\d*$/.test(value.mapId)
@@ -19,7 +19,7 @@ export function readHaSavedZoneDisplay(value,id) {
     const backend=validateHaZoneBackend(value.backend);
     if ((value.adapter==='hass_dyson')!==!!backend
       || (backend && !savedDisplayFields(value.backend,['integration','deviceId','mapEntity','dockEntity']))) return null;
-    return {id,source:'ha',zoneKind:'saved',vacuum:value.vacuum,mapId:value.mapId,
+    return {id,source:'ha',zoneKind:'saved',startVersion:value.startVersion,vacuum:value.vacuum,mapId:value.mapId,
       ...(backend?{backend}:{}),settings:{clean_type:value.clean_type},widthCm:value.widthCm,heightCm:value.heightCm};
   } catch { return null; }
 }
@@ -27,7 +27,7 @@ export function readHaSavedZoneDisplay(value,id) {
 // Only an admin's strict script parser supplies this projection. Position,
 // executable sequence and full cleaning settings remain in the HA script.
 export function haSavedZoneDisplay(plan) {
-  const value={version:1,id:plan.id,adapter:plan.backend?.integration ?? 'dyson_spot_scrub',
+  const value={version:2,id:plan.id,startVersion:plan.startVersion,adapter:plan.backend?.integration ?? 'dyson_spot_scrub',
     vacuum:plan.vacuum,mapId:plan.mapId,clean_type:plan.settings.clean_type,
     widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100,
     ...(plan.backend?{backend:{integration:plan.backend.integration,deviceId:plan.backend.deviceId,

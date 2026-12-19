@@ -1,5 +1,6 @@
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
 export const cs = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "Správce musí starší šablony jednou uložit v této kartě, aby je mohly spouštět i účty bez práv správce.",
   "Use the play button to start a saved zone.": "Uloženou zónu spustíte tlačítkem přehrávání.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Některé údaje uložených zón nejsou dostupné. Správce musí jednou otevřít tuto kartu a zveřejnit stávající zóny.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Sdílené údaje uložených zón se nepodařilo synchronizovat. Skripty zůstávají uložené; synchronizace se zkusí znovu.",

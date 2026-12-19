@@ -1,5 +1,6 @@
 // French UI translations. Dyson terminology is referenced in docs/translations.md.
 export const fr = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "Un administrateur doit enregistrer les anciens modèles une fois dans cette carte pour permettre leur lancement aux comptes non administrateurs.",
   "Use the play button to start a saved zone.": "Utilisez le bouton de lecture pour démarrer une zone enregistrée.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Certains détails des zones enregistrées sont indisponibles. Un administrateur doit ouvrir cette carte une fois pour publier les zones existantes.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Impossible de synchroniser les détails partagés des zones enregistrées. Les scripts restent enregistrés ; la synchronisation sera réessayée.",

@@ -3,27 +3,42 @@ import { haZoneId, validateHaZonePlan, haZoneAction, haZoneReadinessTemplate, ha
 import { getIntegrationAdapter } from './integration.js';
 
 const HA_SAVED_ZONE_MARKER = 'Dyson Cleaning Planner Card saved zone v1\n';
+const HA_GUARDED_SAVED_ZONE_MARKER = 'Dyson Cleaning Planner Card saved zone v2\n';
+
+export const haSavedZoneStartTarget=(id,plan)=>({version:1,id,adapter:plan.backend?.integration??'dyson_spot_scrub',
+  vacuum:plan.vacuum,mapId:plan.mapId,...(plan.backend?{backend:{integration:plan.backend.integration,
+    deviceId:plan.backend.deviceId,mapEntity:plan.backend.mapEntity,dockEntity:plan.backend.dockEntity}}:{})});
 
 export function haZoneScript(id, input) {
+  return buildHaZoneScript(id,input,true);
+}
+
+function buildHaZoneScript(id,input,guarded) {
   if(!haZoneId(id))throw new Error('Invalid saved zone ID');
   const plan=validateHaZonePlan(input,false);
   const metadata={vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.backend?{backend:plan.backend}:{})};
+  const readiness=haZoneReadinessTemplate(plan);
+  // Compare caller expectations with constants in this script, not with caller-
+  // overrideable script variables. Normal HA/hardware calls may omit the target.
+  const condition=guarded?`{{ (dyson_planner_target is not defined or dyson_planner_target == ${JSON.stringify(haSavedZoneStartTarget(id,plan))}) and (${readiness.slice(3,-3)}) }}`:readiness;
   // Conditions are sequence steps: every caller, including a hardware button,
   // must pass them. Script completion only means the start request completed.
-  return {alias:plan.name,description:haScheduleDescription(HA_SAVED_ZONE_MARKER,metadata,input.descriptionNotes),mode:'single',
-    sequence:[{condition:'template',value_template:haZoneReadinessTemplate(plan)},
+  return {alias:plan.name,description:haScheduleDescription(guarded?HA_GUARDED_SAVED_ZONE_MARKER:HA_SAVED_ZONE_MARKER,metadata,input.descriptionNotes),mode:'single',
+    sequence:[{condition:'template',value_template:condition},
       haZoneAction(plan)]};
 }
 
 export function readHaZoneScript(id,raw) {
   try {
-    const description=readHaScheduleDescription(raw?.description,[HA_SAVED_ZONE_MARKER]);
+    const description=readHaScheduleDescription(raw?.description,[HA_SAVED_ZONE_MARKER,HA_GUARDED_SAVED_ZONE_MARKER]);
     if(!haZoneId(id) || !description)return null;
     const {metadata,notes}=description;
     const plan=validateHaZonePlan({...metadata,name:raw.alias},false);
-    const expected=haZoneScript(id,plan),canonical=readHaScheduleDescription(expected.description,[HA_SAVED_ZONE_MARKER]);
+    const guarded=raw.description.includes(HA_GUARDED_SAVED_ZONE_MARKER);
+    const expected=buildHaZoneScript(id,plan,guarded),canonical=readHaScheduleDescription(expected.description,[HA_SAVED_ZONE_MARKER,HA_GUARDED_SAVED_ZONE_MARKER]);
     if(!haZoneConfigEqual(metadata,canonical.metadata) || !haZoneConfigEqual(raw,{...expected,description:raw.description}))return null;
-    return {...plan,id,source:'ha',zoneKind:'saved',...(notes.prefix || notes.suffix ? {descriptionNotes:notes} : {}),raw:structuredClone(raw)};
+    return {...plan,id,source:'ha',zoneKind:'saved',startVersion:guarded?1:0,
+      ...(notes.prefix || notes.suffix ? {descriptionNotes:notes} : {}),raw:structuredClone(raw)};
   } catch{return null;}
 }
 
@@ -74,7 +89,8 @@ export async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=
       // Mark the handoff synchronously: callService can publish activity before
       // its promise resolves. Dispatch is not acceptance or robot confirmation.
       onDispatch();
-      return live.callService('script','turn_on',{entity_id:entry.entity});
+      return live.callService('script','turn_on',{entity_id:entry.entity,
+        ...(existing.startVersion===1?{variables:{dyson_planner_target:haSavedZoneStartTarget(id,existing)}}:{})});
     }
     if(kind==='delete')return hass.callApi('DELETE',`config/script/config/${id}`);
     const config=haZoneScript(id,{...plan,...(kind==='edit'?{descriptionNotes:existing.descriptionNotes}:{})});
@@ -93,20 +109,20 @@ export async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=
 // protected configuration, or submit rectangle/settings data as an action.
 export async function startSharedHaZoneScript(hass,{id,plan},current,getHass,getPlan,onDispatch) {
   return withHaZoneWrite(hass,'script:'+id,async()=>{
-    if (!haZoneId(id) || hass?.user?.is_admin===true || hass?.connected===false || !current()) {
+    if (!haZoneId(id) || plan?.startVersion!==1 || hass?.user?.is_admin===true || hass?.connected===false || !current()) {
       throw new UiError('The zone schedule context changed. Reopen the editor.');
     }
     const registry=await hass.callWS({type:'config/entity_registry/list'});
     const live=getHass(),latest=getPlan();
-    const signature=value=>value?[value.id,value.vacuum,value.mapId,value.backend??null,value.settings?.clean_type??null,value.widthCm??null,value.heightCm??null]:null;
+    const signature=value=>value?[value.id,value.startVersion,value.vacuum,value.mapId,value.backend??null,value.settings?.clean_type??null,value.widthCm??null,value.heightCm??null]:null;
     const matches=haZoneScriptCandidates(live,Array.isArray(registry)?registry:[]).filter(row=>row.id===id);
     const entry=matches.length===1?matches[0]:null;
     if (!current() || !Array.isArray(registry) || !haZoneConfigEqual(signature(plan),signature(latest))
       || !registry.some(row=>row.entity_id===entry?.entity && row.platform==='script' && row.unique_id===id && !row.disabled_by)
-      || live.user?.is_admin===true || live.user?.is_read_only===true || entry?.state!=='off'
+      || latest?.startVersion!==1 || live.user?.is_admin===true || live.user?.is_read_only===true || entry?.state!=='off'
       || !haSavedZoneReady(live,latest,registry)) throw new UiError('This action is not available for the current robot state.');
     onDispatch();
-    return live.callService('script','turn_on',{entity_id:entry.entity});
+    return live.callService('script','turn_on',{entity_id:entry.entity,variables:{dyson_planner_target:haSavedZoneStartTarget(id,latest)}});
   });
 }
 

@@ -2,42 +2,67 @@
 
 ## Saved-zone templates for non-admin accounts - 19 December 2026
 
-`npm.cmd run check` passes **558 unit tests**, rebuilds the v1.12.1 bundle from
+`npm.cmd run check` passes **577 unit tests**, rebuilds the v1.12.1 bundle from
 source and passes its standalone smoke check. The new
-`saved-zone-access.test.mjs` contains 29 simulated session/permission cases;
-`zone-library-access.test.mjs` adds 13 folder/option guard cases. They cover both
+`saved-zone-access.test.mjs` and `zone-library-access.test.mjs` simulate
+session/permission and folder/option guards. They cover both
 adapters, initial admin backfill and live changes, separate metadata/catalog
 namespaces, strict projection without coordinates or raw data, no protected
 config reads or System Data writes by non-admins, admin-closed execution,
 read-only denial, current registry/map/robot/identity validation, duplicate-click
-locks, revoked metadata during preflight, synchronous dispatch marking, preserved
+locks, revoked or replaced metadata entries during preflight, synchronous dispatch marking, preserved
 sent-result ownership, reconnect and raw-data retirement. Admin script writes
 retain the original full-configuration comparison. Shared-store freshness and
 orphan cleanup use the same tested protocol as HA schedules with a separate
 script namespace and protected endpoint.
+
+`saved-zone-target.test.mjs` adds PR #63 contract regressions. Together with the
+access tests, it checks generated-v2 runtime target/literal identity comparisons,
+full backend identity matching, legacy-v1 admin
+compatibility, explicit Edit/Save upgrades and rejection of cached version-1
+display records. Non-admin legacy rows remain readable with Play disabled.
+Reads must not rewrite/migrate scripts. The target carries no geometry/full
+settings; calls without it retain their existing readiness behavior. Generated
+target mismatches must stop before any robot action. Arbitrary HA edits removing
+or changing the guard, or downgrading the same ID, remain outside this guarantee.
+The unit fixture evaluates the emitted comparison subset, not HA's Jinja engine.
+
+A separate local Jinja2 check passes **42/42 generated-condition cases** across
+both adapters, using `StrictUndefined` and mocked HA helpers. It covers matching,
+mismatching and malformed targets, omitted-target direct calls, readiness, stale
+maps and every backend identity field. This check is an ignored artifact,
+separate from the 577 Node tests and live HA/device acceptance.
 
 The new `saved-zone-access-browser` suite passes **16 cases** in installed Edge:
 both adapters × Modern/Classic × 320/900 px × natural/fixed height. It opens the
 actual non-admin folder while Save remains disabled, backfills an already-open
 library, verifies escaped readable chips without loader/edit/delete controls,
 handles a denied invocation once, and reconnects/runs with the admin card removed.
+Within each variant it also keeps legacy rows readable with disabled Play, then
+verifies that explicit admin Edit/Save enables Play without migration from reads.
 Missing/corrupt metadata, changed map and duplicate IDs cannot run another
 template. A renamed script is resolved from the fresh registry. The exact
-frontend execution call is `script.turn_on`; script completion alone leaves the
+frontend execution call is `script.turn_on` with
+`variables: {dyson_planner_target: ...}`; script completion alone leaves the
 start unconfirmed until simulated positive robot-cleaning telemetry arrives.
 Screenshots are under `artifacts/saved-zone-access/` (not tracked).
 
 Existing `saved-zones-browser`, `saved-zone-reliability-browser`,
 `ha-schedule-display-browser` and `fullscreen-start-lifecycle-browser` suites
-also pass. These are offline simulations, not a live HA account or robot test.
-The first successful admin read/publication is required; that card can then
-close. Follow the [saved-zone template live acceptance sequence](docs/zone-cleaning.md#saved-zone-template-live-acceptance)
+also pass; fullscreen start lifecycle covers both adapters. These are offline
+simulations, not a live HA account or robot test.
+After installing the updated bundle, reload every admin and non-admin card
+session so older loaded frontends cannot keep sending target-less starts.
+Target-less HA/hardware calls intentionally remain compatible. The first
+successful admin read/publication is required; that card can then close.
+HA read-only accounts retain viewing access without execution. Follow the
+[saved-zone template live acceptance sequence](docs/zone-cleaning.md#saved-zone-template-live-acceptance)
 to verify actual account permissions, script execution and device behavior.
 
 ## Shared HA schedules for non-admin accounts - 19 December 2026
 
 Release verification for **v1.12.1**. `npm run check`
-passes **558 unit tests**, rebuilds the v1.12.1 distribution from `src/`, and
+passes **577 unit tests**, rebuilds the v1.12.1 distribution from `src/`, and
 passes the standalone bundle smoke check. On Windows with restricted PowerShell
 script execution, the equivalent command used here is `npm.cmd run check`.
 

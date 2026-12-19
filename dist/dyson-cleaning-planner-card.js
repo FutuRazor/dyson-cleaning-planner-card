@@ -1,6 +1,7 @@
 /* Dyson Cleaning Planner Card v1.12.1 | MIT */
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 const en = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.",
   "Use the play button to start a saved zone.": "Use the play button to start a saved zone.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.",
@@ -473,6 +474,7 @@ const en = {
 
 // German display text. Entity names and protocol values are never rewritten.
 const de = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "Ein Administrator muss ältere Vorlagen einmal in dieser Karte speichern, damit sie auch ohne Administratorrechte über Play gestartet werden können.",
   "Use the play button to start a saved zone.": "Mit der Play-Taste eine gespeicherte Zone starten.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Einige Daten gespeicherter Zonen fehlen. Ein Administrator muss diese Karte einmal öffnen, um bestehende Zonen bereitzustellen.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Gemeinsame Daten gespeicherter Zonen konnten nicht abgeglichen werden. Skripte bleiben gespeichert; der Abgleich wird erneut versucht.",
@@ -945,6 +947,7 @@ const de = {
 
 // Dutch UI text. Protocol values and entity names remain unchanged.
 const nl = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "Een beheerder moet oudere sjablonen eenmaal in deze kaart opslaan om starten via de afspeelknop voor niet-beheerders mogelijk te maken.",
   "Use the play button to start a saved zone.": "Gebruik de afspeelknop om een opgeslagen zone te starten.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Sommige gegevens van opgeslagen zones zijn niet beschikbaar. Een beheerder moet deze kaart eenmaal openen om bestaande zones te publiceren.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Gedeelde gegevens van opgeslagen zones konden niet worden gesynchroniseerd. Scripts blijven opgeslagen; de synchronisatie wordt opnieuw geprobeerd.",
@@ -1417,6 +1420,7 @@ const nl = {
 
 // French UI translations. Dyson terminology is referenced in docs/translations.md.
 const fr = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "Un administrateur doit enregistrer les anciens modèles une fois dans cette carte pour permettre leur lancement aux comptes non administrateurs.",
   "Use the play button to start a saved zone.": "Utilisez le bouton de lecture pour démarrer une zone enregistrée.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Certains détails des zones enregistrées sont indisponibles. Un administrateur doit ouvrir cette carte une fois pour publier les zones existantes.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Impossible de synchroniser les détails partagés des zones enregistrées. Les scripts restent enregistrés ; la synchronisation sera réessayée.",
@@ -1889,6 +1893,7 @@ const fr = {
 
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
 const cs = {
+  "An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.": "Správce musí starší šablony jednou uložit v této kartě, aby je mohly spouštět i účty bez práv správce.",
   "Use the play button to start a saved zone.": "Uloženou zónu spustíte tlačítkem přehrávání.",
   "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Některé údaje uložených zón nejsou dostupné. Správce musí jednou otevřít tuto kartu a zveřejnit stávající zóny.",
   "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Sdílené údaje uložených zón se nepodařilo synchronizovat. Skripty zůstávají uložené; synchronizace se zkusí znovu.",
@@ -6236,27 +6241,42 @@ const haScheduleDisplayMethods = {
 
 
 const HA_SAVED_ZONE_MARKER = 'Dyson Cleaning Planner Card saved zone v1\n';
+const HA_GUARDED_SAVED_ZONE_MARKER = 'Dyson Cleaning Planner Card saved zone v2\n';
+
+const haSavedZoneStartTarget=(id,plan)=>({version:1,id,adapter:plan.backend?.integration??'dyson_spot_scrub',
+  vacuum:plan.vacuum,mapId:plan.mapId,...(plan.backend?{backend:{integration:plan.backend.integration,
+    deviceId:plan.backend.deviceId,mapEntity:plan.backend.mapEntity,dockEntity:plan.backend.dockEntity}}:{})});
 
 function haZoneScript(id, input) {
+  return buildHaZoneScript(id,input,true);
+}
+
+function buildHaZoneScript(id,input,guarded) {
   if(!haZoneId(id))throw new Error('Invalid saved zone ID');
   const plan=validateHaZonePlan(input,false);
   const metadata={vacuum:plan.vacuum,mapId:plan.mapId,rectangle:plan.rectangle,settings:plan.settings,...(plan.backend?{backend:plan.backend}:{})};
+  const readiness=haZoneReadinessTemplate(plan);
+  // Compare caller expectations with constants in this script, not with caller-
+  // overrideable script variables. Normal HA/hardware calls may omit the target.
+  const condition=guarded?`{{ (dyson_planner_target is not defined or dyson_planner_target == ${JSON.stringify(haSavedZoneStartTarget(id,plan))}) and (${readiness.slice(3,-3)}) }}`:readiness;
   // Conditions are sequence steps: every caller, including a hardware button,
   // must pass them. Script completion only means the start request completed.
-  return {alias:plan.name,description:haScheduleDescription(HA_SAVED_ZONE_MARKER,metadata,input.descriptionNotes),mode:'single',
-    sequence:[{condition:'template',value_template:haZoneReadinessTemplate(plan)},
+  return {alias:plan.name,description:haScheduleDescription(guarded?HA_GUARDED_SAVED_ZONE_MARKER:HA_SAVED_ZONE_MARKER,metadata,input.descriptionNotes),mode:'single',
+    sequence:[{condition:'template',value_template:condition},
       haZoneAction(plan)]};
 }
 
 function readHaZoneScript(id,raw) {
   try {
-    const description=readHaScheduleDescription(raw?.description,[HA_SAVED_ZONE_MARKER]);
+    const description=readHaScheduleDescription(raw?.description,[HA_SAVED_ZONE_MARKER,HA_GUARDED_SAVED_ZONE_MARKER]);
     if(!haZoneId(id) || !description)return null;
     const {metadata,notes}=description;
     const plan=validateHaZonePlan({...metadata,name:raw.alias},false);
-    const expected=haZoneScript(id,plan),canonical=readHaScheduleDescription(expected.description,[HA_SAVED_ZONE_MARKER]);
+    const guarded=raw.description.includes(HA_GUARDED_SAVED_ZONE_MARKER);
+    const expected=buildHaZoneScript(id,plan,guarded),canonical=readHaScheduleDescription(expected.description,[HA_SAVED_ZONE_MARKER,HA_GUARDED_SAVED_ZONE_MARKER]);
     if(!haZoneConfigEqual(metadata,canonical.metadata) || !haZoneConfigEqual(raw,{...expected,description:raw.description}))return null;
-    return {...plan,id,source:'ha',zoneKind:'saved',...(notes.prefix || notes.suffix ? {descriptionNotes:notes} : {}),raw:structuredClone(raw)};
+    return {...plan,id,source:'ha',zoneKind:'saved',startVersion:guarded?1:0,
+      ...(notes.prefix || notes.suffix ? {descriptionNotes:notes} : {}),raw:structuredClone(raw)};
   } catch{return null;}
 }
 
@@ -6307,7 +6327,8 @@ async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=>true,g
       // Mark the handoff synchronously: callService can publish activity before
       // its promise resolves. Dispatch is not acceptance or robot confirmation.
       onDispatch();
-      return live.callService('script','turn_on',{entity_id:entry.entity});
+      return live.callService('script','turn_on',{entity_id:entry.entity,
+        ...(existing.startVersion===1?{variables:{dyson_planner_target:haSavedZoneStartTarget(id,existing)}}:{})});
     }
     if(kind==='delete')return hass.callApi('DELETE',`config/script/config/${id}`);
     const config=haZoneScript(id,{...plan,...(kind==='edit'?{descriptionNotes:existing.descriptionNotes}:{})});
@@ -6326,20 +6347,20 @@ async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=>true,g
 // protected configuration, or submit rectangle/settings data as an action.
 async function startSharedHaZoneScript(hass,{id,plan},current,getHass,getPlan,onDispatch) {
   return withHaZoneWrite(hass,'script:'+id,async()=>{
-    if (!haZoneId(id) || hass?.user?.is_admin===true || hass?.connected===false || !current()) {
+    if (!haZoneId(id) || plan?.startVersion!==1 || hass?.user?.is_admin===true || hass?.connected===false || !current()) {
       throw new UiError('The zone schedule context changed. Reopen the editor.');
     }
     const registry=await hass.callWS({type:'config/entity_registry/list'});
     const live=getHass(),latest=getPlan();
-    const signature=value=>value?[value.id,value.vacuum,value.mapId,value.backend??null,value.settings?.clean_type??null,value.widthCm??null,value.heightCm??null]:null;
+    const signature=value=>value?[value.id,value.startVersion,value.vacuum,value.mapId,value.backend??null,value.settings?.clean_type??null,value.widthCm??null,value.heightCm??null]:null;
     const matches=haZoneScriptCandidates(live,Array.isArray(registry)?registry:[]).filter(row=>row.id===id);
     const entry=matches.length===1?matches[0]:null;
     if (!current() || !Array.isArray(registry) || !haZoneConfigEqual(signature(plan),signature(latest))
       || !registry.some(row=>row.entity_id===entry?.entity && row.platform==='script' && row.unique_id===id && !row.disabled_by)
-      || live.user?.is_admin===true || live.user?.is_read_only===true || entry?.state!=='off'
+      || latest?.startVersion!==1 || live.user?.is_admin===true || live.user?.is_read_only===true || entry?.state!=='off'
       || !haSavedZoneReady(live,latest,registry)) throw new UiError('This action is not available for the current robot state.');
     onDispatch();
-    return live.callService('script','turn_on',{entity_id:entry.entity});
+    return live.callService('script','turn_on',{entity_id:entry.entity,variables:{dyson_planner_target:haSavedZoneStartTarget(id,latest)}});
   });
 }
 
@@ -6375,8 +6396,8 @@ const savedDisplayFields=(value,fields)=>value && typeof value==='object' && !Ar
 
 function readHaSavedZoneDisplay(value,id) {
   try {
-    if (!savedDisplayFields(value,['version','id','adapter','vacuum','mapId','backend','clean_type','widthCm','heightCm'])
-      || value.version!==1 || !haZoneId(id) || value.id!==id
+    if (!savedDisplayFields(value,['version','id','adapter','vacuum','mapId','backend','clean_type','widthCm','heightCm','startVersion'])
+      || value.version!==2 || ![0,1].includes(value.startVersion) || !haZoneId(id) || value.id!==id
       || !['dyson_spot_scrub','hass_dyson'].includes(value.adapter)
       || typeof value.vacuum!=='string' || !/^vacuum\.[a-z0-9_]+$/.test(value.vacuum)
       || typeof value.mapId!=='string' || !/^[1-9]\d*$/.test(value.mapId)
@@ -6385,7 +6406,7 @@ function readHaSavedZoneDisplay(value,id) {
     const backend=validateHaZoneBackend(value.backend);
     if ((value.adapter==='hass_dyson')!==!!backend
       || (backend && !savedDisplayFields(value.backend,['integration','deviceId','mapEntity','dockEntity']))) return null;
-    return {id,source:'ha',zoneKind:'saved',vacuum:value.vacuum,mapId:value.mapId,
+    return {id,source:'ha',zoneKind:'saved',startVersion:value.startVersion,vacuum:value.vacuum,mapId:value.mapId,
       ...(backend?{backend}:{}),settings:{clean_type:value.clean_type},widthCm:value.widthCm,heightCm:value.heightCm};
   } catch { return null; }
 }
@@ -6393,7 +6414,7 @@ function readHaSavedZoneDisplay(value,id) {
 // Only an admin's strict script parser supplies this projection. Position,
 // executable sequence and full cleaning settings remain in the HA script.
 function haSavedZoneDisplay(plan) {
-  const value={version:1,id:plan.id,adapter:plan.backend?.integration ?? 'dyson_spot_scrub',
+  const value={version:2,id:plan.id,startVersion:plan.startVersion,adapter:plan.backend?.integration ?? 'dyson_spot_scrub',
     vacuum:plan.vacuum,mapId:plan.mapId,clean_type:plan.settings.clean_type,
     widthCm:(plan.rectangle[2]-plan.rectangle[0])*100,heightCm:(plan.rectangle[3]-plan.rectangle[1])*100,
     ...(plan.backend?{backend:{integration:plan.backend.integration,deviceId:plan.backend.deviceId,
@@ -6889,7 +6910,7 @@ const savedZoneCardMethods = {
       if(!entity)continue;
       const deleting=!!this._savedDeleted?.has(plan.id);
       const name=this._hass.states[entity.entity]?.attributes?.friendly_name;
-      const canControl=admin?this.haZoneScheduleWritable():this.savedZonesReadable() && this._hass.user?.is_read_only!==true;
+      const canControl=admin?this.haZoneScheduleWritable():plan.startVersion===1 && this.savedZonesReadable() && this._hass.user?.is_read_only!==true;
       zones.push({...plan,name:typeof name==='string' && name.trim()?name:entity.entity,entity:entity.entity,deleting,readable:true,
         editable:this.haZoneScheduleWritable() && !!entity && !deleting,
         writable:this.haZoneScheduleWritable() && !!entity && !deleting,
@@ -6925,6 +6946,7 @@ const savedZoneCardMethods = {
       ${!state.available?`<p class="schedule-note">${this.ht('Loading saved zones …')}</p>`:''}
       ${this._savedReadError?`<p class="schedule-note error">${this.ht('Some saved zones could not be read. Check the scripts and permissions in Home Assistant.')}</p>`:''}
       ${this._hass.user?.is_admin!==true && state.available && !state.complete?`<p class="schedule-note">${this.ht('Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.')}</p>`:''}
+      ${state.zones.some(zone=>zone.startVersion===0)?`<p class="schedule-note">${this.ht('An administrator must save older templates once in this card to enable their play buttons for non-admin accounts.')}</p>`:''}
       ${this._savedDisplayWriteError?`<p class="schedule-note error">${this.ht('Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.')}</p>`:''}
       ${state.available && !state.zones.length?`<p class="schedule-note">${this.ht('No saved zones for this map.')}</p>`:''}
       <div class="saved-zone-list">${state.zones.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(zone=>`<div class="saved-zone-row" data-saved-zone-id="${zone.id}">
@@ -6993,7 +7015,7 @@ const savedZoneCardMethods = {
     if(!plan?.canStart || this.busy || !this.isConnected || this.savedZoneStarting || this.savedZoneLoading || this.scheduleSending || this.view.active || this._mapRequest)return;
     const config=this.config,context=this.savedZoneState().context,detach=this._detachRevision;
     const shared=this._hass.user?.is_admin!==true,connection=this._hass.connection,access=this.haScheduleAccessKey(),revision=this._savedRevision;
-    const metadataRevision=this._savedDisplayEntries?.get(id)?.revision;
+    const metadataEntry=this._savedDisplayEntries?.get(id),metadataRevision=metadataEntry?.revision;
     const account=()=>JSON.stringify([this._hass.user?.id,this._hass.user?.is_admin,this._hass.user?.is_owner,
       this._hass.user?.is_read_only,this._hass.user?.group_ids,!!this._previewDialog]);
     const owner=account();
@@ -7004,7 +7026,7 @@ const savedZoneCardMethods = {
       && (!shared || (this._hass.connection===connection && account()===owner));
     const beforeDispatch=()=>ownsAttempt() && !attempt.dispatched && !this.view.active && !this.busy && !this._mapRequest
       && (shared?this.savedZonesReadable() && this.savedZoneAccessCurrent() && this.haScheduleAccessKey()===access
-        && this._savedRevision===revision && this._savedDisplayEntries?.get(id)?.revision===metadataRevision:this.haZoneScheduleWritable())
+        && this._savedRevision===revision && this._savedDisplayEntries?.get(id)===metadataEntry && metadataEntry?.revision===metadataRevision:this.haZoneScheduleWritable())
       && this.savedZoneState().context===context;
     const afterDispatch=()=>ownsAttempt() && attempt.dispatched;
     let accepted=false;

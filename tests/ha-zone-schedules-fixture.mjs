@@ -1,4 +1,21 @@
 // In-memory HA config API. This fixture never talks to a real HA instance.
+const sameValue=(left,right)=>{
+  if(left===right)return true;
+  if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;
+  const keys=Object.keys(left);
+  return keys.length===Object.keys(right).length&&keys.every(key=>Object.hasOwn(right,key)&&sameValue(left[key],right[key]));
+};
+function savedTargetAllowed(raw,variables) {
+  const template=raw.sequence[0]?.value_template??'';
+  if(!template.includes('dyson_planner_target'))return true; // Legacy readiness-only scripts.
+  // Interpret the literal emitted into the current server-side sequence, not
+  // its description or shared record. This models only the generated Jinja
+  // target comparison; the existing readiness simulator below is independent.
+  const match=template.match(/^\{\{\s*\(dyson_planner_target is not defined or dyson_planner_target == (\{.*\})\) and \(/);
+  if(!match)throw new Error('Unsupported script target guard in test fixture');
+  const expected=JSON.parse(match[1]);
+  return variables?.dyson_planner_target===undefined||sameValue(variables.dyson_planner_target,expected);
+}
 function hassTargetReady(f,data) {
   const entries=f.registry.filter(row=>row.platform==='hass_dyson'&&row.device_id===data.device_id&&!row.disabled_by);
   const vacuums=entries.filter(row=>row.entity_id.startsWith('vacuum.'));
@@ -66,6 +83,7 @@ export function addHaZoneSchedules(f) {
       if(!raw||!state)throw new Error('Unknown script');
       state.state='on';state.attributes.current=1;state.last_updated=String(++sequence);notify();
       try{
+        if(!savedTargetAllowed(raw,data.variables))return;
         const action=raw.sequence[1],vacuum=f.hass.states[action.data.entity_id];
         if(action.action==='hass_dyson.start_target_clean'&&hassTargetReady(f,action.data)) {
           await call('hass_dyson','start_target_clean',structuredClone(action.data));
