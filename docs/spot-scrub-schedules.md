@@ -438,6 +438,13 @@ Subscription cleanup and context guards prevent old data/late callbacks from
 being adopted across account, rights, robot, adapter, map or connection changes;
 admin raw configs are discarded on rights loss.
 
+The service call carries the mutable `entity_id`, not the stable automation ID.
+If an admin renames that automation and reuses its former entity ID before HA
+resolves the request, the call can reach the replacement if the account can
+control it; `stop_actions: true` may stop its running actions. This boundary also
+applies to admin toggles. Later confirmation can withhold success but cannot undo
+the call. The card cannot make this check and dispatch atomic, and does not retry.
+
 #### Admin and non-admin account live acceptance
 
 The automated tests use simulated HA sessions. Maintainer live feedback confirms

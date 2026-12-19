@@ -235,9 +235,10 @@ retry uses the same ID. Only an explicit 404 permits creation; other read failur
 and conflicting configurations stop the request. Rediscovery does not start the
 script or overwrite changed settings, notes or sequence actions.
 
-The direct play button calls `script.turn_on` on the saved script with an
-identity-only target variable. Current-format scripts compare that target with
-their own literal identity before proceeding. Calls from other HA automations,
+The direct play button calls `script.turn_on` on the saved script. For v2 scripts,
+the call includes the identity-only `dyson_planner_target` variable, which the
+script compares with its own literal identity before proceeding. Administrator
+Play calls for legacy v1 scripts omit that variable. Calls from other HA automations,
 dashboard buttons or hardware buttons that omit the variable keep their existing
 behavior. The sequence checks the robot's saved map and literal
 `ready_to_start: true` before calling
@@ -284,6 +285,16 @@ templates once in this card to enable their play buttons for non-admin accounts.
 Open **Edit**, then save; no geometry change is needed.
 Reading or opening the library never rewrites or
 automatically migrates a script.
+
+Saving or creating a v2 script changes its persistent HA configuration. Before
+upgrading existing templates, keep a backup of their v1 script configurations
+if you need the option to return to an older card. Older bundles that support
+only v1 cannot list, edit, delete or start v2 templates through their saved-zone
+library. The scripts remain in HA and can still run through permitted direct
+calls without a target variable when readiness checks pass. Reinstalling the
+updated card restores library management. Staying on the older card requires
+separately restoring compatible v1 scripts; rolling back the bundle alone does
+not convert them.
 
 HA Core 2026.12.2 restricts both the REST script configuration
 [GET endpoint](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/config/view.py)
