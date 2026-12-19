@@ -337,6 +337,16 @@ A rejected request is not retried automatically. Script state or service
 acceptance alone does not confirm cleaning: after acceptance, the existing
 positive robot-telemetry confirmation and 30-second start deadline still apply.
 
+Play still addresses HA by the mutable `entity_id`. If an admin renames the
+checked script and assigns its former entity ID to another script before HA
+resolves the call, that replacement receives the request if the account can run
+it. Another generated v2 script rejects the mismatched target; an unguarded
+script may ignore it and execute its own actions. This can happen without
+changing the checked script's contents and also affects administrator Play.
+Readiness checks and telemetry for the selected robot cannot prevent or undo the
+replacement's actions. The card cannot make identity validation and dispatch
+atomic.
+
 Admin mutations retain their complete configuration comparisons. Sharing runs
 in the background and storage failures do not undo a saved script. Confirmed
 unsupported configurations or a known backend mismatch can withdraw published

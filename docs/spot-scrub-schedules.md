@@ -385,10 +385,11 @@ Successful local deletions stay pending across map changes on the same HA
 connection. Cataloged IDs let a later admin session finish a failed clear after
 the deleting session closes. Cleanup clears an orphan's details only after its
 protected config GET explicitly returns 404 and repeated live-state checks show
-that the ID is still absent. A currently live ID, including one restored after a
-deletion, is not cleared by a pending deletion retry. Its next supported config
-read can publish fresh details; a confirmed unsupported config can invalidate
-them. A failed config GET for a live ID never authorizes clearing its record.
+that the ID is still absent. A pending deletion retry is blocked if cleanup
+observes a live ID, including a restored ID, before dispatching its clear.
+Its next supported config read can publish fresh details; a confirmed unsupported
+config can invalidate them. A failed config GET for a live ID never authorizes
+clearing its record.
 Timeouts, permission/read failures, malformed responses, incomplete lists and
 map changes are not deletion evidence by themselves.
 
@@ -407,7 +408,11 @@ its storage/catalog reads and requires it to match the validated snapshot. For
 orphan cleanup, that final protected check must return 404 with live absence
 still confirmed. These checks reduce delayed-snapshot rollbacks, but HA provides
 no compare-and-swap contract for either configuration or System Data. Changes
-from independent clients cannot be made fully atomic. The catalog's
+from independent clients cannot be made fully atomic. An already-dispatched
+`null` write can arrive after another connection restores the same automation or
+script ID and publishes fresh details. The shared row and controls can disappear
+until an admin republishes; the actual HA automation or script remains intact.
+This applies to schedules and saved zones. The catalog's
 read/merge/write sequence can also lose simultaneous additions from separate
 connections, so cross-session catalog completeness is not guaranteed.
 
