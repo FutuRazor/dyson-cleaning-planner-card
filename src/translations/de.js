@@ -1,5 +1,9 @@
 // German display text. Entity names and protocol values are never rewritten.
 export const de = {
+  "Creating, editing and deleting HA schedules require administrator access.": "Zum Erstellen, Bearbeiten und Löschen von HA-Zeitplänen sind Administratorrechte erforderlich.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Einige HA-Zeitplandaten fehlen. Ein Administrator muss diese Karte einmal öffnen, um bestehende Zeitpläne bereitzustellen.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Gemeinsame HA-Zeitplandaten konnten nicht abgeglichen werden. Automationen bleiben gespeichert; der Abgleich wird erneut versucht.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Der HA-Zeitplan konnte nicht geschaltet werden. Steuerrechte und Verbindung prüfen. {error}",
   "Open fullscreen cleaning view": "Reinigungsansicht im Vollbild öffnen",
   "Open fullscreen zone planner": "Zonenplanung im Vollbild öffnen",
   "Exit fullscreen": "Vollbild verlassen",

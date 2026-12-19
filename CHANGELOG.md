@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.12.1
+
+- Share HA room and zone schedule details with non-admin sessions after one successful admin reconciliation. Backfill existing plans without resaving, update an already-open display through HA frontend System Data and retain published details after the admin dashboard closes. Support both Dyson adapters within their existing capabilities.
+- Publish only validated, versioned display fields under each stable automation ID. Preserve weekdays/time, ordered room chips, zone labels, saved cleaning-mode colours, phase dots, active counts and the next-clean countdown. Keep zone coordinates, executable configuration and full cleaning settings out of shared records. Require a unique live automation, robot/map scope and current hass-dyson registry identity; omit missing or ambiguous metadata without interpreting automation names.
+- Separate non-admin enable/disable control from administrator-only create/edit/delete actions. Hide HA edit menus on non-admin rows, retain readable content and target only the current automation with turn-on/turn-off services. Confirm the matching live state, preserve pending feedback and reject changed contexts, denied control and timeouts without automatically retrying commands. Keep existing admin configuration comparisons.
+- Invalidate shared details only after a confirmed unsupported configuration read or local deletion. Preserve records through temporary read failures and incomplete lists, repair storage failures on later admin reconciliation and reject late results across access, map and connection changes. Document that all authenticated HA users with the key can read these details and that HA-editor changes can remain stale until the next successful admin read.
+- Shorten the non-admin overview hint to the administrator requirement for creating, editing and deleting plans in all five languages.
+- Align current release metadata and documentation to v1.12.1. Validate with 481 unit tests, the generated-bundle smoke check and nine offline Edge browser suites, including 16 cross-session display variants. Maintainer feedback confirms the initial non-admin setup notice and publication into an already-open schedule list after opening the card as admin; switching, closed-admin reload and physical-device execution retain their separate live acceptance scope.
+
 ## v1.12.0
 
 - Retire a locally accepted room request and its stored countdown after an observed return followed by explicit adapter completion, before a quick external follow-up can inherit its room chips. Reuse the Zone completion rule, retain the five-second tolerance for unexplained idle gaps, and preserve station/charging/paused continuity and HA Rooms behavior.

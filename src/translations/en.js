@@ -1,5 +1,9 @@
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 export const en = {
+  "Creating, editing and deleting HA schedules require administrator access.": "Creating, editing and deleting HA schedules require administrator access.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Could not switch the HA schedule. Check your control permissions and connection. {error}",
   "Open fullscreen cleaning view": "Open fullscreen cleaning view",
   "Open fullscreen zone planner": "Open fullscreen zone planner",
   "Exit fullscreen": "Exit fullscreen",

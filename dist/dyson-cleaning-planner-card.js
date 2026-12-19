@@ -1,6 +1,10 @@
-/* Dyson Cleaning Planner Card v1.12.0 | MIT */
+/* Dyson Cleaning Planner Card v1.12.1 | MIT */
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 const en = {
+  "Creating, editing and deleting HA schedules require administrator access.": "Creating, editing and deleting HA schedules require administrator access.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Could not switch the HA schedule. Check your control permissions and connection. {error}",
   "Open fullscreen cleaning view": "Open fullscreen cleaning view",
   "Open fullscreen zone planner": "Open fullscreen zone planner",
   "Exit fullscreen": "Exit fullscreen",
@@ -466,6 +470,10 @@ const en = {
 
 // German display text. Entity names and protocol values are never rewritten.
 const de = {
+  "Creating, editing and deleting HA schedules require administrator access.": "Zum Erstellen, Bearbeiten und Löschen von HA-Zeitplänen sind Administratorrechte erforderlich.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Einige HA-Zeitplandaten fehlen. Ein Administrator muss diese Karte einmal öffnen, um bestehende Zeitpläne bereitzustellen.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Gemeinsame HA-Zeitplandaten konnten nicht abgeglichen werden. Automationen bleiben gespeichert; der Abgleich wird erneut versucht.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Der HA-Zeitplan konnte nicht geschaltet werden. Steuerrechte und Verbindung prüfen. {error}",
   "Open fullscreen cleaning view": "Reinigungsansicht im Vollbild öffnen",
   "Open fullscreen zone planner": "Zonenplanung im Vollbild öffnen",
   "Exit fullscreen": "Vollbild verlassen",
@@ -931,6 +939,10 @@ const de = {
 
 // Dutch UI text. Protocol values and entity names remain unchanged.
 const nl = {
+  "Creating, editing and deleting HA schedules require administrator access.": "Voor het maken, bewerken en verwijderen van HA-schema's zijn beheerdersrechten vereist.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Sommige HA-schemagegevens zijn niet beschikbaar. Een beheerder moet deze kaart eenmaal openen om bestaande schema's te publiceren.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Gedeelde HA-schemagegevens konden niet worden gesynchroniseerd. Automatiseringen blijven opgeslagen; de synchronisatie wordt opnieuw geprobeerd.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Het HA-schema kon niet worden geschakeld. Controleer uw bedieningsrechten en verbinding. {error}",
   "Open fullscreen cleaning view": "Reinigingsweergave op volledig scherm openen",
   "Open fullscreen zone planner": "Zoneplanner op volledig scherm openen",
   "Exit fullscreen": "Volledig scherm verlaten",
@@ -1396,6 +1408,10 @@ const nl = {
 
 // French UI translations. Dyson terminology is referenced in docs/translations.md.
 const fr = {
+  "Creating, editing and deleting HA schedules require administrator access.": "La création, la modification et la suppression des programmes HA nécessitent des droits administrateur.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Certains détails des programmes HA sont indisponibles. Un administrateur doit ouvrir cette carte une fois pour publier les programmes existants.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Impossible de synchroniser les détails partagés des programmes HA. Les automatisations restent enregistrées ; la synchronisation sera réessayée.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Impossible de changer l’état du programme HA. Vérifiez vos droits de contrôle et votre connexion. {error}",
   "Open fullscreen cleaning view": "Ouvrir la vue du nettoyage en plein écran",
   "Open fullscreen zone planner": "Ouvrir la planification de zone en plein écran",
   "Exit fullscreen": "Quitter le plein écran",
@@ -1861,6 +1877,10 @@ const fr = {
 
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
 const cs = {
+  "Creating, editing and deleting HA schedules require administrator access.": "Vytváření, úpravy a mazání plánů HA vyžadují přístup správce.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Některé údaje plánů HA nejsou dostupné. Správce musí jednou otevřít tuto kartu a zveřejnit stávající plány.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Sdílené údaje plánů HA se nepodařilo synchronizovat. Automatizace zůstávají uložené; synchronizace se zkusí znovu.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Plán HA se nepodařilo přepnout. Zkontrolujte oprávnění k ovládání a připojení. {error}",
   "Open fullscreen cleaning view": "Otevřít zobrazení úklidu na celou obrazovku",
   "Open fullscreen zone planner": "Otevřít plánování zóny na celou obrazovku",
   "Exit fullscreen": "Ukončit celou obrazovku",
@@ -5913,6 +5933,202 @@ function writeHaRoomAutomation(hass,request,current=()=>true){
 }
 
 
+const displayDays = ['mon','tue','wed','thu','fri','sat','sun'];
+const displayModes = ['Vacuum','Mop','Vacuum and Mop','Vacuum then Mop'];
+const displayCleanTypes = ['vacuum','mop','vacuumAndMop','vacuumThenMop'];
+const sharedScheduleWrites = new WeakMap();
+const sharedScheduleUnconfirmed = 'The change has not been confirmed by Home Assistant. Check the automation before trying again.';
+const haScheduleDisplayKey = id => `dyson_cleaning_planner.schedule.v1.${id}`;
+const displayText = value => typeof value === 'string' && value.trim().length > 0;
+const displayFields = (value, fields) => value && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).every(key => fields.includes(key));
+
+// This codec deliberately accepts no automation configuration, executable data,
+// rectangle or full settings. Use it at both sides of the shared store boundary.
+function readHaScheduleDisplay(value, id) {
+  try {
+    if (!displayFields(value,['version','id','targetKind','adapter','vacuum','mapId','time','days','backend',
+      'roomIds','rooms','roomSettings','zoneLabel','settings']) || value.version !== 1 || value.id !== id
+      || !(value.targetKind === 'rooms' ? haRoomId(id) : value.targetKind === 'zone' && haZoneId(id))
+      || !['dyson_spot_scrub','hass_dyson'].includes(value.adapter)
+      || typeof value.vacuum !== 'string' || !/^vacuum\.[a-z0-9_]+$/.test(value.vacuum)
+      || typeof value.mapId !== 'string' || !/^[1-9]\d*$/.test(value.mapId)
+      || typeof value.time !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.time)
+      || !Array.isArray(value.days) || !value.days.length || new Set(value.days).size !== value.days.length
+      || value.days.some(day => !displayDays.includes(day))) return null;
+    const backend = validateHaZoneBackend(value.backend);
+    if ((value.adapter === 'hass_dyson') !== !!backend
+      || (backend && (!displayFields(value.backend,['integration','deviceId','mapEntity','dockEntity'])))) return null;
+    const plan = {id,source:'ha',targetKind:value.targetKind,vacuum:value.vacuum,mapId:value.mapId,
+      time:value.time,days:displayDays.filter(day => value.days.includes(day)),repeat:true,
+      ...(backend ? {backend} : {})};
+    if (value.targetKind === 'rooms') {
+      if (value.zoneLabel !== undefined || value.settings !== undefined || !Array.isArray(value.roomIds)
+        || !value.roomIds.length || new Set(value.roomIds).size !== value.roomIds.length
+        || value.roomIds.some(room => typeof room !== 'string' || !/^\d+$/.test(room))
+        || !Array.isArray(value.rooms) || value.rooms.length !== value.roomIds.length || !value.rooms.every(displayText)
+        || !displayFields(value.roomSettings,value.roomIds)
+        || value.roomIds.some(room => !displayFields(value.roomSettings[room],['cleaning_mode'])
+          || !displayModes.includes(value.roomSettings[room].cleaning_mode))) return null;
+      return {...plan,roomIds:[...value.roomIds],rooms:[...value.rooms],roomSettings:Object.fromEntries(value.roomIds
+        .map(room => [room,{cleaning_mode:value.roomSettings[room].cleaning_mode}]))};
+    }
+    if (value.roomIds !== undefined || value.rooms !== undefined || value.roomSettings !== undefined
+      || !displayText(value.zoneLabel) || !displayFields(value.settings,['clean_type'])
+      || !displayCleanTypes.includes(value.settings.clean_type)) return null;
+    return {...plan,zoneLabel:value.zoneLabel,settings:{clean_type:value.settings.clean_type},rooms:[]};
+  } catch { return null; }
+}
+
+// Input must come from the strict, full automation parser, never from a draft.
+function haScheduleDisplay(plan) {
+  const value = {version:1,id:plan.id,targetKind:plan.targetKind,adapter:plan.backend?.integration ?? 'dyson_spot_scrub',
+    vacuum:plan.vacuum,mapId:plan.mapId,time:plan.time,days:[...plan.days],
+    ...(plan.backend ? {backend:{integration:plan.backend.integration,deviceId:plan.backend.deviceId,
+      mapEntity:plan.backend.mapEntity,dockEntity:plan.backend.dockEntity}} : {}),
+    ...(plan.targetKind === 'rooms' ? {roomIds:[...plan.roomIds],rooms:[...plan.rooms],
+      roomSettings:Object.fromEntries(plan.roomIds.map(id => [id,{cleaning_mode:plan.roomSettings[id].cleaning_mode}]))}
+      : {zoneLabel:plan.zoneLabel ?? plan.name,settings:{clean_type:plan.settings.clean_type}})};
+  if (!readHaScheduleDisplay(value,plan.id)) throw new Error('Invalid shared HA schedule details');
+  return value;
+}
+
+// Serialize publications from cards sharing this connection. Compare with the
+// actual shared value, including after reload and failed/lost write responses.
+async function publishHaScheduleDisplay(hass, id, value, current) {
+  if (!haZoneId(id) && !haRoomId(id)) return;
+  const owner = hass.connection ?? hass;
+  const writes = sharedScheduleWrites.get(owner) ?? new Map();
+  sharedScheduleWrites.set(owner,writes);
+  const previous = writes.get(id) ?? Promise.resolve();
+  const task = previous.catch(() => {}).then(async () => {
+    if (!current() || hass.user?.is_admin !== true) return false;
+    if (typeof hass.callWS !== 'function') throw new Error('Shared frontend storage is unavailable');
+    const key = haScheduleDisplayKey(id);
+    const stored = await hass.callWS({type:'frontend/get_system_data',key});
+    if (!current() || hass.user?.is_admin !== true) return false;
+    if (!haZoneConfigEqual(stored?.value ?? null,value)) await hass.callWS({type:'frontend/set_system_data',key,value});
+    return true;
+  });
+  writes.set(id,task);
+  try { return await task; }
+  finally { if (writes.get(id) === task) writes.delete(id); }
+}
+
+const haScheduleDisplayMethods = {
+  haScheduleAccessKey() {
+    const hass=this._hass,user=hass?.user;
+    return JSON.stringify([user?.id,user?.is_admin,user?.is_owner,user?.is_read_only,user?.group_ids,
+      hass?.connected !== false,!!this._previewDialog,this.adapter.id,this.config.entity,
+      this.adapter.roomContext(hass,this.config.entity,this.registry),
+      String(this.adapter.mapId?.(hass,this.config.entity,this.registry) ?? '')]);
+  },
+  haScheduleAccessCurrent() {
+    return !!this._haZoneAccess && this._haZoneAccess === this.haScheduleAccessKey() && this._haZoneConnection === this._hass?.connection;
+  },
+  resetHaScheduleDisplay() {
+    for (const entry of this._haDisplayEntries?.values() ?? []) entry.unsubscribe?.();
+    this._haDisplayEntries = new Map();
+    this._haDisplayWriteError = false;
+  },
+  async refreshHaScheduleDisplay(force=false) {
+    const hass=this._hass,config=this.config,access=this._haZoneAccess,connection=hass.connection;
+    const revision=this._haZoneRevision;
+    const current=()=>this.isConnected && this.config===config && this._haZoneRevision===revision
+      && this.haScheduleAccessCurrent() && this._haZoneAccess===access && this._hass.connected!==false && !this._previewDialog;
+    const entries=this._haDisplayEntries ??= new Map();
+    const ids=new Set(this.haScheduleCandidates().map(row=>row.id));
+    for (const [id,entry] of entries) if (!ids.has(id)) { entries.delete(id);entry.unsubscribe?.(); }
+    await Promise.all([...ids].map(async id => {
+      let entry=entries.get(id);
+      if (entry?.pending || (entry && !force) || entry?.unsubscribe) return;
+      if (!entry) { entry={plan:null,loaded:false,failed:false};entries.set(id,entry); }
+      const active=()=>current() && entries.get(id)===entry;
+      const receive=message=>{
+        if (!active()) return;
+        entry.plan=readHaScheduleDisplay(message?.value,id);entry.loaded=true;entry.failed=false;
+        this.update();
+      };
+      entry.pending=true;
+      try {
+        if (typeof connection?.subscribeMessage === 'function') {
+          try {
+            const unsubscribe=await connection.subscribeMessage(receive,{type:'frontend/subscribe_system_data',key:haScheduleDisplayKey(id)});
+            if (active()) entry.unsubscribe=unsubscribe; else unsubscribe?.();
+            return;
+          } catch { if (!active()) return; /* Older HA: fall back to keyed reads. */ }
+        }
+        if (typeof hass.callWS !== 'function') throw new Error('Shared frontend storage is unavailable');
+        receive(await hass.callWS({type:'frontend/get_system_data',key:haScheduleDisplayKey(id)}));
+      } catch { if (active()) entry.failed=true; }
+      finally { if (active()) { entry.pending=false;this.update(); } }
+    }));
+  },
+  async synchronizeHaScheduleDisplay(values, current) {
+    let failed=false;
+    for (const [id,value] of values) {
+      if (!current()) return;
+      try { await publishHaScheduleDisplay(this._hass,id,value,current); }
+      catch { failed=true; }
+    }
+    if (current()) this._haDisplayWriteError=failed;
+  },
+  async submitSharedHaScheduleToggle(id, enabled) {
+    if (typeof enabled !== 'boolean' || this._hass?.user?.is_admin === true || this._previewDialog
+      || this.scheduleSending || this.busy || this._mapRequest || !this.isConnected || this.view.active
+      || this._hass?.connected === false || !this.haScheduleAccessCurrent()) return;
+    const schedule=this.scheduleByToken(id);
+    if (!schedule?.writable || schedule.source!=='ha') return;
+    const hass=this._hass,config=this.config,access=this.haScheduleAccessKey(),connection=hass.connection;
+    const context=this.getScheduleState().context,detach=this._detachRevision;
+    const request={source:'ha',kind:'toggle',id,enabled,context,access,entity:schedule.entity,
+      targetKind:schedule.targetKind,mapId:schedule.mapId};
+    const operation={request,config,detach,progress:null};
+    const current=()=>this.scheduleSending===operation && !operation.cancelled && this.isConnected
+      && this.config===config && this._detachRevision===detach && this._hass.connection===connection
+      && this.haScheduleAccessKey()===access && this.haScheduleAccessCurrent()
+      && this._hass.connected!==false && !this._previewDialog && !this.busy && !this._mapRequest && !this.view.active;
+    this.clearScheduleNotice();this._scheduleUnconfirmed=null;this.scheduleSending=operation;
+    this.message='';this.error=false;this._dismissedNotice='';this.render();
+    try {
+      await withHaZoneWrite(hass,id,async()=>{
+        const fresh=this.scheduleByToken(id),state=this._hass.states?.[fresh?.entity];
+        if (!current() || !fresh?.writable || fresh.entity!==request.entity || fresh.targetKind!==request.targetKind
+          || fresh.mapId!==request.mapId || state?.attributes?.id!==id || !['on','off'].includes(state.state)) {
+          throw new UiError('This schedule is no longer available. Refresh the schedule list.');
+        }
+        let timer;
+        try {
+          await Promise.race([
+            this._hass.callService('automation',enabled?'turn_on':'turn_off',
+              {entity_id:fresh.entity,...(!enabled?{stop_actions:true}:{})}),
+            new Promise((resolve,reject)=>{timer=setTimeout(()=>reject(new UiError(sharedScheduleUnconfirmed)),10000);}),
+          ]);
+        } finally { clearTimeout(timer); }
+      });
+      if (!current()) return;
+      const result=await this.waitForScheduleConfirmation(operation);
+      if (!current() || result==='cancelled') return;
+      if (result==='confirmed') this.showScheduleSuccess('toggle');
+      else {
+        const notice=uiMessage(sharedScheduleUnconfirmed);
+        this._scheduleUnconfirmed={request,config,detach,notice};this.message=notice;this.error=true;
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof UiError && error.key===sharedScheduleUnconfirmed) {
+        const notice=uiMessage(sharedScheduleUnconfirmed);
+        this._scheduleUnconfirmed={request,config,detach,notice};this.message=notice;
+      } else this.message=uiMessage('Could not switch the HA schedule. Check your control permissions and connection. {error}',
+          {error:new Error(error?.message ?? error?.error ?? 'Home Assistant rejected the request.')});
+      this.error=true;
+    } finally {
+      if (this.scheduleSending===operation) { this.scheduleSending=null;if (this.isConnected && this.config===config) this.render(); }
+    }
+  },
+};
+
+
 const HA_SAVED_ZONE_MARKER = 'Dyson Cleaning Planner Card saved zone v1\n';
 
 function haZoneScript(id, input) {
@@ -6026,6 +6242,7 @@ function savedZoneRequestConfirmed(state,request) {
 
 
 const haScheduleCardMethods = {
+  ...haScheduleDisplayMethods,
   haZoneScheduleSupport() {
     return typeof this._hass?.callApi === 'function' && !!this.supportsZone
       && (this.adapter.id === 'dyson_spot_scrub' || !!this.adapter.zonePlanContext?.(this._hass,this.registry,this.config.entity));
@@ -6034,7 +6251,7 @@ const haScheduleCardMethods = {
     return this.haZoneScheduleSupport() && this._hass.user?.is_admin === true && this._hass.connected !== false && !this._previewDialog;
   },
   haRoomScheduleSupport() {
-    return typeof this._hass?.callApi==='function' && typeof this.adapter.scheduleRoomOptions==='function'
+    return typeof this._hass?.callApi === 'function' && typeof this.adapter.scheduleRoomOptions==='function'
       && (this.adapter.supportsHaRoomSchedules?.(this._hass,this.registry,this.config.entity)
         ?? (this.adapter.id==='dyson_spot_scrub' && !!this._hass.services?.dyson_spot_scrub?.start_rooms_with_settings));
   },
@@ -6112,6 +6329,7 @@ const haScheduleCardMethods = {
     if(this.scheduleDialog?.source==='ha'){this.scheduleDialog=null;this.scheduleMenu=null;}
     if(['ha','ha_saved'].includes(this.scheduleSending?.request?.source))this.cancelScheduleFeedback();
     this.resetSavedZones?.();
+    this.resetHaScheduleDisplay();
     this._haZoneRevision = (this._haZoneRevision ?? 0)+1;
     this._haZoneConfigs = new Map(); this._haZoneSignature = null; this._haZoneRead = null;
     this._haZoneLoaded = false; this._haZoneError = false; this._haZoneFailedIds = new Set(); this._haZoneIssues = []; this._haZonePendingIds = new Set();
@@ -6119,64 +6337,84 @@ const haScheduleCardMethods = {
     this._haZoneRefreshAgain=false;
   },
   async refreshHaZoneSchedules(force = false) {
-    if (!this.haScheduleSupport() || !this.isConnected || this._previewDialog) return;
+    if (!this._hass || !this.config) return;
     const hass = this._hass, config = this.config, connection = hass.connection;
-    const access = `${config.entity}:${hass.user?.id}:${hass.user?.is_admin}:${this.adapter.id}`;
+    const access = this.haScheduleAccessKey();
     if (this._haZoneAccess !== access || this._haZoneConnection !== connection) {
       this.resetHaZoneSchedules(); this._haZoneAccess = access; this._haZoneConnection = connection;
     }
+    if (!this.haScheduleSupport() || !this.isConnected || this._previewDialog || hass.connected === false) return;
     // The configuration API is admin-only. Do not retain privileged cached
     // configuration after a user/connection change.
-    if (hass.user?.is_admin !== true || hass.connected === false) return;
+    if (hass.user?.is_admin !== true) return this.refreshHaScheduleDisplay(force);
     if (this._haZoneRead) { if (force) this._haZoneRefreshAgain = true; return this._haZoneRead; }
     const candidates = this.haScheduleCandidates();
-    for (const id of this._haZoneDeletedIds ?? []) if (!candidates.some(row => row.id===id)) this._haZoneDeletedIds.delete(id);
+    for (const id of this._haZoneDeletedIds ?? []) if (!candidates.some(row => row.id===id)) {
+      (this._haSharedDeletedIds ??= new Set()).add(id);this._haZoneDeletedIds.delete(id);
+    }
     for (const row of candidates) this._haZonePendingIds?.delete(row.id);
     const signature = JSON.stringify(candidates);
     if (!force && signature === this._haZoneSignature) return;
     this._haZoneSignature = signature;
     const revision = this._haZoneRevision;
-    const current = () => this.isConnected && this.config === config && this._hass.connection === connection && this._haZoneRevision === revision;
+    const current = () => this.isConnected && this.config === config && this._hass.connection === connection
+      && this._haZoneRevision === revision && this.haScheduleAccessCurrent() && this._hass.connected !== false
+      && this._hass.user?.is_admin === true && !this._previewDialog;
     const ids = [...new Set([...candidates.map(row => row.id),...(this._haZonePendingIds ?? [])])].filter(id => !this._haZoneDeletedIds?.has(id));
     this._haZoneRead = (async () => {
       const configs = new Map();
+      const publications = new Map([...(this._haSharedDeletedIds ?? [])].map(id=>[id,null]));
       const failedIds = new Set(),issues=[];
       // Bound concurrent API reads, including when many other robots have plans.
       for (let offset=0;offset<ids.length;offset+=4) {
         const results = await Promise.allSettled(ids.slice(offset,offset+4).map(async id => {
           const raw = await hass.callApi('GET',`config/automation/config/${id}`);
           const plan = readHaZoneAutomation(raw) ?? readHaRoomAutomation(raw);
-          return {plan,name:raw?.alias};
+          return {plan,name:raw?.alias,confirmed:!!raw && typeof raw==='object' && !Array.isArray(raw) && raw.id===id};
         }));
         if (!current()) return;
         results.forEach((result,index) => {
           const id=ids[offset+index];
-          if (result.status === 'fulfilled' && result.value.plan?.id===id) configs.set(id,result.value.plan);
+          if (result.status === 'fulfilled' && result.value.plan?.id===id) {
+            const plan=result.value.plan;
+            configs.set(id,plan);
+            if (!plan.backend || getIntegrationAdapter({integration:plan.backend.integration}).zonePlanMatches?.(hass,this.registry,plan)) {
+              publications.set(id,haScheduleDisplay(plan));
+            }
+          }
           else {
+            // A successful config read proves an unsupported change. Transport,
+            // permission and 404 failures never invalidate the shared record.
+            if (result.status === 'fulfilled' && result.value.confirmed) publications.set(id,null);
             failedIds.add(id);
             const candidate=candidates.find(row=>row.id===id);
             const name=result.status==='fulfilled'?result.value.name:undefined;
             issues.push({id,name:typeof name==='string' && name.trim()?name:candidate?.name || candidate?.entity || id,
-              reason:result.status==='fulfilled'?'unsupported':'unreadable'});
+              reason:result.status==='fulfilled' && result.value.confirmed?'unsupported':'unreadable'});
           }
         });
       }
       if (!current()) return;
       for(const id of this._haZoneDeletedIds)if(candidates.some(row=>row.id===id) && this._haZoneConfigs.has(id))configs.set(id,this._haZoneConfigs.get(id));
       this._haZoneConfigs = configs; this._haZoneLoaded = true; this._haZoneFailedIds = failedIds; this._haZoneIssues = issues; this._haZoneError = failedIds.size > 0;
+      await this.synchronizeHaScheduleDisplay(publications,current);
+      if (current() && !this._haDisplayWriteError) for (const [id,value] of publications) if (value===null) this._haSharedDeletedIds?.delete(id);
     })();
-    try { await this._haZoneRead; }
+    const read=this._haZoneRead;
+    try { await read; }
     finally {
+      if (this._haZoneRead===read) {
+        this._haZoneRead=null;
+        if (!current()) this._haZoneSignature=null;
+      }
       if (current()) {
-        this._haZoneRead = null;
         if (this._haZoneRefreshAgain) { this._haZoneRefreshAgain=false; this._haZoneSignature=null; }
         this.update();
       }
     }
   },
   haScheduleIssuesHtml() {
-    if (!this._haZoneError || this._hass?.user?.is_admin!==true || !this._haZoneAccess?.startsWith(this.config.entity+':')
-        || this._haZoneConnection!==this._hass.connection) return '';
+    if (!this._haZoneError || this._hass?.user?.is_admin!==true || !this.haScheduleAccessCurrent()) return '';
     const issues=this._haZoneIssues ?? [];
     return `<div class="schedule-note schedule-warning ha-schedule-warning" role="status"><p>${this.ht('Some HA schedules need attention in Home Assistant.')}</p>
       <ul class="ha-schedule-issues">${issues.map(issue=>`<li><a href="/config/automation/edit/${encodeURIComponent(issue.id)}" target="_blank" rel="noopener" aria-label="${this.ht('Open {name} in Home Assistant',{name:issue.name})}">${escapeHtml(issue.name)}</a>: ${this.ht(issue.reason==='unsupported'
@@ -6187,30 +6425,41 @@ const haScheduleCardMethods = {
     const supported = this.haScheduleSupport(), writable = this.haZoneScheduleWritable() || this.haRoomScheduleWritable();
     const mapId = String(this.adapter.mapId?.(this._hass,this.config.entity,this.registry) ?? '');
     const candidates = this.haScheduleCandidates(), rows = [];
-    if (this._hass?.user?.is_admin === true && this._haZoneAccess?.startsWith(this.config.entity+':')
-        && this._haZoneConnection === this._hass.connection) {
-      for (const plan of this._haZoneConfigs?.values() ?? []) {
+    const admin=this._hass?.user?.is_admin===true;
+    const accessCurrent=this.haScheduleAccessCurrent();
+    if (accessCurrent) {
+      const plans=admin ? [...(this._haZoneConfigs?.values() ?? [])] : [...(this._haDisplayEntries?.values() ?? [])].flatMap(entry=>entry.plan?[entry.plan]:[]);
+      for (const plan of plans) {
         if (plan.vacuum !== this.config.entity || plan.mapId !== mapId
             || (plan.backend?.integration ?? 'dyson_spot_scrub') !== this.adapter.id
             || (this.adapter.zonePlanMatches && !this.adapter.zonePlanMatches(this._hass,this.registry,plan))) continue;
         const matches = candidates.filter(row => row.id === plan.id);
         const entity = matches.length === 1 ? matches[0] : null;
+        if (!entity) continue;
         const canManage=(plan.targetKind==='rooms'?this.haRoomScheduleWritable():this.haZoneScheduleWritable()) && !this._haZoneDeletedIds.has(plan.id);
-        rows.push({...plan,entity:entity?.entity,enabled:entity?.state === 'on',enabledKnown:!!entity && ['on','off'].includes(entity.state),
-          writable:canManage && !!entity && ['on','off'].includes(entity.state),editable:canManage && !!entity,
+        const planSupported=plan.targetKind==='rooms'?this.haRoomScheduleSupport():this.haZoneScheduleSupport();
+        const canControl=admin ? canManage : planSupported && this._hass.connected!==false && !this._previewDialog
+          && this._hass.user?.is_read_only!==true && typeof this._hass.callService==='function';
+        rows.push({...plan,name:entity.name,entity:entity.entity,enabled:entity.state === 'on',enabledKnown:['on','off'].includes(entity.state),
+          writable:canControl && ['on','off'].includes(entity.state),editable:canManage,
           deleteSupported:canManage,roomSelectionKnown:true});
       }
     }
-    return {supported,writable,available:supported && this._haZoneLoaded && this._hass.connected !== false,
-      complete:this._haZoneLoaded && !this._haZoneError, schedules:rows,entities:candidates.map(row=>row.id),failedIds:[...(this._haZoneFailedIds ?? [])]};
+    const entries=this._haDisplayEntries;
+    const loaded=accessCurrent && (!admin || this._haZoneLoaded);
+    const identitiesKnown=candidates.length===new Set(candidates.map(row=>row.id)).size && candidates.every(row=>['on','off'].includes(row.state));
+    const complete=loaded && identitiesKnown && (admin ? !this._haZoneError
+      : candidates.every(row=>{const entry=entries?.get(row.id);return entry?.loaded && !entry.failed && !!entry.plan;}));
+    return {supported,writable,available:supported && loaded && this._hass.connected !== false,
+      complete, schedules:rows,entities:candidates.map(row=>row.id),failedIds:[...(this._haZoneFailedIds ?? [])]};
   },
   scheduleByToken(token) {
     return this.scheduleDialog?.zoneKind==='saved' ? this.savedZoneById(token)
       : this.getScheduleState().schedules.find(row => String(row.id) === String(token));
   },
-  scheduleCanWrite(schedule) { return schedule?.source === 'ha' ? !!schedule.writable : !!this.nativeScheduleState().writable; },
-  scheduleCanEdit(schedule) { return schedule?.source === 'ha' ? !!schedule.editable : !!this.nativeScheduleState().writable; },
-  scheduleCanDelete(schedule) { return schedule?.source === 'ha' ? !!schedule.deleteSupported : !!this.nativeScheduleState().deleteSupported && !!this.nativeScheduleState().writable; },
+  scheduleCanWrite(schedule) { return !!schedule && (schedule.source === 'ha' ? !!schedule.writable : !!this.nativeScheduleState().writable); },
+  scheduleCanEdit(schedule) { return !!schedule && (schedule.source === 'ha' ? !!schedule.editable : !!this.nativeScheduleState().writable); },
+  scheduleCanDelete(schedule) { return !!schedule && (schedule.source === 'ha' ? !!schedule.deleteSupported : !!this.nativeScheduleState().deleteSupported && !!this.nativeScheduleState().writable); },
   scheduleDialogWritable() {
     return this.scheduleDialog?.source === 'ha' ? this.scheduleDialog.targetKind==='rooms'?this.haRoomScheduleWritable():this.haZoneScheduleWritable()
       : !!this.nativeScheduleState().writable && (!this.scheduleDialog?.requiresNativeRoomSelection || !!this.nativeScheduleState().roomSelectionKnown);
@@ -6244,6 +6493,7 @@ const haScheduleCardMethods = {
     dialog.zoneReady=editor.exportReady();
   },
   async submitHaZoneSchedule(id, enabled) {
+    if (enabled !== undefined && this._hass?.user?.is_admin !== true) return this.submitSharedHaScheduleToggle(id,enabled);
     const dialog = enabled === undefined ? this.scheduleDialog : null;
     const schedule = this.scheduleByToken(dialog?.id ?? id);
     const rooms=(dialog?.targetKind ?? schedule?.targetKind)==='rooms';
@@ -6282,6 +6532,11 @@ const haScheduleCardMethods = {
     try {
       const outcome=await (rooms?writeHaRoomAutomation:writeHaZoneAutomation)(this._hass,{kind,id:request.id,plan,baseline:dialog?.baseline ?? schedule?.raw,entity:schedule?.entity},current);
       if (!current()) return;
+      // Retire reads started before this confirmed mutation. Their results and
+      // queued publications must not supersede the following fresh readback.
+      if (kind!=='toggle') {
+        this._haZoneRevision=(this._haZoneRevision ?? 0)+1;this._haZoneRead=null;this._haZoneSignature=null;
+      }
       // Rediscovery preserves HA's enabled state instead of enabling again.
       if(kind==='create' && outcome.rediscovered)delete request.enabled;
       if (kind === 'delete') {
@@ -6635,19 +6890,24 @@ function scheduleCountdownDuration(timestamp, now, language) {
 function scheduleRequestConfirmed(state, request) {
   if (request.context !== undefined && request.context !== state.context) return false;
   if (request.source === 'ha') {
+    if (request.access !== undefined && request.access !== state.haAccess) return false;
     // An unrelated unreadable automation only makes the list incomplete.
     // Confirmation depends on this ID's readback, not the whole list.
     if (!state.haAvailable || state.haFailedIds?.includes(request.id)) return false;
     const schedule=state.schedules.find(row => row.source === 'ha' && row.id === request.id);
     if (request.kind === 'delete') return !schedule && !state.haEntities?.includes(request.id);
+    if (request.kind === 'toggle') return !!schedule && schedule.enabledKnown !== false
+      && schedule.enabled === request.enabled && (!request.entity || schedule.entity === request.entity)
+      && (!request.targetKind || schedule.targetKind === request.targetKind)
+      && (!request.mapId || schedule.mapId === request.mapId);
     return !!schedule?.writable && (request.enabled === undefined || schedule.enabled === request.enabled)
       && (!request.naming || JSON.stringify(schedule.naming)===JSON.stringify(request.naming))
-      && (!request.roomIds || (schedule.targetKind==='rooms' && schedule.name===request.name && schedule.time===request.time
+      && (!request.roomIds || (schedule.targetKind==='rooms' && (schedule.raw?.alias ?? schedule.name)===request.name && schedule.time===request.time
         && JSON.stringify(schedule.days)===JSON.stringify(request.days) && schedule.mapId===request.mapId
         && JSON.stringify(schedule.backend)===JSON.stringify(request.backend)
         && JSON.stringify(schedule.roomIds)===JSON.stringify(request.roomIds)
         && Object.entries(request.roomSettings).every(([id,settings])=>Object.entries(settings).every(([key,value])=>schedule.roomSettings?.[id]?.[key]===value))))
-      && (!request.zone || (schedule.name===request.name && schedule.time===request.time
+      && (!request.zone || ((schedule.raw?.alias ?? schedule.name)===request.name && schedule.time===request.time
         && JSON.stringify(schedule.days)===JSON.stringify(request.days)
         && JSON.stringify(schedule.rectangle)===JSON.stringify(request.zone.rectangle)
         && JSON.stringify(schedule.settings)===JSON.stringify(request.zone.settings)
@@ -6701,6 +6961,7 @@ const scheduleStyles = `
 @keyframes schedule-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.schedule-toggle-spinner{animation:none;border-right-color:var(--dp-accent)}}
 .schedule-row .schedule-menu-trigger{display:grid;grid-template-columns:minmax(0,1fr) 24px;align-items:center;gap:12px;min-width:0;min-height:44px;padding:18px 4px 18px 0;border:0;border-radius:0;border-top-right-radius:inherit;border-bottom-right-radius:inherit;background:transparent;text-align:left;white-space:normal}
 .schedule-menu-trigger svg{display:block;width:24px;height:24px;fill:currentColor}
+.schedule-row .schedule-readonly{grid-template-columns:minmax(0,1fr);padding-inline-end:12px;color:var(--dp-text)}
 .schedule-list{display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .schedule-list.mobile-natural-schedules{max-height:none;overflow:visible;overscroll-behavior:auto;scrollbar-gutter:auto}
 .schedule-menu-overlay{position:absolute;inset:0;z-index:12;border-radius:inherit}
@@ -6897,6 +7158,7 @@ const scheduleCardMethods = {
       mapId:String(this.adapter.mapId(this._hass,this.config.entity,this.registry) ?? ''),
       inSync:nativeKnown && ha.complete ? true : false,
       nativeAvailable:native.available,nativeInSync:native.inSync,haAvailable:ha.available,haComplete:ha.complete,
+      haAccess:this.haScheduleAccessKey?.(),
       haEntities:ha.entities,haFailedIds:ha.failedIds,
       schedules:[...(native.schedules ?? []).map(row => ({...row,source:'dyson'})),...ha.schedules],
       enabledCount:countAvailable ? nativeCount+haCount : null,
@@ -7408,7 +7670,8 @@ const scheduleCardMethods = {
   },
   reconcileScheduleConfirmation() {
     const state = this.getScheduleState();
-    const belongsHere = request => request.context === undefined || request.context === state.context;
+    const belongsHere = request => (request.context === undefined || request.context === state.context)
+      && (request.access === undefined || request.access === state.haAccess);
     if (this.scheduleSending && !belongsHere(this.scheduleSending.request)) this.cancelScheduleFeedback();
     if (this.scheduleDialog && this.adapter.id === 'dyson_spot_scrub'
         && this.scheduleDialog.context !== state.context) {
@@ -7560,13 +7823,18 @@ const scheduleCardMethods = {
       : this.scheduleScrollTop ?? 0;
     const previousHeight = !natural && state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
     const menu = this.scheduleMenuHtml(state);
-    const rows = state.schedules.slice().sort((a,b) => a.time.localeCompare(b.time) || String(a.id).localeCompare(String(b.id))).map(schedule => `<section class="schedule-row ${schedule.enabled ? 'enabled' : ''}" data-schedule-id="${schedule.id}" data-schedule-source="${schedule.source ?? 'dyson'}">
+    const rows = state.schedules.slice().sort((a,b) => a.time.localeCompare(b.time) || String(a.id).localeCompare(String(b.id))).map(schedule => {
+      const readOnly=schedule.source==='ha' && !this.scheduleCanEdit(schedule);
+      const copy=`<span class="schedule-copy"><span class="schedule-main"><time class="schedule-time-value" datetime="${escapeHtml(schedule.time)}">${escapeHtml(schedule.time)}</time>${this.scheduleWeekdaysHtml(schedule)}</span>${this.scheduleRoomChipsHtml(schedule,state)}</span>`;
+      return `<section class="schedule-row ${schedule.enabled ? 'enabled' : ''}" data-schedule-id="${schedule.id}" data-schedule-source="${schedule.source ?? 'dyson'}" title="${escapeHtml(schedule.name ?? '')}">
       <label class="schedule-toggle-target ${pendingToggle === schedule.id ? 'pending' : ''}"><input type="checkbox" data-schedule-toggle="${schedule.id}" data-focus="schedule-toggle-${schedule.id}" ${schedule.enabled ? 'checked' : ''} ${disabled || !this.scheduleCanWrite(schedule) ? 'disabled' : ''} aria-busy="${pendingToggle === schedule.id}" aria-label="${this.ht('Enable schedule {time} ({days})', {time:schedule.time, days:this.scheduleDaysText(schedule.days)})}"><span class="selection-circle" aria-hidden="true">${pendingToggle === schedule.id ? '' : schedule.enabled ? '✓' : ''}</span><span class="schedule-source">${schedule.source === 'ha' ? 'HA' : 'Dyson'}</span>${pendingToggle === schedule.id ? `<span class="schedule-toggle-spinner" role="status" aria-label="${this.ht('Updating schedule …')}"></span>` : ''}</label>
-      <button class="schedule-menu-trigger" id="schedule-menu-${schedule.id}" data-schedule-menu="${schedule.id}" data-focus="schedule-menu-${schedule.id}" aria-haspopup="menu" aria-expanded="${this.scheduleMenu === schedule.id}" aria-controls="schedule-actions-${schedule.id}" aria-describedby="schedule-rooms-${schedule.id}" ${disabled || !this.scheduleCanEdit(schedule) ? 'disabled' : ''} aria-label="${this.ht('Schedule actions {time} ({days})', {time:schedule.time, days:this.scheduleDaysText(schedule.days)})}"><span class="schedule-copy"><span class="schedule-main"><time class="schedule-time-value" datetime="${escapeHtml(schedule.time)}">${escapeHtml(schedule.time)}</time>${this.scheduleWeekdaysHtml(schedule)}</span>${this.scheduleRoomChipsHtml(schedule,state)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></section>`).join('');
+      ${readOnly ? `<div class="schedule-menu-trigger schedule-readonly">${copy}</div>` : `<button class="schedule-menu-trigger" id="schedule-menu-${schedule.id}" data-schedule-menu="${schedule.id}" data-focus="schedule-menu-${schedule.id}" aria-haspopup="menu" aria-expanded="${this.scheduleMenu === schedule.id}" aria-controls="schedule-actions-${schedule.id}" aria-describedby="schedule-rooms-${schedule.id}" ${disabled || !this.scheduleCanEdit(schedule) ? 'disabled' : ''} aria-label="${this.ht('Schedule actions {time} ({days})', {time:schedule.time, days:this.scheduleDaysText(schedule.days)})}">${copy}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>`}</section>`;
+    }).join('');
     this.paint(`<style>${styles}</style><ha-card><div class="planner-content">${this.headerHtml()}${this.statusHtml()}${this.planningTabsHtml()}<div id="planning-panel-rooms" role="tabpanel" aria-labelledby="planning-tab-rooms" hidden></div>${this.supportsZone ? '<div id="planning-panel-zones" role="tabpanel" aria-labelledby="planning-tab-zones" hidden></div>' : ''}<section id="planning-panel-schedules" role="tabpanel" aria-labelledby="planning-tab-schedules" class="schedules">
       ${!state.available ? `<p class="schedule-note">${this.ht('Schedules are unavailable. Check the robot connection and integration.')}</p>` : ''}
       ${(state.nativeInSync ?? state.inSync) === false && this.nativeScheduleState().supported ? `<p class="schedule-note schedule-warning">${this.ht('The schedule list may be incomplete. Turn each schedule off and on in MyDyson while the integration is connected.')}</p>` : ''}
-      ${this.haScheduleSupport() && this._hass.user?.is_admin !== true ? `<p class="schedule-note">${this.ht('Administrator access is required to manage HA schedules.')}</p>` : ''}
+      ${this.haScheduleSupport() && this._hass.user?.is_admin !== true ? `<p class="schedule-note">${this.ht('Creating, editing and deleting HA schedules require administrator access.')}</p>${!state.haComplete ? `<p class="schedule-note schedule-warning">${this.ht('Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.')}</p>` : ''}` : ''}
+      ${this._haDisplayWriteError ? `<p class="schedule-note schedule-warning">${this.ht('Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.')}</p>` : ''}
       ${this.haScheduleIssuesHtml()}
       <p class="schedule-countdown"></p>
       <div class="schedule-list${natural?' mobile-natural-schedules':''}" role="region" aria-label="${this.ht('Schedules')}" ${!natural && state.schedules.length > 4 ? 'tabindex="0"' : ''} style="max-height:${previousHeight}">${rows}</div>
@@ -9066,6 +9334,7 @@ class DysonRegistryElement extends HTMLElement {
   set hass(value) {
     const changed = this._hass?.connection !== value?.connection;
     this._hass = value;
+    if (this.config && this._haZoneAccess && !this.haScheduleAccessCurrent()) this.resetHaZoneSchedules();
     if (changed) { this.registry = []; this.devices = []; this._registryLoaded = false; }
     if (this.isConnected && !this._registryLoaded && !this._loadingRegistry) this.loadRegistry();
     this.update?.();

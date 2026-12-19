@@ -1,4 +1,61 @@
-# Testing v1.12.0
+# Testing v1.12.1
+
+## Shared HA schedules on wall displays - 19 December 2026
+
+Release verification for **v1.12.1**. `npm run check`
+passes **481 unit tests**, rebuilds the v1.12.1 distribution from `src/`, and
+passes the standalone bundle smoke check. On Windows with restricted PowerShell
+script execution, the equivalent command used here is `npm.cmd run check`.
+
+`tests/ha-schedule-display-fixture.mjs` models separate admin and normal-user HA
+connections, independent state snapshots and a common persistent, keyed System
+Data store. `tests/ha-schedule-display.test.mjs` covers both adapters and room/
+zone plans, legacy backfill, automatic/manual zone labels, allowlisted records
+without geometry/executable data, no redundant metadata writes, live entity
+renaming, ambiguous IDs, foreign robot/map/adapter data, reused room IDs on two
+maps, current hass-dyson registry checks, missing/corrupt details, unsupported
+API fallback, confirmed deletion and invalidation versus transient read errors,
+lost storage replies, repair after save, delayed pre-edit/delete reads, delayed
+subscription setup, reconnect, context/access changes and raw-config retirement
+on rights loss. Non-admin config reads and System Data writes are asserted
+absent. Toggle coverage includes both directions, denied control, duplicate
+clicks, lost service responses, timeout/late confirmation and disconnect without
+automatic retries. Unknown states/ambiguous identities keep counts and next
+clean predictions incomplete.
+
+The following complete offline browser suites passed using installed Edge
+(`BROWSER_CHANNEL=msedge`); Playwright's separate Chromium executable is not
+installed in this workspace:
+
+- `ha-schedule-display-browser`: **16 cases**, both adapters × Modern/Classic ×
+  320/900 px × natural/fixed height. Two authenticated sessions share an in-memory
+  HA backend/store. The already-open wall card receives create/edit/invalidation
+  updates, preserves readable escaped chips and mode/phase colours, has no HA
+  menu, shows a pending switch spinner, handles a single denied switch, updates
+  counts, and reconnects/toggles after the admin card is removed. No horizontal
+  row overflow, browser errors, non-admin config requests or System Data writes.
+  Screenshots are under `artifacts/ha-schedule-display/` (not tracked).
+- `ha-room-schedules-browser`, `ha-zone-schedules-browser` and
+  `hass-room-schedules-browser`: existing admin room/zone CRUD and supported
+  adapter behavior.
+- `map-schedules-browser` and `hass-map-schedules-browser`: existing native/HA
+  active-map scope, counts, countdowns and context protection.
+- `ha-schedule-reliability-browser`: existing lost-response, stable retry-ID,
+  recovery and target-specific confirmation behavior.
+- `saved-zones-browser` and `hass-zones-browser`: saved-script independence,
+  zone controls and hass-dyson zone/HA schedule compatibility.
+
+All these automated tests are simulations. Maintainer live feedback confirms
+that opening the card first without admin rights displayed the setup notice;
+opening it later as admin then loaded the HA plans into the already-open
+schedule list. This report does not establish enable/disable control,
+closed-admin reload, device-specific Shelly behavior or actual scheduled robot
+execution; those retain their separate live acceptance scope. The first
+successful admin read is required to publish existing plans, after which that
+dashboard can close. HA-editor changes can remain stale until another
+successful admin read. Shared records are readable by any authenticated user
+who knows the key. Use the [laptop/Shelly live acceptance sequence](docs/spot-scrub-schedules.md#laptop-and-shelly-live-acceptance)
+for the remaining device checks.
 
 ## Room request completion - 17 December 2026
 

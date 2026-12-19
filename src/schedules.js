@@ -91,19 +91,24 @@ export function scheduleCountdownDuration(timestamp, now, language) {
 export function scheduleRequestConfirmed(state, request) {
   if (request.context !== undefined && request.context !== state.context) return false;
   if (request.source === 'ha') {
+    if (request.access !== undefined && request.access !== state.haAccess) return false;
     // An unrelated unreadable automation only makes the list incomplete.
     // Confirmation depends on this ID's readback, not the whole list.
     if (!state.haAvailable || state.haFailedIds?.includes(request.id)) return false;
     const schedule=state.schedules.find(row => row.source === 'ha' && row.id === request.id);
     if (request.kind === 'delete') return !schedule && !state.haEntities?.includes(request.id);
+    if (request.kind === 'toggle') return !!schedule && schedule.enabledKnown !== false
+      && schedule.enabled === request.enabled && (!request.entity || schedule.entity === request.entity)
+      && (!request.targetKind || schedule.targetKind === request.targetKind)
+      && (!request.mapId || schedule.mapId === request.mapId);
     return !!schedule?.writable && (request.enabled === undefined || schedule.enabled === request.enabled)
       && (!request.naming || JSON.stringify(schedule.naming)===JSON.stringify(request.naming))
-      && (!request.roomIds || (schedule.targetKind==='rooms' && schedule.name===request.name && schedule.time===request.time
+      && (!request.roomIds || (schedule.targetKind==='rooms' && (schedule.raw?.alias ?? schedule.name)===request.name && schedule.time===request.time
         && JSON.stringify(schedule.days)===JSON.stringify(request.days) && schedule.mapId===request.mapId
         && JSON.stringify(schedule.backend)===JSON.stringify(request.backend)
         && JSON.stringify(schedule.roomIds)===JSON.stringify(request.roomIds)
         && Object.entries(request.roomSettings).every(([id,settings])=>Object.entries(settings).every(([key,value])=>schedule.roomSettings?.[id]?.[key]===value))))
-      && (!request.zone || (schedule.name===request.name && schedule.time===request.time
+      && (!request.zone || ((schedule.raw?.alias ?? schedule.name)===request.name && schedule.time===request.time
         && JSON.stringify(schedule.days)===JSON.stringify(request.days)
         && JSON.stringify(schedule.rectangle)===JSON.stringify(request.zone.rectangle)
         && JSON.stringify(schedule.settings)===JSON.stringify(request.zone.settings)
@@ -157,6 +162,7 @@ export const scheduleStyles = `
 @keyframes schedule-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.schedule-toggle-spinner{animation:none;border-right-color:var(--dp-accent)}}
 .schedule-row .schedule-menu-trigger{display:grid;grid-template-columns:minmax(0,1fr) 24px;align-items:center;gap:12px;min-width:0;min-height:44px;padding:18px 4px 18px 0;border:0;border-radius:0;border-top-right-radius:inherit;border-bottom-right-radius:inherit;background:transparent;text-align:left;white-space:normal}
 .schedule-menu-trigger svg{display:block;width:24px;height:24px;fill:currentColor}
+.schedule-row .schedule-readonly{grid-template-columns:minmax(0,1fr);padding-inline-end:12px;color:var(--dp-text)}
 .schedule-list{display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .schedule-list.mobile-natural-schedules{max-height:none;overflow:visible;overscroll-behavior:auto;scrollbar-gutter:auto}
 .schedule-menu-overlay{position:absolute;inset:0;z-index:12;border-radius:inherit}
@@ -353,6 +359,7 @@ export const scheduleCardMethods = {
       mapId:String(this.adapter.mapId(this._hass,this.config.entity,this.registry) ?? ''),
       inSync:nativeKnown && ha.complete ? true : false,
       nativeAvailable:native.available,nativeInSync:native.inSync,haAvailable:ha.available,haComplete:ha.complete,
+      haAccess:this.haScheduleAccessKey?.(),
       haEntities:ha.entities,haFailedIds:ha.failedIds,
       schedules:[...(native.schedules ?? []).map(row => ({...row,source:'dyson'})),...ha.schedules],
       enabledCount:countAvailable ? nativeCount+haCount : null,
@@ -864,7 +871,8 @@ export const scheduleCardMethods = {
   },
   reconcileScheduleConfirmation() {
     const state = this.getScheduleState();
-    const belongsHere = request => request.context === undefined || request.context === state.context;
+    const belongsHere = request => (request.context === undefined || request.context === state.context)
+      && (request.access === undefined || request.access === state.haAccess);
     if (this.scheduleSending && !belongsHere(this.scheduleSending.request)) this.cancelScheduleFeedback();
     if (this.scheduleDialog && this.adapter.id === 'dyson_spot_scrub'
         && this.scheduleDialog.context !== state.context) {
@@ -1016,13 +1024,18 @@ export const scheduleCardMethods = {
       : this.scheduleScrollTop ?? 0;
     const previousHeight = !natural && state.schedules.length > 4 ? previousList?.style.maxHeight ?? '' : '';
     const menu = this.scheduleMenuHtml(state);
-    const rows = state.schedules.slice().sort((a,b) => a.time.localeCompare(b.time) || String(a.id).localeCompare(String(b.id))).map(schedule => `<section class="schedule-row ${schedule.enabled ? 'enabled' : ''}" data-schedule-id="${schedule.id}" data-schedule-source="${schedule.source ?? 'dyson'}">
+    const rows = state.schedules.slice().sort((a,b) => a.time.localeCompare(b.time) || String(a.id).localeCompare(String(b.id))).map(schedule => {
+      const readOnly=schedule.source==='ha' && !this.scheduleCanEdit(schedule);
+      const copy=`<span class="schedule-copy"><span class="schedule-main"><time class="schedule-time-value" datetime="${escapeHtml(schedule.time)}">${escapeHtml(schedule.time)}</time>${this.scheduleWeekdaysHtml(schedule)}</span>${this.scheduleRoomChipsHtml(schedule,state)}</span>`;
+      return `<section class="schedule-row ${schedule.enabled ? 'enabled' : ''}" data-schedule-id="${schedule.id}" data-schedule-source="${schedule.source ?? 'dyson'}" title="${escapeHtml(schedule.name ?? '')}">
       <label class="schedule-toggle-target ${pendingToggle === schedule.id ? 'pending' : ''}"><input type="checkbox" data-schedule-toggle="${schedule.id}" data-focus="schedule-toggle-${schedule.id}" ${schedule.enabled ? 'checked' : ''} ${disabled || !this.scheduleCanWrite(schedule) ? 'disabled' : ''} aria-busy="${pendingToggle === schedule.id}" aria-label="${this.ht('Enable schedule {time} ({days})', {time:schedule.time, days:this.scheduleDaysText(schedule.days)})}"><span class="selection-circle" aria-hidden="true">${pendingToggle === schedule.id ? '' : schedule.enabled ? '✓' : ''}</span><span class="schedule-source">${schedule.source === 'ha' ? 'HA' : 'Dyson'}</span>${pendingToggle === schedule.id ? `<span class="schedule-toggle-spinner" role="status" aria-label="${this.ht('Updating schedule …')}"></span>` : ''}</label>
-      <button class="schedule-menu-trigger" id="schedule-menu-${schedule.id}" data-schedule-menu="${schedule.id}" data-focus="schedule-menu-${schedule.id}" aria-haspopup="menu" aria-expanded="${this.scheduleMenu === schedule.id}" aria-controls="schedule-actions-${schedule.id}" aria-describedby="schedule-rooms-${schedule.id}" ${disabled || !this.scheduleCanEdit(schedule) ? 'disabled' : ''} aria-label="${this.ht('Schedule actions {time} ({days})', {time:schedule.time, days:this.scheduleDaysText(schedule.days)})}"><span class="schedule-copy"><span class="schedule-main"><time class="schedule-time-value" datetime="${escapeHtml(schedule.time)}">${escapeHtml(schedule.time)}</time>${this.scheduleWeekdaysHtml(schedule)}</span>${this.scheduleRoomChipsHtml(schedule,state)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></section>`).join('');
+      ${readOnly ? `<div class="schedule-menu-trigger schedule-readonly">${copy}</div>` : `<button class="schedule-menu-trigger" id="schedule-menu-${schedule.id}" data-schedule-menu="${schedule.id}" data-focus="schedule-menu-${schedule.id}" aria-haspopup="menu" aria-expanded="${this.scheduleMenu === schedule.id}" aria-controls="schedule-actions-${schedule.id}" aria-describedby="schedule-rooms-${schedule.id}" ${disabled || !this.scheduleCanEdit(schedule) ? 'disabled' : ''} aria-label="${this.ht('Schedule actions {time} ({days})', {time:schedule.time, days:this.scheduleDaysText(schedule.days)})}">${copy}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>`}</section>`;
+    }).join('');
     this.paint(`<style>${styles}</style><ha-card><div class="planner-content">${this.headerHtml()}${this.statusHtml()}${this.planningTabsHtml()}<div id="planning-panel-rooms" role="tabpanel" aria-labelledby="planning-tab-rooms" hidden></div>${this.supportsZone ? '<div id="planning-panel-zones" role="tabpanel" aria-labelledby="planning-tab-zones" hidden></div>' : ''}<section id="planning-panel-schedules" role="tabpanel" aria-labelledby="planning-tab-schedules" class="schedules">
       ${!state.available ? `<p class="schedule-note">${this.ht('Schedules are unavailable. Check the robot connection and integration.')}</p>` : ''}
       ${(state.nativeInSync ?? state.inSync) === false && this.nativeScheduleState().supported ? `<p class="schedule-note schedule-warning">${this.ht('The schedule list may be incomplete. Turn each schedule off and on in MyDyson while the integration is connected.')}</p>` : ''}
-      ${this.haScheduleSupport() && this._hass.user?.is_admin !== true ? `<p class="schedule-note">${this.ht('Administrator access is required to manage HA schedules.')}</p>` : ''}
+      ${this.haScheduleSupport() && this._hass.user?.is_admin !== true ? `<p class="schedule-note">${this.ht('Creating, editing and deleting HA schedules require administrator access.')}</p>${!state.haComplete ? `<p class="schedule-note schedule-warning">${this.ht('Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.')}</p>` : ''}` : ''}
+      ${this._haDisplayWriteError ? `<p class="schedule-note schedule-warning">${this.ht('Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.')}</p>` : ''}
       ${this.haScheduleIssuesHtml()}
       <p class="schedule-countdown"></p>
       <div class="schedule-list${natural?' mobile-natural-schedules':''}" role="region" aria-label="${this.ht('Schedules')}" ${!natural && state.schedules.length > 4 ? 'tabindex="0"' : ''} style="max-height:${previousHeight}">${rows}</div>

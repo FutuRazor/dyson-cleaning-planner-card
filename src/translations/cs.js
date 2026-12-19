@@ -1,5 +1,9 @@
 // Czech messages. Keys are the English phrases (stable translation keys), only values are translated.
 export const cs = {
+  "Creating, editing and deleting HA schedules require administrator access.": "Vytváření, úpravy a mazání plánů HA vyžadují přístup správce.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Některé údaje plánů HA nejsou dostupné. Správce musí jednou otevřít tuto kartu a zveřejnit stávající plány.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Sdílené údaje plánů HA se nepodařilo synchronizovat. Automatizace zůstávají uložené; synchronizace se zkusí znovu.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Plán HA se nepodařilo přepnout. Zkontrolujte oprávnění k ovládání a připojení. {error}",
   "Open fullscreen cleaning view": "Otevřít zobrazení úklidu na celou obrazovku",
   "Open fullscreen zone planner": "Otevřít plánování zóny na celou obrazovku",
   "Exit fullscreen": "Ukončit celou obrazovku",
