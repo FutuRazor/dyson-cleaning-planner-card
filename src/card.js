@@ -316,6 +316,18 @@ class DysonRegistryElement extends HTMLElement {
   set hass(value) {
     const changed = this._hass?.connection !== value?.connection;
     this._hass = value;
+    if (this.config && this._haZoneAccess && !this.haScheduleAccessCurrent()) {
+      const before=JSON.parse(this._haZoneAccess),after=JSON.parse(this.haScheduleAccessKey());
+      // Only the final context/map fields may differ for a map-only reset.
+      // The cached key also detects in-place user/state updates correctly.
+      const mapChanged=!changed && this._haZoneConnection===value?.connection
+        && this.adapter.id==='dyson_spot_scrub' && this.scheduleDialog?.source==='ha'
+        && this.scheduleDialog.zoneKind!=='saved' && before.length===after.length
+        && JSON.stringify(before.slice(0,-2))===JSON.stringify(after.slice(0,-2))
+        && /^[1-9]\d*$/.test(before.at(-1)) && /^[1-9]\d*$/.test(after.at(-1)) && before.at(-1)!==after.at(-1);
+      this.resetHaZoneSchedules();
+      if(mapChanged){this.message=uiMessage('The active map changed. The schedule editor was closed without saving.');this.error=false;}
+    }
     if (changed) { this.registry = []; this.devices = []; this._registryLoaded = false; }
     if (this.isConnected && !this._registryLoaded && !this._loadingRegistry) this.loadRegistry();
     this.update?.();
@@ -1577,7 +1589,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const trusted = this.adapter.trustedCamera(this.registry, this.config.entity, camera);
     this.zonePlanner().setOptions({ hass:this._hass, vacuum:this.config.entity, registry:this.registry, devices:this.devices,
       adapter:this.adapter, camera, trusted, dimensionUnit:this.config.zone_dimension_unit, supported:this.supportsZone, capabilities:this.adapter.zoneDeviceOptions(this.model.rooms), draft:this.zoneDraft, theme:this.config.theme, rotation:this.mapRotation, language:this.language, preview:!!this._previewDialog,
-      haSchedules:this.haZoneScheduleSupport(),haScheduleWritable:this.haZoneScheduleWritable() });
+      haSchedules:this.haZoneScheduleSupport(),haScheduleWritable:this.haZoneScheduleWritable(),savedZonesReadable:this.savedZonesReadable() });
     this.syncZoneFullscreen();
     this.updatePlanningHeightLayout(styles);
   }

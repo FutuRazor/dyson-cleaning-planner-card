@@ -1,5 +1,12 @@
 // French UI translations. Dyson terminology is referenced in docs/translations.md.
 export const fr = {
+  "Use the play button to start a saved zone.": "Utilisez le bouton de lecture pour démarrer une zone enregistrée.",
+  "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Certains détails des zones enregistrées sont indisponibles. Un administrateur doit ouvrir cette carte une fois pour publier les zones existantes.",
+  "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Impossible de synchroniser les détails partagés des zones enregistrées. Les scripts restent enregistrés ; la synchronisation sera réessayée.",
+  "Creating, editing and deleting HA schedules require administrator access.": "La création, la modification et la suppression des programmes HA nécessitent des droits administrateur.",
+  "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Certains détails des programmes HA sont indisponibles. Un administrateur doit ouvrir cette carte une fois pour publier les programmes existants.",
+  "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Impossible de synchroniser les détails partagés des programmes HA. Les automatisations restent enregistrées ; la synchronisation sera réessayée.",
+  "Could not switch the HA schedule. Check your control permissions and connection. {error}": "Impossible de changer l’état du programme HA. Vérifiez vos droits de contrôle et votre connexion. {error}",
   "Open fullscreen cleaning view": "Ouvrir la vue du nettoyage en plein écran",
   "Open fullscreen zone planner": "Ouvrir la planification de zone en plein écran",
   "Exit fullscreen": "Quitter le plein écran",

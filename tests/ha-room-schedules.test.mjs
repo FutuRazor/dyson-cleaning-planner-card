@@ -89,7 +89,9 @@ test('mixed Dyson, HA room and HA zone discovery filters robot/map and follows a
   await f.hass.callApi('POST',`config/automation/config/${id}`,{...f.automations.get(id),alias:'Renamed in HA'});
   await f.hass.callService('automation','turn_off',{entity_id:entity});await card.refreshHaZoneSchedules(true);
   assert.equal(card.scheduleByToken(id).name,'Renamed in HA');assert.equal(card.scheduleByToken(id).enabled,false);
-  f.hass.states[f.entity].attributes.map_id='456';assert.equal(card.haZoneScheduleState().schedules.length,1);
+  f.hass.states[f.entity].attributes.map_id='456';
+  assert.equal(card.haZoneScheduleState().schedules.length,0,'a changed map retires the previous access context');
+  await card.refreshHaZoneSchedules();assert.equal(card.haZoneScheduleState().schedules.length,1);
   f.hass.user={id:'viewer',is_admin:false};await card.refreshHaZoneSchedules();assert.deepEqual(card.haZoneScheduleState().schedules,[]);
 });
 

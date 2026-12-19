@@ -199,7 +199,7 @@ selection/order, cleaning settings, weekdays and time. Switching this choice
 only changes the local creation draft. Existing plans retain their storage type
 while editing. Other adapters keep their existing native schedule interface.
 
-HA room schedules require administrator access to HA's automation configuration
+Creating, editing and deleting HA room schedules require administrator access to HA's automation configuration
 API, `dyson_spot_scrub.start_rooms_with_settings`, stable room IDs and a known
 active map. This capability is independent of native schedule write permission
 and zone support; if only HA creation is available, HA is selected and Dyson is
@@ -295,16 +295,17 @@ visibility is not an activation condition.
 Plans are real HA automations, saved through the same configuration API used by
 the HA automation editor (`GET`/`POST`/`DELETE config/automation/config/<id>`).
 The automation integration and writable UI-managed automation configuration must
-be available. HA enforces administrator access to this API; this first version
-also requires an administrator in the card for discovery and all HA schedule
-controls. Non-administrators see an explanatory notice, while Dyson capabilities
-remain independently determined by their integration. No separate token or
-browser-local schedule database is used. Automation IDs use the
+be available. HA enforces administrator access to this API. Administrators read
+the complete configuration for discovery, editing, deletion and protected
+configuration comparisons. Non-admin display and switching use the separate
+[shared display contract](#shared-ha-schedules-for-non-admin-accounts) below; Dyson
+capabilities remain independently determined by their integration. No separate
+token or browser-local schedule database is used. Automation IDs use the
 `dyson_planner_zone_` prefix plus a random 128-bit value; a versioned description
 records robot, map and zone metadata. Only these recognized configurations are
 managed by the card, and they remain visible in HA's regular automation editor.
 
-The overview reads authoritative automation configuration and actual entity
+The administrator overview reads authoritative automation configuration and actual entity
 on/off state. Toggling uses `automation.turn_on`/`automation.turn_off`; turning
 off also cancels a currently preparing automation run, without issuing a vacuum
 Stop command. Editing retains the current enabled state. Discovery repeats on
@@ -315,6 +316,165 @@ customized configurations; unsupported managed automations produce a notice
 rather than having their extra actions/conditions removed. Same-session writes
 to one automation are mutually exclusive. The HA config API has no compare-and-
 swap contract, so edits from separate clients cannot be made fully atomic.
+
+### Shared HA schedules for non-admin accounts
+
+Accounts without administrator rights can view published HA room/zone schedules
+and control their automations with HA's usual permissions. Sessions can run in
+separate browser profiles on the same device or on different devices connected
+to the same HA instance.
+
+This applies to both `dyson_spot_scrub` and the experimental `hass_dyson`
+adapter within their existing room/zone capabilities. The automation remains
+the execution source of truth. No integration changes, helpers, tokens or YAML
+setup are required; native Dyson schedules, saved-zone scripts and manual
+multi-zone cleaning keep their existing contracts.
+
+An administrator must open the updated card and complete one successful config
+read to backfill existing plans. No resave is necessary. A successful strict
+room/zone parser read queues an explicitly allowlisted display object under
+`dyson_cleaning_planner.schedule.v1.<automationId>`, using HA's stable
+`attributes.id`, never an alias or mutable entity ID. The object contains its
+schema version, kind, adapter, robot/map identity, weekdays/time, and either
+ordered room IDs/names with each cleaning mode, or the resolved zone label and
+clean type. hass-dyson also retains its device/map/dock identity descriptor for
+the existing current-registry check. Automatic dimension labels, manual zone
+names and legacy name fallbacks are resolved by the admin parser before sharing.
+There are **no coordinates, raw configuration, notes, templates, actions or
+full cleaning settings** in this record.
+
+A separate append-only catalog at `dyson_cleaning_planner.schedule-index.v1`
+contains only its schema version and managed automation IDs. An admin registers
+the ID before writing a per-plan record; IDs remain in the catalog after the
+details are cleared. This lets a later admin session discover cleanup work after
+a failed clear or a closed browser. Non-admin sessions never read this catalog
+or use it to create schedule rows.
+
+**Both the per-plan details and the ID catalog are readable by authenticated HA
+users who know their keys.** System Data has no per-entity read restriction.
+The catalog exposes managed automation IDs, from which the per-plan keys can be
+derived. It contains no names, coordinates or executable configuration. The card
+only displays a per-plan record
+after matching it to exactly one currently visible automation and the configured
+adapter, robot, registry context and active map. It does not derive robot, map,
+rooms or times from an automation's name. Missing/corrupt metadata, an unknown
+map or ambiguous identity can omit a row. Stored records alone never create a
+row. Name, availability and on/off state come from the live automation entity;
+renaming that entity does not change the metadata key.
+
+The protocol uses `frontend/set_system_data` for admin writes, keyed
+`frontend/get_system_data` reads and `frontend/subscribe_system_data`
+subscriptions, including their initial `{value}` event. This contract was
+source-checked against [HA Core 2026.12.2](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/frontend/storage.py).
+On older HA versions without subscriptions the card falls back to keyed reads
+at refresh (including the existing 30-second refresh). If the shared API itself
+is unavailable, shared HA rows are omitted with an explanatory note; native
+plans and admin configuration management retain their separate paths. No
+earliest supported HA version is claimed for System Data.
+
+Records persist in HA after the admin dashboard closes. Other sessions receive
+published changes without reloading and toggle status directly from HA states.
+Unchanged reconciliation and enable/disable operations do not write metadata.
+An unsupported configuration successfully read back under the requested ID
+invalidates only that display record with `null`; it does not delete the HA
+automation. A supported hass-dyson plan whose backend differs from the available
+current registry context also withdraws the old record. A missing registry
+context is inconclusive and preserves the record.
+
+Successful local deletions stay pending across map changes on the same HA
+connection. Cataloged IDs let a later admin session finish a failed clear after
+the deleting session closes. Cleanup clears an orphan's details only after its
+protected config GET explicitly returns 404 and repeated live-state checks show
+that the ID is still absent. A currently live ID, including one restored after a
+deletion, is not cleared by a pending deletion retry. Its next supported config
+read can publish fresh details; a confirmed unsupported config can invalidate
+them. A failed config GET for a live ID never authorizes clearing its record.
+Timeouts, permission/read failures, malformed responses, incomplete lists and
+map changes are not deletion evidence by themselves.
+
+Shared-storage publication runs in the background, independently of admin
+config/live-state confirmation and its deadline. A pending storage request does
+not keep a confirmed admin edit open. Storage errors have their own status; a
+later successful admin reconciliation can repair the record without recreating
+or blindly repeating the automation operation. An unreadable admin row is not
+editable until a valid config read succeeds, while another non-admin session may
+retain its last published details.
+
+Cards sharing one connection coordinate per-ID read generations and storage
+writes, so a confirmed local mutation retires older pending publications. Before
+changing a per-plan record, the publisher rereads the protected raw config after
+its storage/catalog reads and requires it to match the validated snapshot. For
+orphan cleanup, that final protected check must return 404 with live absence
+still confirmed. These checks reduce delayed-snapshot rollbacks, but HA provides
+no compare-and-swap contract for either configuration or System Data. Changes
+from independent clients cannot be made fully atomic. The catalog's
+read/merge/write sequence can also lose simultaneous additions from separate
+connections, so cross-session catalog completeness is not guaranteed.
+
+Existing records are cataloged when an admin next encounters their live plans.
+A fresh session cannot automatically discover an already-deleted record whose
+ID was never cataloged, including records deleted before catalog support was
+introduced. Such an undiscovered record still cannot produce a row without a
+matching live automation.
+
+Changes made in HA's editor can remain stale until a successful admin read.
+Non-admin users cannot compare the current executable configuration with the
+published snapshot. Their toggle trusts the last admin-validated record and the
+current live identity, not a fresh protected config read. This is a deliberate
+limit of the frontend-only design, not an atomic synchronization guarantee.
+The administrator's normal 30-second config reconciliation runs while its card
+is open. Non-admin sessions can continue using published schedule data after
+the admin card closes, and the automations continue to run independently.
+
+Viewing, control and editing are independent. Non-admin HA rows keep readable
+chips/time/day content without a three-dot menu. A toggle rechecks connection,
+preview state, pending work, access/context, plan kind, map and a unique live
+ID, then targets only that entity with `automation.turn_on` or
+`automation.turn_off` (including `stop_actions: true`). HA enforces entity
+control permissions. No trigger or cleaning service is called. A service reply
+alone is not success: the same automation must report the requested state in
+the same context. Rejection, timeout and disconnect do not retry the command.
+Subscription cleanup and context guards prevent old data/late callbacks from
+being adopted across account, rights, robot, adapter, map or connection changes;
+admin raw configs are discarded on rights loss.
+
+#### Admin and non-admin account live acceptance
+
+The automated tests use simulated HA sessions. Maintainer live feedback confirms
+the initial non-admin setup notice and publication into an already-open schedule
+list after opening the card as admin. Enable/disable control, closed-admin
+reload and actual scheduled robot execution remain separate live acceptance
+work. Device-specific checks, for example on a Shelly Wall Display, also remain
+separate.
+
+Use two signed-in sessions on the same HA instance: one with an administrator
+account and one with an account without admin rights. Separate browser profiles
+on one device or sessions on different devices both support this workflow.
+
+1. Open the card with the non-admin account. If plan details have not yet been
+   published, verify the setup notice. Then open the updated card as admin on
+   the same robot/map and wait for discovery. Compare an existing room/zone
+   plan's time, weekdays, chips, colours, active count and countdown in both
+   sessions. Confirm that the non-admin account has no HA edit/delete menu.
+2. Create and edit one room plan and one zone plan as admin, trying an automatic
+   dimension label and a manual zone name. Verify the already-open non-admin
+   session updates without a reload. Close the admin card, reload the non-admin
+   session and verify the plans still appear.
+3. Switch one plan off and on from the non-admin session. Verify its live
+   automation state, count and countdown in HA; no immediate cleaning should
+   start. Repeat with a read-only account and verify rejection without a
+   success notice.
+4. Repeat on a second map/robot, reconnect the non-admin session, and verify that
+   no foreign plans appear. With the admin card closed, change a plan in HA's
+   editor; expect possibly stale details until reopening the admin card.
+   A confirmed unsupported change should remove that shared entry; a temporary
+   config-read outage should preserve its last published data.
+5. Delete the test plans as admin and verify they disappear from the non-admin
+   session and HA. Leave other plans and native schedules intact.
+
+**Optional device check:** repeat this account-based sequence in the HA frontend
+used by a Shelly Wall Display or another kiosk device to check that environment.
+The same account workflow applies to any supported frontend.
 
 HA executes the time trigger in its configured time zone with the saved weekday
 condition, even while the dashboard is closed. It checks the vacuum's active

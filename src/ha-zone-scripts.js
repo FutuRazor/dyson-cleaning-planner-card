@@ -89,6 +89,27 @@ export async function writeHaZoneScript(hass,{kind,id,plan,baseline},current=()=
   });
 }
 
+// Non-admin users execute an existing script; they never fetch or write its
+// protected configuration, or submit rectangle/settings data as an action.
+export async function startSharedHaZoneScript(hass,{id,plan},current,getHass,getPlan,onDispatch) {
+  return withHaZoneWrite(hass,'script:'+id,async()=>{
+    if (!haZoneId(id) || hass?.user?.is_admin===true || hass?.connected===false || !current()) {
+      throw new UiError('The zone schedule context changed. Reopen the editor.');
+    }
+    const registry=await hass.callWS({type:'config/entity_registry/list'});
+    const live=getHass(),latest=getPlan();
+    const signature=value=>value?[value.id,value.vacuum,value.mapId,value.backend??null,value.settings?.clean_type??null,value.widthCm??null,value.heightCm??null]:null;
+    const matches=haZoneScriptCandidates(live,Array.isArray(registry)?registry:[]).filter(row=>row.id===id);
+    const entry=matches.length===1?matches[0]:null;
+    if (!current() || !Array.isArray(registry) || !haZoneConfigEqual(signature(plan),signature(latest))
+      || !registry.some(row=>row.entity_id===entry?.entity && row.platform==='script' && row.unique_id===id && !row.disabled_by)
+      || live.user?.is_admin===true || live.user?.is_read_only===true || entry?.state!=='off'
+      || !haSavedZoneReady(live,latest,registry)) throw new UiError('This action is not available for the current robot state.');
+    onDispatch();
+    return live.callService('script','turn_on',{entity_id:entry.entity});
+  });
+}
+
 async function savedZoneAlreadyCreated(hass,id,config,current) {
   let raw;
   try{raw=await hass.callApi('GET',`config/script/config/${id}`);}
@@ -108,7 +129,7 @@ export function savedZoneRequestConfirmed(state,request) {
   if(!state.available || state.failedIds?.includes(request.id))return false;
   const row=state.zones.find(zone=>zone.id===request.id);
   if(request.kind==='delete')return !row && !state.entities.includes(request.id);
-  return !!row?.editable && row.name===request.plan.name && row.mapId===request.plan.mapId
+  return !!row?.editable && (row.raw?.alias ?? row.name)===request.plan.name && row.mapId===request.plan.mapId
     && haZoneConfigEqual(row.backend,request.plan.backend)
     && haZoneConfigEqual(row.rectangle,request.plan.rectangle) && haZoneConfigEqual(row.settings,request.plan.settings);
 }
