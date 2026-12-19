@@ -4889,10 +4889,16 @@ class DysonPlannerZone extends HTMLElement {
       :host([fullscreen]) .actions .library{flex:0 0 44px}
       :host([fullscreen]) .settings-overlay{padding:12px;align-items:center;justify-content:center}
       :host([fullscreen]) .settings-panel{max-width:620px;max-height:100%}
-      .zone-tools{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 var(--dp-padding,20px)}
-      .zone-tools button{display:grid;place-items:center;min-width:44px;padding:0}
-      .zone-tools button:not(:disabled){color:var(--dp-accent)}
-      .zone-tools select{font:inherit;font-size:14px;font-variant-numeric:tabular-nums;color:inherit;background:var(--dp-bg);border:0;padding:0 6px;max-width:100%;min-width:0;height:44px}
+      /* Match the room summary's bare 24px row, muted text and icons. Invisible
+         touch targets extend into the surrounding gaps without adding bulk. */
+      .zone-tools{display:flex;align-items:center;justify-content:center;gap:10px;width:max-content;max-width:calc(100% - 2 * var(--dp-padding,20px));height:24px;margin:0 auto;color:var(--dp-muted);font-size:13px}
+      :host([fullscreen]) .zone-tools{margin-bottom:4px}
+      .zone-tools button{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;height:44px;min-height:44px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit}
+      .zone-tools button::after{content:"";position:absolute;inset:0 -10px}
+      .zone-tools button ha-icon{width:20px;height:20px;--mdc-icon-size:20px;pointer-events:none}
+      .zone-tools button:not(:disabled):hover{color:var(--dp-accent)}
+      .zone-tools select{font:inherit;font-variant-numeric:tabular-nums;color:inherit;background:transparent;border:0;padding:0 2px;max-width:100%;min-width:0;height:44px}
+      .zone-tools option{color:var(--primary-text-color);background:var(--dp-bg)}
       .zone-tools select:disabled{opacity:1;color:var(--dp-muted);appearance:none;text-align:center}
       .zone-tools select:focus-visible{outline:2px solid var(--dp-accent);border-radius:8px}
       .zone-inactive{fill:color-mix(in srgb,var(--dp-accent) 9%,transparent);stroke:var(--dp-accent);stroke-dasharray:5 3;stroke-width:2;vector-effect:non-scaling-stroke;cursor:pointer;touch-action:none}
