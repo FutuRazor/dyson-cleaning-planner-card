@@ -25,6 +25,17 @@ async function save(f,codec,patch={}) {
   return plan;
 }
 
+async function waitForGetStart(started,refresh) {
+  let timer;
+  try {
+    await Promise.race([
+      started,
+      refresh.then(()=>assert.fail('The refresh completed before the expected config GET started.')),
+      new Promise((resolve,reject)=>{timer=setTimeout(()=>reject(new Error('The expected config GET did not start.')),1000);}),
+    ]);
+  } finally { clearTimeout(timer); }
+}
+
 for (const adapter of ['dyson_spot_scrub','hass_dyson']) for (const codec of codecs) {
   test(`${adapter} ${codec.kind}: separate live sessions publish minimal details, edits, labels and live identity`,async()=>{
     const f=await setup(adapter),baseline=f.wallCard.getScheduleState().enabledCount;
@@ -77,9 +88,9 @@ test('existing automations backfill once; missing metadata and names never recon
   f.admin.onChange=null;
   await f.admin.hass.callApi('POST',`config/automation/config/${codec.id}`,raw);await f.flush();
   assert.equal(row(f.wallCard,codec.id),undefined);assert.equal(f.wallCard.haZoneScheduleState().complete,false);
-  await f.adminCard.refreshHaZoneSchedules(true);assert.equal(row(f.wallCard,codec.id).zoneLabel,'Legacy zone');
+  await f.adminCard.refreshHaZoneSchedules(true);await f.flush();assert.equal(row(f.wallCard,codec.id).zoneLabel,'Legacy zone');
   assert.equal(f.writes().length,1);
-  const freshCard=haScheduleDisplayCard(f,f.session(true));await freshCard.refreshHaZoneSchedules();
+  const freshCard=haScheduleDisplayCard(f,f.session(true));await freshCard.refreshHaZoneSchedules();await f.flush();
   assert.equal(f.writes().length,1,'a second admin compares the persisted record before writing');
   const ghost=codecs[0],value=haScheduleDisplay(ghost.read(ghost.build(ghost.id,f.plan('rooms'))));
   f.values.set(haScheduleDisplayKey(ghost.id),value);
@@ -90,18 +101,19 @@ test('transient config errors preserve shared data; only a successfully read uns
   const f=await setup(),codec=codecs[0];await save(f,codec);
   const key=haScheduleDisplayKey(codec.id),original=structuredClone(f.values.get(key)),writes=f.writes().length;
   for (const error of [new Error('Network failed'),{status_code:403},{status_code:404},{status_code:500}]) {
-    f.admin.flags.apiReadError=error;await f.adminCard.refreshHaZoneSchedules(true);
+    f.admin.flags.apiReadError=error;await f.adminCard.refreshHaZoneSchedules(true);await f.flush();
     assert.deepEqual(f.values.get(key),original);assert.ok(row(f.wallCard,codec.id));
   }
   assert.equal(f.writes().length,writes);delete f.admin.flags.apiReadError;
   const api=f.admin.hass.callApi;
   for(const response of [null,undefined,{}, {id:'different'}]){
     f.admin.hass.callApi=async(method,...args)=>method==='GET'?response:api(method,...args);
-    await f.adminCard.refreshHaZoneSchedules(true);assert.deepEqual(f.values.get(key),original);
+    await f.adminCard.refreshHaZoneSchedules(true);await f.flush();assert.deepEqual(f.values.get(key),original);
   }
   f.admin.hass.callApi=api;
   const raw=f.base.automations.get(codec.id);raw.actions.push({action:'light.turn_on',target:{entity_id:'light.other'}});
   await f.adminCard.refreshHaZoneSchedules(true);
+  await f.flush();
   assert.equal(f.values.get(key),null);assert.equal(row(f.wallCard,codec.id),undefined);
   assert.equal(f.wallCard.scheduleCanWrite(row(f.wallCard,codec.id)),false);
   assert.equal(f.writes().length,writes+1);assert.equal(f.base.automations.size,1);
@@ -111,7 +123,7 @@ test('storage failure after successful save is separate, and the next admin read
   const f=await setup(),codec=codecs[1];f.admin.flags.writeError=true;
   await save(f,codec);assert.equal(f.base.automations.size,1);assert.equal(f.adminCard._haDisplayWriteError,true);
   assert.equal(row(f.wallCard,codec.id),undefined);
-  f.admin.flags.writeError=false;await f.adminCard.refreshHaZoneSchedules(true);
+  f.admin.flags.writeError=false;await f.adminCard.refreshHaZoneSchedules(true);await f.flush();
   assert.equal(f.adminCard._haDisplayWriteError,false);assert.ok(row(f.wallCard,codec.id));
   assert.equal(f.admin.apiCalls.filter(([method])=>method==='POST').length,1);
   f.admin.flags.apiReadError=new Error('read outage');await f.adminCard.refreshHaZoneSchedules(true);
@@ -132,6 +144,7 @@ test('confirmed deletion clears only its record; failed metadata clearing is ret
   assert.equal(f.base.automations.has(codec.id),false);assert.equal(row(f.wallCard,codec.id),undefined);
   assert.ok(f.values.get(key));f.admin.flags.writeError=false;
   await f.adminCard.refreshHaZoneSchedules(true);
+  await f.flush();
   assert.equal(f.values.get(key),null);assert.deepEqual(f.values.get(haScheduleDisplayKey(codecs[0].id)),other);
 });
 
@@ -269,25 +282,32 @@ test('a lost storage-write response is reconciled by reading, without another pu
   await save(f,codec);assert.ok(row(f.wallCard,codec.id));
   const writes=f.writes().length;assert.equal(writes,1);
   await f.adminCard.refreshHaZoneSchedules(true);
+  await f.flush();
   assert.equal(f.writes().length,writes);assert.equal(f.adminCard._haDisplayWriteError,false);assert.equal(f.base.automations.size,1);
 });
 
 for(const kind of ['edit','delete'])test(`a delayed pre-${kind} admin read cannot republish old details or resurrect deleted metadata`,async()=>{
   const f=await setup(),codec=codecs[0];await save(f,codec);
-  const api=f.admin.hass.callApi;let release,hold=true;
+  const api=f.admin.hass.callApi,started=Promise.withResolvers(),gate=Promise.withResolvers();let hold=true;
   f.admin.hass.callApi=async(...args)=>{
     const result=await api(...args);
-    if(args[0]==='GET' && hold){hold=false;await new Promise(resolve=>{release=resolve;});}
+    if(args[0]==='GET' && hold){hold=false;started.resolve();await gate.promise;}
     return result;
   };
-  const stale=f.adminCard.refreshHaZoneSchedules(true);while(!release)await Promise.resolve();
-  f.adminCard.openHaRoomSchedule(codec.id,kind==='delete'?'delete':'edit');
-  f.adminCard.showScheduleSuccess=()=>{};
-  if(kind==='edit')Object.assign(f.adminCard.scheduleDialog,{time:'12:00',name:'Edited',nameMode:'manual'});
-  await f.adminCard.submitHaZoneSchedule();
-  const key=haScheduleDisplayKey(codec.id);
-  if(kind==='edit')assert.equal(f.values.get(key).time,'12:00');else assert.equal(f.values.get(key),null);
-  const writes=f.writes().length;release();await stale;await f.flush();
+  const stale=f.adminCard.refreshHaZoneSchedules(true);let writes;
+  try {
+    await waitForGetStart(started.promise,stale);
+    f.adminCard.openHaRoomSchedule(codec.id,kind==='delete'?'delete':'edit');
+    f.adminCard.showScheduleSuccess=()=>{};
+    if(kind==='edit')Object.assign(f.adminCard.scheduleDialog,{time:'12:00',name:'Edited',nameMode:'manual'});
+    await f.adminCard.submitHaZoneSchedule();
+    // Saving confirms independently; this assertion explicitly waits for the
+    // separate publication without releasing the stale config-read gate.
+    await Promise.all([...f.adminCard._haDisplayTasks]);
+    const key=haScheduleDisplayKey(codec.id);
+    if(kind==='edit')assert.equal(f.values.get(key).time,'12:00');else assert.equal(f.values.get(key),null);
+    writes=f.writes().length;
+  } finally {gate.resolve();await stale;await f.flush();}
   assert.equal(f.writes().length,writes);
   if(kind==='edit')assert.equal(row(f.wallCard,codec.id).time,'12:00');else assert.equal(row(f.wallCard,codec.id),undefined);
   assert.deepEqual(f.admin.errors,[]);
@@ -322,17 +342,19 @@ test('an unknown live status or lost plan capability cannot authorize a toggle o
 test('delayed admin reads cannot publish or repopulate raw data after account, connection, robot, map or preview changes',async()=>{
   for(const change of ['account','connection','robot','map','preview']){
     const f=await setup(),codec=codecs[0];await save(f,codec);
-    const api=f.admin.hass.callApi;let release;
-    f.admin.hass.callApi=async(...args)=>{const result=await api(...args);if(args[0]==='GET')await new Promise(resolve=>{release=resolve;});return result;};
+    const api=f.admin.hass.callApi,started=Promise.withResolvers(),gate=Promise.withResolvers();
+    f.admin.hass.callApi=async(...args)=>{const result=await api(...args);if(args[0]==='GET'){started.resolve();await gate.promise;}return result;};
     const pending=f.adminCard.refreshHaZoneSchedules(true);
-    while(!release)await Promise.resolve();
-    const writes=f.writes().length;
-    if(change==='account')f.admin.hass.user={id:'viewer',is_admin:false};
-    if(change==='connection')f.admin.hass.connection={};
-    if(change==='robot')f.adminCard.config={...f.adminCard.config,entity:'vacuum.other'};
-    if(change==='map')f.admin.hass.states[f.base.entity].attributes.map_id='456';
-    if(change==='preview')f.adminCard._previewDialog={};
-    release();await pending;
+    let writes;
+    try {
+      await waitForGetStart(started.promise,pending);
+      writes=f.writes().length;
+      if(change==='account')f.admin.hass.user={id:'viewer',is_admin:false};
+      if(change==='connection')f.admin.hass.connection={};
+      if(change==='robot')f.adminCard.config={...f.adminCard.config,entity:'vacuum.other'};
+      if(change==='map')f.admin.hass.states[f.base.entity].attributes.map_id='456';
+      if(change==='preview')f.adminCard._previewDialog={};
+    } finally {gate.resolve();await pending;}
     assert.equal(f.writes().length,writes,change);
     if(change!=='preview')assert.equal(row(f.adminCard,codec.id),undefined,change);
     assert.equal(f.adminCard._haZoneRead,null,change+' retires the completed read');

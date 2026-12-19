@@ -1,13 +1,19 @@
 import { haZoneId, haZoneConfigEqual, withHaZoneWrite, validateHaZoneBackend } from './ha-zone-schedules.js';
 import { haRoomId } from './ha-room-schedules.js';
 import { UiError, uiMessage } from './localize.js';
+import { scheduleRequestConfirmed } from './schedules.js';
 
 const displayDays = ['mon','tue','wed','thu','fri','sat','sun'];
 const displayModes = ['Vacuum','Mop','Vacuum and Mop','Vacuum then Mop'];
 const displayCleanTypes = ['vacuum','mop','vacuumAndMop','vacuumThenMop'];
 const sharedScheduleWrites = new WeakMap();
+const sharedScheduleGenerations = new WeakMap();
 const sharedScheduleUnconfirmed = 'The change has not been confirmed by Home Assistant. Check the automation before trying again.';
 export const haScheduleDisplayKey = id => `dyson_cleaning_planner.schedule.v1.${id}`;
+export const haScheduleDisplayCatalogKey = 'dyson_cleaning_planner.schedule-index.v1';
+const managedDisplayId = id => haZoneId(id) || haRoomId(id);
+const liveDisplayId = (hass,id) => Object.entries(hass?.states ?? {}).some(([entity,state]) =>
+  entity.startsWith('automation.') && state.attributes?.id===id);
 const displayText = value => typeof value === 'string' && value.trim().length > 0;
 const displayFields = (value, fields) => value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).every(key => fields.includes(key));
@@ -62,26 +68,73 @@ export function haScheduleDisplay(plan) {
   return value;
 }
 
-// Serialize publications from cards sharing this connection. Compare with the
-// actual shared value, including after reload and failed/lost write responses.
-export async function publishHaScheduleDisplay(hass, id, value, current) {
-  if (!haZoneId(id) && !haRoomId(id)) return;
+export function haScheduleDisplayGeneration(hass,id,advance=false) {
+  const owner=hass.connection ?? hass;
+  const generations=sharedScheduleGenerations.get(owner) ?? new Map();
+  sharedScheduleGenerations.set(owner,generations);
+  const generation=(generations.get(id) ?? 0)+(advance?1:0);
+  if (advance) generations.set(id,generation);
+  return generation;
+}
+
+async function queueHaScheduleStorage(hass, key, action) {
   const owner = hass.connection ?? hass;
   const writes = sharedScheduleWrites.get(owner) ?? new Map();
   sharedScheduleWrites.set(owner,writes);
-  const previous = writes.get(id) ?? Promise.resolve();
-  const task = previous.catch(() => {}).then(async () => {
-    if (!current() || hass.user?.is_admin !== true) return false;
-    if (typeof hass.callWS !== 'function') throw new Error('Shared frontend storage is unavailable');
-    const key = haScheduleDisplayKey(id);
-    const stored = await hass.callWS({type:'frontend/get_system_data',key});
-    if (!current() || hass.user?.is_admin !== true) return false;
-    if (!haZoneConfigEqual(stored?.value ?? null,value)) await hass.callWS({type:'frontend/set_system_data',key,value});
-    return true;
-  });
-  writes.set(id,task);
+  const previous = writes.get(key) ?? Promise.resolve();
+  const task = previous.catch(() => {}).then(action);
+  writes.set(key,task);
   try { return await task; }
-  finally { if (writes.get(id) === task) writes.delete(id); }
+  finally { if (writes.get(key) === task) writes.delete(key); }
+}
+
+function readHaScheduleCatalog(value) {
+  if (value==null) return [];
+  if (!displayFields(value,['version','ids']) || value.version!==1 || !Array.isArray(value.ids)
+    || value.ids.some(id=>!managedDisplayId(id)) || new Set(value.ids).size!==value.ids.length) {
+    throw new Error('Invalid shared HA schedule catalog');
+  }
+  return value.ids;
+}
+
+async function registerHaScheduleDisplay(hass,id,current) {
+  return queueHaScheduleStorage(hass,haScheduleDisplayCatalogKey,async()=>{
+    if (!current()) return false;
+    const stored=await hass.callWS({type:'frontend/get_system_data',key:haScheduleDisplayCatalogKey});
+    if (!current()) return false;
+    const ids=readHaScheduleCatalog(stored?.value);
+    if (!ids.includes(id)) await hass.callWS({type:'frontend/set_system_data',key:haScheduleDisplayCatalogKey,
+      value:{version:1,ids:[...ids,id].sort()}});
+    return current();
+  });
+}
+
+// Recheck the protected configuration AFTER storage/catalog reads. A queue only
+// orders this connection's writes; another admin may have edited in the meantime.
+export async function publishHaScheduleDisplay(hass, id, publication, current) {
+  if (!managedDisplayId(id)) return false;
+  const {value,raw,generation,absent,verify}=publication;
+  const active=()=>current() && hass.user?.is_admin===true
+    && (generation===undefined || generation===haScheduleDisplayGeneration(hass,id)) && (!verify || verify());
+  return queueHaScheduleStorage(hass,id,async()=>{
+    if (!active()) return false;
+    if (typeof hass.callWS!=='function') throw new Error('Shared frontend storage is unavailable');
+    const key=haScheduleDisplayKey(id);
+    const stored=await hass.callWS({type:'frontend/get_system_data',key});
+    if (!active() || (absent && liveDisplayId(hass,id))) return false;
+    if ((value!==null || stored?.value!=null) && !await registerHaScheduleDisplay(hass,id,active)) return false;
+    if (!active() || (absent && liveDisplayId(hass,id))) return false;
+    if (haZoneConfigEqual(stored?.value ?? null,value)) return true;
+    try {
+      const fresh=await hass.callApi('GET',`config/automation/config/${id}`);
+      if (absent || !haZoneConfigEqual(fresh,raw)) return false;
+    } catch (error) {
+      if (!absent || error?.status_code!==404) throw error;
+    }
+    if (!active() || (absent && liveDisplayId(hass,id))) return false;
+    await hass.callWS({type:'frontend/set_system_data',key,value});
+    return active();
+  });
 }
 
 export const haScheduleDisplayMethods = {
@@ -134,13 +187,39 @@ export const haScheduleDisplayMethods = {
     }));
   },
   async synchronizeHaScheduleDisplay(values, current) {
+    const hass=this._hass;
     let failed=false;
-    for (const [id,value] of values) {
+    const jobs=[...values].map(async([id,publication])=>{
       if (!current()) return;
-      try { await publishHaScheduleDisplay(this._hass,id,value,current); }
+      try { await publishHaScheduleDisplay(hass,id,publication,current); }
       catch { failed=true; }
-    }
-    if (current()) this._haDisplayWriteError=failed;
+    });
+    // The catalog contains IDs only and is never a display source. It makes
+    // orphan cleanup discoverable after a failed clear and a browser reload.
+    jobs.push((async()=>{
+      try {
+        if (!current()) return;
+        const catalog=await hass.callWS({type:'frontend/get_system_data',key:haScheduleDisplayCatalogKey});
+        if (!current()) return;
+        const ids=new Set([...readHaScheduleCatalog(catalog?.value),...(this._haZoneDeletedIds ?? [])]);
+        for (const id of ids) {
+          if (!current()) return;
+          if (values.has(id) || liveDisplayId(this._hass,id)) continue;
+          const cleared=await publishHaScheduleDisplay(hass,id,{value:null,absent:true},
+            ()=>current() && !liveDisplayId(this._hass,id));
+          if (cleared && current()) this._haZoneDeletedIds?.delete(id);
+        }
+      } catch { failed=true; }
+    })());
+    await Promise.all(jobs);
+    if (current()) { this._haDisplayWriteError=failed;this.update(); }
+  },
+  queueHaScheduleDisplay(values,current) {
+    const tasks=this._haDisplayTasks ??= new Set();
+    const task=this.synchronizeHaScheduleDisplay(values,current);
+    tasks.add(task);
+    task.catch(()=>{if(current()){this._haDisplayWriteError=true;this.update();}}).finally(()=>tasks.delete(task));
+    return task;
   },
   async submitSharedHaScheduleToggle(id, enabled) {
     if (typeof enabled !== 'boolean' || this._hass?.user?.is_admin === true || this._previewDialog
@@ -186,6 +265,7 @@ export const haScheduleDisplayMethods = {
     } catch (error) {
       if (!current()) return;
       if (error instanceof UiError && error.key===sharedScheduleUnconfirmed) {
+        if (scheduleRequestConfirmed(this.getScheduleState(),request)) { this.showScheduleSuccess('toggle');return; }
         const notice=uiMessage(sharedScheduleUnconfirmed);
         this._scheduleUnconfirmed={request,config,detach,notice};this.message=notice;
       } else this.message=uiMessage('Could not switch the HA schedule. Check your control permissions and connection. {error}',

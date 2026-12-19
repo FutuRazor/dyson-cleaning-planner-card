@@ -3,7 +3,7 @@
 ## Shared HA schedules for non-admin accounts - 19 December 2026
 
 Release verification for **v1.12.1**. `npm run check`
-passes **481 unit tests**, rebuilds the v1.12.1 distribution from `src/`, and
+passes **516 unit tests**, rebuilds the v1.12.1 distribution from `src/`, and
 passes the standalone bundle smoke check. On Windows with restricted PowerShell
 script execution, the equivalent command used here is `npm.cmd run check`.
 
@@ -22,6 +22,34 @@ absent. Toggle coverage includes both directions, denied control, duplicate
 clicks, lost service responses, timeout/late confirmation and disconnect without
 automatic retries. Unknown states/ambiguous identities keep counts and next
 clean predictions incomplete.
+
+The [PR #63](https://github.com/FutuRazor/dyson-cleaning-planner-card/pull/63)
+review follow-up reproduced all seven supplied cases in
+`ha-schedule-display-regressions.test.mjs` before the fixes and passes them
+afterward without changing their assertions. The cases cover a pending System
+Data request during a confirmed admin edit, confirmed backend mismatch, delayed
+independent admin publication, early live confirmation with a lost service reply,
+restored IDs during cleanup, recovery by a fresh admin session and deletion
+tracking across map changes.
+
+Additional coverage in `ha-schedule-display-publication.test.mjs` exercises
+delayed storage replies, same-connection cards, withdrawn-record resurrection,
+registry gaps and rights loss. `ha-schedule-access.test.mjs` checks the existing
+localized unsaved-editor notice only for a confirmed same-account map change;
+account/rights/connection/robot/adapter/preview and unknown-map transitions do
+not produce that notice. The two existing held-GET tests now race explicit
+start signals against refresh completion and a bounded deadline instead of
+starving the event loop.
+
+`ha-schedule-display-cleanup.test.mjs` adds 13 cases for the ID-only catalog,
+registration before plan publication, no catalog reads by non-admins, fresh
+independent-fixture recovery from persisted data, absent/live/restored IDs,
+transient errors, malformed catalogs and stale invalidation. A cataloged orphan
+is cleared only after protected config 404 and repeated live absence. Ordinary
+missing lists or failed live-ID reads preserve data. These are bounded offline
+regressions, not new hardware acceptance. The catalog and per-plan config check
+still have the [documented independent-client atomicity and pre-catalog discovery
+limits](docs/spot-scrub-schedules.md#shared-ha-schedules-for-non-admin-accounts).
 
 The following complete offline browser suites passed using installed Edge
 (`BROWSER_CHANNEL=msedge`); Playwright's separate Chromium executable is not

@@ -332,7 +332,7 @@ multi-zone cleaning keep their existing contracts.
 
 An administrator must open the updated card and complete one successful config
 read to backfill existing plans. No resave is necessary. A successful strict
-room/zone parser read publishes an explicitly allowlisted object under
+room/zone parser read queues an explicitly allowlisted display object under
 `dyson_cleaning_planner.schedule.v1.<automationId>`, using HA's stable
 `attributes.id`, never an alias or mutable entity ID. The object contains its
 schema version, kind, adapter, robot/map identity, weekdays/time, and either
@@ -343,8 +343,18 @@ names and legacy name fallbacks are resolved by the admin parser before sharing.
 There are **no coordinates, raw configuration, notes, templates, actions or
 full cleaning settings** in this record.
 
-**These details are shared with all authenticated HA users who know the key.**
-System Data has no per-entity read restriction. The card only displays a record
+A separate append-only catalog at `dyson_cleaning_planner.schedule-index.v1`
+contains only its schema version and managed automation IDs. An admin registers
+the ID before writing a per-plan record; IDs remain in the catalog after the
+details are cleared. This lets a later admin session discover cleanup work after
+a failed clear or a closed browser. Non-admin sessions never read this catalog
+or use it to create schedule rows.
+
+**Both the per-plan details and the ID catalog are readable by authenticated HA
+users who know their keys.** System Data has no per-entity read restriction.
+The catalog exposes managed automation IDs, from which the per-plan keys can be
+derived. It contains no names, coordinates or executable configuration. The card
+only displays a per-plan record
 after matching it to exactly one currently visible automation and the configured
 adapter, robot, registry context and active map. It does not derive robot, map,
 rooms or times from an automation's name. Missing/corrupt metadata, an unknown
@@ -367,14 +377,45 @@ published changes without reloading and toggle status directly from HA states.
 Unchanged reconciliation and enable/disable operations do not write metadata.
 An unsupported configuration successfully read back under the requested ID
 invalidates only that display record with `null`; it does not delete the HA
-automation. A locally confirmed deletion also clears its record. Timeouts,
-permission errors, 404/read failures, malformed responses, missing entities,
-partial lists and map changes do not by themselves invalidate stored metadata.
-Storage errors are reported separately from successful automation operations;
-the next successful admin read repairs the record without recreating or blindly
-repeating the automation operation. An unreadable admin row is not editable
-until a valid config read succeeds, while another non-admin session may retain its
-last published details.
+automation. A supported hass-dyson plan whose backend differs from the available
+current registry context also withdraws the old record. A missing registry
+context is inconclusive and preserves the record.
+
+Successful local deletions stay pending across map changes on the same HA
+connection. Cataloged IDs let a later admin session finish a failed clear after
+the deleting session closes. Cleanup clears an orphan's details only after its
+protected config GET explicitly returns 404 and repeated live-state checks show
+that the ID is still absent. A currently live ID, including one restored after a
+deletion, is not cleared by a pending deletion retry. Its next supported config
+read can publish fresh details; a confirmed unsupported config can invalidate
+them. A failed config GET for a live ID never authorizes clearing its record.
+Timeouts, permission/read failures, malformed responses, incomplete lists and
+map changes are not deletion evidence by themselves.
+
+Shared-storage publication runs in the background, independently of admin
+config/live-state confirmation and its deadline. A pending storage request does
+not keep a confirmed admin edit open. Storage errors have their own status; a
+later successful admin reconciliation can repair the record without recreating
+or blindly repeating the automation operation. An unreadable admin row is not
+editable until a valid config read succeeds, while another non-admin session may
+retain its last published details.
+
+Cards sharing one connection coordinate per-ID read generations and storage
+writes, so a confirmed local mutation retires older pending publications. Before
+changing a per-plan record, the publisher rereads the protected raw config after
+its storage/catalog reads and requires it to match the validated snapshot. For
+orphan cleanup, that final protected check must return 404 with live absence
+still confirmed. These checks reduce delayed-snapshot rollbacks, but HA provides
+no compare-and-swap contract for either configuration or System Data. Changes
+from independent clients cannot be made fully atomic. The catalog's
+read/merge/write sequence can also lose simultaneous additions from separate
+connections, so cross-session catalog completeness is not guaranteed.
+
+Existing records are cataloged when an admin next encounters their live plans.
+A fresh session cannot automatically discover an already-deleted record whose
+ID was never cataloged, including records deleted before catalog support was
+introduced. Such an undiscovered record still cannot produce a row without a
+matching live automation.
 
 Changes made in HA's editor can remain stale until a successful admin read.
 Non-admin users cannot compare the current executable configuration with the

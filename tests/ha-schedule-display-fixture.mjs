@@ -5,6 +5,7 @@ import {spotScrubAdapter} from '../src/adapters/spot-scrub.js';
 import {hassDysonAdapter} from '../src/adapters/hass-dyson.js';
 import {scheduleCardMethods} from '../src/schedules.js';
 import {haScheduleCardMethods} from '../src/ha-schedules-ui.js';
+import {haScheduleDisplayCatalogKey} from '../src/ha-schedule-display.js';
 
 // Two independent authenticated connections and state snapshots, with one HA
 // automation backend and one persistent, keyed frontend System Data store.
@@ -64,8 +65,9 @@ export function haScheduleDisplayFixture(integration='dyson_spot_scrub') {
   }
   const admin=session(true),wall=session(false);
   const f={base,adapter,values,listeners,sessions,admin,wall,sync,session,
-    async flush(){for(let i=0;i<8;i++)await Promise.all(sessions.flatMap(s=>s.pending.splice(0)));},
-    writes(){return sessions.flatMap(s=>s.wsCalls).filter(call=>call.type==='frontend/set_system_data');},
+    async flush(){for(let i=0;i<8;i++)await Promise.all(sessions.flatMap(s=>[...s.pending.splice(0),...(s.card?._haDisplayTasks ?? [])]));},
+    // Count plan-record publications separately from ID-only catalog writes.
+    writes(){return sessions.flatMap(s=>s.wsCalls).filter(call=>call.type==='frontend/set_system_data' && call.key!==haScheduleDisplayCatalogKey);},
     plan(kind){
       const common={vacuum:base.entity,mapId:String(adapter.mapId(base.hass,base.entity,base.registry)),
         name:kind==='rooms'?'Morning rooms':'Morning zone',days:['mon','fri'],time:'09:15',
@@ -87,6 +89,7 @@ export function haScheduleDisplayCard(f,session) {
     shadowRoot:{querySelector(){return null;}},render(){},updateHeaderNotice(){},
     update(){this.reconcileScheduleConfirmation();}};
   card.model=f.adapter.discover(session.hass,card.registry,card.config);
+  session.card=card;
   session.onChange=()=>{
     session.pending.push(card.refreshHaZoneSchedules().catch(error=>session.errors.push(error)));
     card.reconcileScheduleConfirmation();

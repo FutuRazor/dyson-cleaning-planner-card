@@ -5937,8 +5937,13 @@ const displayDays = ['mon','tue','wed','thu','fri','sat','sun'];
 const displayModes = ['Vacuum','Mop','Vacuum and Mop','Vacuum then Mop'];
 const displayCleanTypes = ['vacuum','mop','vacuumAndMop','vacuumThenMop'];
 const sharedScheduleWrites = new WeakMap();
+const sharedScheduleGenerations = new WeakMap();
 const sharedScheduleUnconfirmed = 'The change has not been confirmed by Home Assistant. Check the automation before trying again.';
 const haScheduleDisplayKey = id => `dyson_cleaning_planner.schedule.v1.${id}`;
+const haScheduleDisplayCatalogKey = 'dyson_cleaning_planner.schedule-index.v1';
+const managedDisplayId = id => haZoneId(id) || haRoomId(id);
+const liveDisplayId = (hass,id) => Object.entries(hass?.states ?? {}).some(([entity,state]) =>
+  entity.startsWith('automation.') && state.attributes?.id===id);
 const displayText = value => typeof value === 'string' && value.trim().length > 0;
 const displayFields = (value, fields) => value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).every(key => fields.includes(key));
@@ -5993,26 +5998,73 @@ function haScheduleDisplay(plan) {
   return value;
 }
 
-// Serialize publications from cards sharing this connection. Compare with the
-// actual shared value, including after reload and failed/lost write responses.
-async function publishHaScheduleDisplay(hass, id, value, current) {
-  if (!haZoneId(id) && !haRoomId(id)) return;
+function haScheduleDisplayGeneration(hass,id,advance=false) {
+  const owner=hass.connection ?? hass;
+  const generations=sharedScheduleGenerations.get(owner) ?? new Map();
+  sharedScheduleGenerations.set(owner,generations);
+  const generation=(generations.get(id) ?? 0)+(advance?1:0);
+  if (advance) generations.set(id,generation);
+  return generation;
+}
+
+async function queueHaScheduleStorage(hass, key, action) {
   const owner = hass.connection ?? hass;
   const writes = sharedScheduleWrites.get(owner) ?? new Map();
   sharedScheduleWrites.set(owner,writes);
-  const previous = writes.get(id) ?? Promise.resolve();
-  const task = previous.catch(() => {}).then(async () => {
-    if (!current() || hass.user?.is_admin !== true) return false;
-    if (typeof hass.callWS !== 'function') throw new Error('Shared frontend storage is unavailable');
-    const key = haScheduleDisplayKey(id);
-    const stored = await hass.callWS({type:'frontend/get_system_data',key});
-    if (!current() || hass.user?.is_admin !== true) return false;
-    if (!haZoneConfigEqual(stored?.value ?? null,value)) await hass.callWS({type:'frontend/set_system_data',key,value});
-    return true;
-  });
-  writes.set(id,task);
+  const previous = writes.get(key) ?? Promise.resolve();
+  const task = previous.catch(() => {}).then(action);
+  writes.set(key,task);
   try { return await task; }
-  finally { if (writes.get(id) === task) writes.delete(id); }
+  finally { if (writes.get(key) === task) writes.delete(key); }
+}
+
+function readHaScheduleCatalog(value) {
+  if (value==null) return [];
+  if (!displayFields(value,['version','ids']) || value.version!==1 || !Array.isArray(value.ids)
+    || value.ids.some(id=>!managedDisplayId(id)) || new Set(value.ids).size!==value.ids.length) {
+    throw new Error('Invalid shared HA schedule catalog');
+  }
+  return value.ids;
+}
+
+async function registerHaScheduleDisplay(hass,id,current) {
+  return queueHaScheduleStorage(hass,haScheduleDisplayCatalogKey,async()=>{
+    if (!current()) return false;
+    const stored=await hass.callWS({type:'frontend/get_system_data',key:haScheduleDisplayCatalogKey});
+    if (!current()) return false;
+    const ids=readHaScheduleCatalog(stored?.value);
+    if (!ids.includes(id)) await hass.callWS({type:'frontend/set_system_data',key:haScheduleDisplayCatalogKey,
+      value:{version:1,ids:[...ids,id].sort()}});
+    return current();
+  });
+}
+
+// Recheck the protected configuration AFTER storage/catalog reads. A queue only
+// orders this connection's writes; another admin may have edited in the meantime.
+async function publishHaScheduleDisplay(hass, id, publication, current) {
+  if (!managedDisplayId(id)) return false;
+  const {value,raw,generation,absent,verify}=publication;
+  const active=()=>current() && hass.user?.is_admin===true
+    && (generation===undefined || generation===haScheduleDisplayGeneration(hass,id)) && (!verify || verify());
+  return queueHaScheduleStorage(hass,id,async()=>{
+    if (!active()) return false;
+    if (typeof hass.callWS!=='function') throw new Error('Shared frontend storage is unavailable');
+    const key=haScheduleDisplayKey(id);
+    const stored=await hass.callWS({type:'frontend/get_system_data',key});
+    if (!active() || (absent && liveDisplayId(hass,id))) return false;
+    if ((value!==null || stored?.value!=null) && !await registerHaScheduleDisplay(hass,id,active)) return false;
+    if (!active() || (absent && liveDisplayId(hass,id))) return false;
+    if (haZoneConfigEqual(stored?.value ?? null,value)) return true;
+    try {
+      const fresh=await hass.callApi('GET',`config/automation/config/${id}`);
+      if (absent || !haZoneConfigEqual(fresh,raw)) return false;
+    } catch (error) {
+      if (!absent || error?.status_code!==404) throw error;
+    }
+    if (!active() || (absent && liveDisplayId(hass,id))) return false;
+    await hass.callWS({type:'frontend/set_system_data',key,value});
+    return active();
+  });
 }
 
 const haScheduleDisplayMethods = {
@@ -6065,13 +6117,39 @@ const haScheduleDisplayMethods = {
     }));
   },
   async synchronizeHaScheduleDisplay(values, current) {
+    const hass=this._hass;
     let failed=false;
-    for (const [id,value] of values) {
+    const jobs=[...values].map(async([id,publication])=>{
       if (!current()) return;
-      try { await publishHaScheduleDisplay(this._hass,id,value,current); }
+      try { await publishHaScheduleDisplay(hass,id,publication,current); }
       catch { failed=true; }
-    }
-    if (current()) this._haDisplayWriteError=failed;
+    });
+    // The catalog contains IDs only and is never a display source. It makes
+    // orphan cleanup discoverable after a failed clear and a browser reload.
+    jobs.push((async()=>{
+      try {
+        if (!current()) return;
+        const catalog=await hass.callWS({type:'frontend/get_system_data',key:haScheduleDisplayCatalogKey});
+        if (!current()) return;
+        const ids=new Set([...readHaScheduleCatalog(catalog?.value),...(this._haZoneDeletedIds ?? [])]);
+        for (const id of ids) {
+          if (!current()) return;
+          if (values.has(id) || liveDisplayId(this._hass,id)) continue;
+          const cleared=await publishHaScheduleDisplay(hass,id,{value:null,absent:true},
+            ()=>current() && !liveDisplayId(this._hass,id));
+          if (cleared && current()) this._haZoneDeletedIds?.delete(id);
+        }
+      } catch { failed=true; }
+    })());
+    await Promise.all(jobs);
+    if (current()) { this._haDisplayWriteError=failed;this.update(); }
+  },
+  queueHaScheduleDisplay(values,current) {
+    const tasks=this._haDisplayTasks ??= new Set();
+    const task=this.synchronizeHaScheduleDisplay(values,current);
+    tasks.add(task);
+    task.catch(()=>{if(current()){this._haDisplayWriteError=true;this.update();}}).finally(()=>tasks.delete(task));
+    return task;
   },
   async submitSharedHaScheduleToggle(id, enabled) {
     if (typeof enabled !== 'boolean' || this._hass?.user?.is_admin === true || this._previewDialog
@@ -6117,6 +6195,7 @@ const haScheduleDisplayMethods = {
     } catch (error) {
       if (!current()) return;
       if (error instanceof UiError && error.key===sharedScheduleUnconfirmed) {
+        if (scheduleRequestConfirmed(this.getScheduleState(),request)) { this.showScheduleSuccess('toggle');return; }
         const notice=uiMessage(sharedScheduleUnconfirmed);
         this._scheduleUnconfirmed={request,config,detach,notice};this.message=notice;
       } else this.message=uiMessage('Could not switch the HA schedule. Check your control permissions and connection. {error}',
@@ -6333,7 +6412,8 @@ const haScheduleCardMethods = {
     this._haZoneRevision = (this._haZoneRevision ?? 0)+1;
     this._haZoneConfigs = new Map(); this._haZoneSignature = null; this._haZoneRead = null;
     this._haZoneLoaded = false; this._haZoneError = false; this._haZoneFailedIds = new Set(); this._haZoneIssues = []; this._haZonePendingIds = new Set();
-    this._haZoneDeletedIds = new Set();
+    if (this._haZoneConnection!==this._hass?.connection) this._haZoneDeletedIds=new Set();
+    else this._haZoneDeletedIds ??= new Set();
     this._haZoneRefreshAgain=false;
   },
   async refreshHaZoneSchedules(force = false) {
@@ -6349,9 +6429,6 @@ const haScheduleCardMethods = {
     if (hass.user?.is_admin !== true) return this.refreshHaScheduleDisplay(force);
     if (this._haZoneRead) { if (force) this._haZoneRefreshAgain = true; return this._haZoneRead; }
     const candidates = this.haScheduleCandidates();
-    for (const id of this._haZoneDeletedIds ?? []) if (!candidates.some(row => row.id===id)) {
-      (this._haSharedDeletedIds ??= new Set()).add(id);this._haZoneDeletedIds.delete(id);
-    }
     for (const row of candidates) this._haZonePendingIds?.delete(row.id);
     const signature = JSON.stringify(candidates);
     if (!force && signature === this._haZoneSignature) return;
@@ -6360,17 +6437,18 @@ const haScheduleCardMethods = {
     const current = () => this.isConnected && this.config === config && this._hass.connection === connection
       && this._haZoneRevision === revision && this.haScheduleAccessCurrent() && this._hass.connected !== false
       && this._hass.user?.is_admin === true && !this._previewDialog;
-    const ids = [...new Set([...candidates.map(row => row.id),...(this._haZonePendingIds ?? [])])].filter(id => !this._haZoneDeletedIds?.has(id));
+    const ids = [...new Set([...candidates.map(row => row.id),...(this._haZonePendingIds ?? [])])];
     this._haZoneRead = (async () => {
       const configs = new Map();
-      const publications = new Map([...(this._haSharedDeletedIds ?? [])].map(id=>[id,null]));
+      const publications = new Map();
       const failedIds = new Set(),issues=[];
       // Bound concurrent API reads, including when many other robots have plans.
       for (let offset=0;offset<ids.length;offset+=4) {
         const results = await Promise.allSettled(ids.slice(offset,offset+4).map(async id => {
+          const generation=haScheduleDisplayGeneration(hass,id);
           const raw = await hass.callApi('GET',`config/automation/config/${id}`);
           const plan = readHaZoneAutomation(raw) ?? readHaRoomAutomation(raw);
-          return {plan,name:raw?.alias,confirmed:!!raw && typeof raw==='object' && !Array.isArray(raw) && raw.id===id};
+          return {plan,raw,generation,name:raw?.alias,confirmed:!!raw && typeof raw==='object' && !Array.isArray(raw) && raw.id===id};
         }));
         if (!current()) return;
         results.forEach((result,index) => {
@@ -6378,14 +6456,22 @@ const haScheduleCardMethods = {
           if (result.status === 'fulfilled' && result.value.plan?.id===id) {
             const plan=result.value.plan;
             configs.set(id,plan);
-            if (!plan.backend || getIntegrationAdapter({integration:plan.backend.integration}).zonePlanMatches?.(hass,this.registry,plan)) {
-              publications.set(id,haScheduleDisplay(plan));
+            this._haZoneDeletedIds.delete(id);
+            const backendAdapter=plan.backend?getIntegrationAdapter({integration:plan.backend.integration}):null;
+            const matches=()=>!backendAdapter || backendAdapter.zonePlanMatches?.(this._hass,this.registry,plan);
+            const mismatched=()=>!!backendAdapter?.zonePlanContext?.(this._hass,this.registry,plan.vacuum) && !matches();
+            if (matches()) {
+              publications.set(id,{value:haScheduleDisplay(plan),raw:result.value.raw,generation:result.value.generation,verify:matches});
+            } else if (mismatched()) {
+              publications.set(id,{value:null,raw:result.value.raw,generation:result.value.generation,verify:mismatched});
             }
           }
           else {
             // A successful config read proves an unsupported change. Transport,
             // permission and 404 failures never invalidate the shared record.
-            if (result.status === 'fulfilled' && result.value.confirmed) publications.set(id,null);
+            if (this._haZoneDeletedIds.has(id) && result.status==='rejected' && result.reason?.status_code===404) return;
+            if (result.status === 'fulfilled' && result.value.confirmed) publications.set(id,
+              {value:null,raw:result.value.raw,generation:result.value.generation});
             failedIds.add(id);
             const candidate=candidates.find(row=>row.id===id);
             const name=result.status==='fulfilled'?result.value.name:undefined;
@@ -6397,8 +6483,7 @@ const haScheduleCardMethods = {
       if (!current()) return;
       for(const id of this._haZoneDeletedIds)if(candidates.some(row=>row.id===id) && this._haZoneConfigs.has(id))configs.set(id,this._haZoneConfigs.get(id));
       this._haZoneConfigs = configs; this._haZoneLoaded = true; this._haZoneFailedIds = failedIds; this._haZoneIssues = issues; this._haZoneError = failedIds.size > 0;
-      await this.synchronizeHaScheduleDisplay(publications,current);
-      if (current() && !this._haDisplayWriteError) for (const [id,value] of publications) if (value===null) this._haSharedDeletedIds?.delete(id);
+      this.queueHaScheduleDisplay(publications,current);
     })();
     const read=this._haZoneRead;
     try { await read; }
@@ -6535,6 +6620,7 @@ const haScheduleCardMethods = {
       // Retire reads started before this confirmed mutation. Their results and
       // queued publications must not supersede the following fresh readback.
       if (kind!=='toggle') {
+        haScheduleDisplayGeneration(this._hass,request.id,true);
         this._haZoneRevision=(this._haZoneRevision ?? 0)+1;this._haZoneRead=null;this._haZoneSignature=null;
       }
       // Rediscovery preserves HA's enabled state instead of enabling again.
@@ -9334,7 +9420,18 @@ class DysonRegistryElement extends HTMLElement {
   set hass(value) {
     const changed = this._hass?.connection !== value?.connection;
     this._hass = value;
-    if (this.config && this._haZoneAccess && !this.haScheduleAccessCurrent()) this.resetHaZoneSchedules();
+    if (this.config && this._haZoneAccess && !this.haScheduleAccessCurrent()) {
+      const before=JSON.parse(this._haZoneAccess),after=JSON.parse(this.haScheduleAccessKey());
+      // Only the final context/map fields may differ for a map-only reset.
+      // The cached key also detects in-place user/state updates correctly.
+      const mapChanged=!changed && this._haZoneConnection===value?.connection
+        && this.adapter.id==='dyson_spot_scrub' && this.scheduleDialog?.source==='ha'
+        && this.scheduleDialog.zoneKind!=='saved' && before.length===after.length
+        && JSON.stringify(before.slice(0,-2))===JSON.stringify(after.slice(0,-2))
+        && /^[1-9]\d*$/.test(before.at(-1)) && /^[1-9]\d*$/.test(after.at(-1)) && before.at(-1)!==after.at(-1);
+      this.resetHaZoneSchedules();
+      if(mapChanged){this.message=uiMessage('The active map changed. The schedule editor was closed without saving.');this.error=false;}
+    }
     if (changed) { this.registry = []; this.devices = []; this._registryLoaded = false; }
     if (this.isConnected && !this._registryLoaded && !this._loadingRegistry) this.loadRegistry();
     this.update?.();

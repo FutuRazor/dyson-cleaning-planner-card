@@ -3,7 +3,7 @@ import { haRoomId, readHaRoomAutomation, writeHaRoomAutomation, newHaRoomId, val
 import { ROOM_FIELDS, roomKey, escapeHtml } from './shared.js';
 import { UiError, uiMessage } from './localize.js';
 import { automaticHaScheduleName, haZoneDimensionLabel } from './ha-schedule-names.js';
-import { haScheduleDisplay, haScheduleDisplayMethods } from './ha-schedule-display.js';
+import { haScheduleDisplay, haScheduleDisplayMethods, haScheduleDisplayGeneration } from './ha-schedule-display.js';
 import { getIntegrationAdapter } from './integration.js';
 
 export const haScheduleCardMethods = {
@@ -98,7 +98,8 @@ export const haScheduleCardMethods = {
     this._haZoneRevision = (this._haZoneRevision ?? 0)+1;
     this._haZoneConfigs = new Map(); this._haZoneSignature = null; this._haZoneRead = null;
     this._haZoneLoaded = false; this._haZoneError = false; this._haZoneFailedIds = new Set(); this._haZoneIssues = []; this._haZonePendingIds = new Set();
-    this._haZoneDeletedIds = new Set();
+    if (this._haZoneConnection!==this._hass?.connection) this._haZoneDeletedIds=new Set();
+    else this._haZoneDeletedIds ??= new Set();
     this._haZoneRefreshAgain=false;
   },
   async refreshHaZoneSchedules(force = false) {
@@ -114,9 +115,6 @@ export const haScheduleCardMethods = {
     if (hass.user?.is_admin !== true) return this.refreshHaScheduleDisplay(force);
     if (this._haZoneRead) { if (force) this._haZoneRefreshAgain = true; return this._haZoneRead; }
     const candidates = this.haScheduleCandidates();
-    for (const id of this._haZoneDeletedIds ?? []) if (!candidates.some(row => row.id===id)) {
-      (this._haSharedDeletedIds ??= new Set()).add(id);this._haZoneDeletedIds.delete(id);
-    }
     for (const row of candidates) this._haZonePendingIds?.delete(row.id);
     const signature = JSON.stringify(candidates);
     if (!force && signature === this._haZoneSignature) return;
@@ -125,17 +123,18 @@ export const haScheduleCardMethods = {
     const current = () => this.isConnected && this.config === config && this._hass.connection === connection
       && this._haZoneRevision === revision && this.haScheduleAccessCurrent() && this._hass.connected !== false
       && this._hass.user?.is_admin === true && !this._previewDialog;
-    const ids = [...new Set([...candidates.map(row => row.id),...(this._haZonePendingIds ?? [])])].filter(id => !this._haZoneDeletedIds?.has(id));
+    const ids = [...new Set([...candidates.map(row => row.id),...(this._haZonePendingIds ?? [])])];
     this._haZoneRead = (async () => {
       const configs = new Map();
-      const publications = new Map([...(this._haSharedDeletedIds ?? [])].map(id=>[id,null]));
+      const publications = new Map();
       const failedIds = new Set(),issues=[];
       // Bound concurrent API reads, including when many other robots have plans.
       for (let offset=0;offset<ids.length;offset+=4) {
         const results = await Promise.allSettled(ids.slice(offset,offset+4).map(async id => {
+          const generation=haScheduleDisplayGeneration(hass,id);
           const raw = await hass.callApi('GET',`config/automation/config/${id}`);
           const plan = readHaZoneAutomation(raw) ?? readHaRoomAutomation(raw);
-          return {plan,name:raw?.alias,confirmed:!!raw && typeof raw==='object' && !Array.isArray(raw) && raw.id===id};
+          return {plan,raw,generation,name:raw?.alias,confirmed:!!raw && typeof raw==='object' && !Array.isArray(raw) && raw.id===id};
         }));
         if (!current()) return;
         results.forEach((result,index) => {
@@ -143,14 +142,22 @@ export const haScheduleCardMethods = {
           if (result.status === 'fulfilled' && result.value.plan?.id===id) {
             const plan=result.value.plan;
             configs.set(id,plan);
-            if (!plan.backend || getIntegrationAdapter({integration:plan.backend.integration}).zonePlanMatches?.(hass,this.registry,plan)) {
-              publications.set(id,haScheduleDisplay(plan));
+            this._haZoneDeletedIds.delete(id);
+            const backendAdapter=plan.backend?getIntegrationAdapter({integration:plan.backend.integration}):null;
+            const matches=()=>!backendAdapter || backendAdapter.zonePlanMatches?.(this._hass,this.registry,plan);
+            const mismatched=()=>!!backendAdapter?.zonePlanContext?.(this._hass,this.registry,plan.vacuum) && !matches();
+            if (matches()) {
+              publications.set(id,{value:haScheduleDisplay(plan),raw:result.value.raw,generation:result.value.generation,verify:matches});
+            } else if (mismatched()) {
+              publications.set(id,{value:null,raw:result.value.raw,generation:result.value.generation,verify:mismatched});
             }
           }
           else {
             // A successful config read proves an unsupported change. Transport,
             // permission and 404 failures never invalidate the shared record.
-            if (result.status === 'fulfilled' && result.value.confirmed) publications.set(id,null);
+            if (this._haZoneDeletedIds.has(id) && result.status==='rejected' && result.reason?.status_code===404) return;
+            if (result.status === 'fulfilled' && result.value.confirmed) publications.set(id,
+              {value:null,raw:result.value.raw,generation:result.value.generation});
             failedIds.add(id);
             const candidate=candidates.find(row=>row.id===id);
             const name=result.status==='fulfilled'?result.value.name:undefined;
@@ -162,8 +169,7 @@ export const haScheduleCardMethods = {
       if (!current()) return;
       for(const id of this._haZoneDeletedIds)if(candidates.some(row=>row.id===id) && this._haZoneConfigs.has(id))configs.set(id,this._haZoneConfigs.get(id));
       this._haZoneConfigs = configs; this._haZoneLoaded = true; this._haZoneFailedIds = failedIds; this._haZoneIssues = issues; this._haZoneError = failedIds.size > 0;
-      await this.synchronizeHaScheduleDisplay(publications,current);
-      if (current() && !this._haDisplayWriteError) for (const [id,value] of publications) if (value===null) this._haSharedDeletedIds?.delete(id);
+      this.queueHaScheduleDisplay(publications,current);
     })();
     const read=this._haZoneRead;
     try { await read; }
@@ -300,6 +306,7 @@ export const haScheduleCardMethods = {
       // Retire reads started before this confirmed mutation. Their results and
       // queued publications must not supersede the following fresh readback.
       if (kind!=='toggle') {
+        haScheduleDisplayGeneration(this._hass,request.id,true);
         this._haZoneRevision=(this._haZoneRevision ?? 0)+1;this._haZoneRead=null;this._haZoneSignature=null;
       }
       // Rediscovery preserves HA's enabled state instead of enabling again.
