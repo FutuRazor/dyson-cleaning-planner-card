@@ -1,5 +1,8 @@
 // Dutch UI text. Protocol values and entity names remain unchanged.
 export const nl = {
+  "Use the play button to start a saved zone.": "Gebruik de afspeelknop om een opgeslagen zone te starten.",
+  "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Sommige gegevens van opgeslagen zones zijn niet beschikbaar. Een beheerder moet deze kaart eenmaal openen om bestaande zones te publiceren.",
+  "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Gedeelde gegevens van opgeslagen zones konden niet worden gesynchroniseerd. Scripts blijven opgeslagen; de synchronisatie wordt opnieuw geprobeerd.",
   "Creating, editing and deleting HA schedules require administrator access.": "Voor het maken, bewerken en verwijderen van HA-schema's zijn beheerdersrechten vereist.",
   "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Sommige HA-schemagegevens zijn niet beschikbaar. Een beheerder moet deze kaart eenmaal openen om bestaande schema's te publiceren.",
   "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Gedeelde HA-schemagegevens konden niet worden gesynchroniseerd. Automatiseringen blijven opgeslagen; de synchronisatie wordt opnieuw geprobeerd.",

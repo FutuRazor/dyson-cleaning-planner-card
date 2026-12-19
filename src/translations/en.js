@@ -1,5 +1,8 @@
 // English messages are also stable translation keys. Never use translated labels in action payloads.
 export const en = {
+  "Use the play button to start a saved zone.": "Use the play button to start a saved zone.",
+  "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.",
+  "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.",
   "Creating, editing and deleting HA schedules require administrator access.": "Creating, editing and deleting HA schedules require administrator access.",
   "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.",
   "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.",

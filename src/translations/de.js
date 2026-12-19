@@ -1,5 +1,8 @@
 // German display text. Entity names and protocol values are never rewritten.
 export const de = {
+  "Use the play button to start a saved zone.": "Mit der Play-Taste eine gespeicherte Zone starten.",
+  "Some saved-zone details are unavailable. An administrator must open this card once to publish existing saved zones.": "Einige Daten gespeicherter Zonen fehlen. Ein Administrator muss diese Karte einmal öffnen, um bestehende Zonen bereitzustellen.",
+  "Could not synchronize shared saved-zone details. Scripts remain saved; synchronization will be retried.": "Gemeinsame Daten gespeicherter Zonen konnten nicht abgeglichen werden. Skripte bleiben gespeichert; der Abgleich wird erneut versucht.",
   "Creating, editing and deleting HA schedules require administrator access.": "Zum Erstellen, Bearbeiten und Löschen von HA-Zeitplänen sind Administratorrechte erforderlich.",
   "Some HA schedule details are unavailable. An administrator must open this card once to publish existing schedules.": "Einige HA-Zeitplandaten fehlen. Ein Administrator muss diese Karte einmal öffnen, um bestehende Zeitpläne bereitzustellen.",
   "Could not synchronize shared HA schedule details. Automations remain saved; synchronization will be retried.": "Gemeinsame HA-Zeitplandaten konnten nicht abgeglichen werden. Automationen bleiben gespeichert; der Abgleich wird erneut versucht.",

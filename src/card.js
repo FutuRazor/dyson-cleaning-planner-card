@@ -1589,7 +1589,7 @@ class DysonCleaningPlannerCard extends DysonRegistryElement {
     const trusted = this.adapter.trustedCamera(this.registry, this.config.entity, camera);
     this.zonePlanner().setOptions({ hass:this._hass, vacuum:this.config.entity, registry:this.registry, devices:this.devices,
       adapter:this.adapter, camera, trusted, dimensionUnit:this.config.zone_dimension_unit, supported:this.supportsZone, capabilities:this.adapter.zoneDeviceOptions(this.model.rooms), draft:this.zoneDraft, theme:this.config.theme, rotation:this.mapRotation, language:this.language, preview:!!this._previewDialog,
-      haSchedules:this.haZoneScheduleSupport(),haScheduleWritable:this.haZoneScheduleWritable() });
+      haSchedules:this.haZoneScheduleSupport(),haScheduleWritable:this.haZoneScheduleWritable(),savedZonesReadable:this.savedZonesReadable() });
     this.syncZoneFullscreen();
     this.updatePlanningHeightLayout(styles);
   }

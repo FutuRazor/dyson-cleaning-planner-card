@@ -88,22 +88,22 @@ async function queueHaScheduleStorage(hass, key, action) {
   finally { if (writes.get(key) === task) writes.delete(key); }
 }
 
-function readHaScheduleCatalog(value) {
+function readHaScheduleCatalog(value,isId=managedDisplayId) {
   if (value==null) return [];
   if (!displayFields(value,['version','ids']) || value.version!==1 || !Array.isArray(value.ids)
-    || value.ids.some(id=>!managedDisplayId(id)) || new Set(value.ids).size!==value.ids.length) {
+    || value.ids.some(id=>!isId(id)) || new Set(value.ids).size!==value.ids.length) {
     throw new Error('Invalid shared HA schedule catalog');
   }
   return value.ids;
 }
 
-async function registerHaScheduleDisplay(hass,id,current) {
-  return queueHaScheduleStorage(hass,haScheduleDisplayCatalogKey,async()=>{
+async function registerHaScheduleDisplay(hass,id,current,storage) {
+  return queueHaScheduleStorage(hass,storage.catalogKey,async()=>{
     if (!current()) return false;
-    const stored=await hass.callWS({type:'frontend/get_system_data',key:haScheduleDisplayCatalogKey});
+    const stored=await hass.callWS({type:'frontend/get_system_data',key:storage.catalogKey});
     if (!current()) return false;
-    const ids=readHaScheduleCatalog(stored?.value);
-    if (!ids.includes(id)) await hass.callWS({type:'frontend/set_system_data',key:haScheduleDisplayCatalogKey,
+    const ids=readHaScheduleCatalog(stored?.value,storage.isId);
+    if (!ids.includes(id)) await hass.callWS({type:'frontend/set_system_data',key:storage.catalogKey,
       value:{version:1,ids:[...ids,id].sort()}});
     return current();
   });
@@ -111,30 +111,61 @@ async function registerHaScheduleDisplay(hass,id,current) {
 
 // Recheck the protected configuration AFTER storage/catalog reads. A queue only
 // orders this connection's writes; another admin may have edited in the meantime.
-export async function publishHaScheduleDisplay(hass, id, publication, current) {
-  if (!managedDisplayId(id)) return false;
+const haScheduleStorage = {key:haScheduleDisplayKey,catalogKey:haScheduleDisplayCatalogKey,isId:managedDisplayId,
+  configPath:'automation',generationKey:id=>id,isLive:liveDisplayId};
+
+export async function publishHaScheduleDisplay(hass, id, publication, current,storage=haScheduleStorage) {
+  if (!storage.isId(id)) return false;
   const {value,raw,generation,absent,verify}=publication;
   const active=()=>current() && hass.user?.is_admin===true
-    && (generation===undefined || generation===haScheduleDisplayGeneration(hass,id)) && (!verify || verify());
-  return queueHaScheduleStorage(hass,id,async()=>{
+    && (generation===undefined || generation===haScheduleDisplayGeneration(hass,storage.generationKey(id))) && (!verify || verify());
+  return queueHaScheduleStorage(hass,storage.key(id),async()=>{
     if (!active()) return false;
     if (typeof hass.callWS!=='function') throw new Error('Shared frontend storage is unavailable');
-    const key=haScheduleDisplayKey(id);
+    const key=storage.key(id);
     const stored=await hass.callWS({type:'frontend/get_system_data',key});
-    if (!active() || (absent && liveDisplayId(hass,id))) return false;
-    if ((value!==null || stored?.value!=null) && !await registerHaScheduleDisplay(hass,id,active)) return false;
-    if (!active() || (absent && liveDisplayId(hass,id))) return false;
+    if (!active() || (absent && storage.isLive(hass,id))) return false;
+    if ((value!==null || stored?.value!=null) && !await registerHaScheduleDisplay(hass,id,active,storage)) return false;
+    if (!active() || (absent && storage.isLive(hass,id))) return false;
     if (haZoneConfigEqual(stored?.value ?? null,value)) return true;
     try {
-      const fresh=await hass.callApi('GET',`config/automation/config/${id}`);
+      const fresh=await hass.callApi('GET',`config/${storage.configPath}/config/${id}`);
       if (absent || !haZoneConfigEqual(fresh,raw)) return false;
     } catch (error) {
       if (!absent || error?.status_code!==404) throw error;
     }
-    if (!active() || (absent && liveDisplayId(hass,id))) return false;
+    if (!active() || (absent && storage.isLive(hass,id))) return false;
     await hass.callWS({type:'frontend/set_system_data',key,value});
     return active();
   });
+}
+
+// Both schedule and saved-zone projections use this guarded store protocol,
+// with separate namespaces, catalogs and protected configuration endpoints.
+export async function synchronizeHaDisplayRecords(hass,values,current,deletedIds,getHass,storage=haScheduleStorage) {
+  let failed=false;
+  const jobs=[...values].map(async([id,publication])=>{
+    if (!current()) return;
+    try { await publishHaScheduleDisplay(hass,id,publication,current,storage); }
+    catch { failed=true; }
+  });
+  jobs.push((async()=>{
+    try {
+      if (!current()) return;
+      const catalog=await hass.callWS({type:'frontend/get_system_data',key:storage.catalogKey});
+      if (!current()) return;
+      const ids=new Set([...readHaScheduleCatalog(catalog?.value,storage.isId),...(deletedIds ?? [])]);
+      for (const id of ids) {
+        if (!current()) return;
+        if (values.has(id) || storage.isLive(getHass(),id)) continue;
+        const cleared=await publishHaScheduleDisplay(hass,id,{value:null,absent:true},
+          ()=>current() && !storage.isLive(getHass(),id),storage);
+        if (cleared && current()) deletedIds?.delete(id);
+      }
+    } catch { failed=true; }
+  })());
+  await Promise.all(jobs);
+  return failed;
 }
 
 export const haScheduleDisplayMethods = {
@@ -187,31 +218,7 @@ export const haScheduleDisplayMethods = {
     }));
   },
   async synchronizeHaScheduleDisplay(values, current) {
-    const hass=this._hass;
-    let failed=false;
-    const jobs=[...values].map(async([id,publication])=>{
-      if (!current()) return;
-      try { await publishHaScheduleDisplay(hass,id,publication,current); }
-      catch { failed=true; }
-    });
-    // The catalog contains IDs only and is never a display source. It makes
-    // orphan cleanup discoverable after a failed clear and a browser reload.
-    jobs.push((async()=>{
-      try {
-        if (!current()) return;
-        const catalog=await hass.callWS({type:'frontend/get_system_data',key:haScheduleDisplayCatalogKey});
-        if (!current()) return;
-        const ids=new Set([...readHaScheduleCatalog(catalog?.value),...(this._haZoneDeletedIds ?? [])]);
-        for (const id of ids) {
-          if (!current()) return;
-          if (values.has(id) || liveDisplayId(this._hass,id)) continue;
-          const cleared=await publishHaScheduleDisplay(hass,id,{value:null,absent:true},
-            ()=>current() && !liveDisplayId(this._hass,id));
-          if (cleared && current()) this._haZoneDeletedIds?.delete(id);
-        }
-      } catch { failed=true; }
-    })());
-    await Promise.all(jobs);
+    const failed=await synchronizeHaDisplayRecords(this._hass,values,current,this._haZoneDeletedIds,()=>this._hass);
     if (current()) { this._haDisplayWriteError=failed;this.update(); }
   },
   queueHaScheduleDisplay(values,current) {

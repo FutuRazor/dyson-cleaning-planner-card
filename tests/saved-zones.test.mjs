@@ -189,6 +189,8 @@ test('saved zone discovery is scoped by map/robot and never changes the schedule
   assert.equal(card.savedZoneState().zones.length,1);
   assert.equal(card.getScheduleState().schedules.length,2);assert.equal(card.getScheduleState().enabledCount,1);
   f.hass.states[f.entity].attributes.map_id='456';
+  assert.deepEqual(card.savedZoneState().zones,[],'a changed map retires the previous saved-zone access context');
+  await card.refreshSavedZones();
   assert.equal(card.savedZoneState().zones[0].mapId,'456');
   f.hass.user={id:'viewer',is_admin:false};await card.refreshSavedZones();
   assert.deepEqual(card.savedZoneState().zones,[]);
@@ -247,6 +249,7 @@ test('saved zones with notes remain available, map scoped and independent of sch
   assert.deepEqual(zone.descriptionNotes,{prefix:notePrefix,suffix:noteSuffix});
   assert.equal(card.getScheduleState().enabledCount,1);assert.equal(card.getScheduleState().schedules.length,2);
   f.hass.states[f.entity].attributes.map_id='456';
+  await card.refreshSavedZones();
   assert.equal(card.savedZoneState().zones.length,1);assert.equal(card.savedZoneState().zones[0].mapId,'456');
 });
 

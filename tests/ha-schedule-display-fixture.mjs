@@ -65,7 +65,7 @@ export function haScheduleDisplayFixture(integration='dyson_spot_scrub') {
   }
   const admin=session(true),wall=session(false);
   const f={base,adapter,values,listeners,sessions,admin,wall,sync,session,
-    async flush(){for(let i=0;i<8;i++)await Promise.all(sessions.flatMap(s=>[...s.pending.splice(0),...(s.card?._haDisplayTasks ?? [])]));},
+    async flush(){for(let i=0;i<8;i++)await Promise.all(sessions.flatMap(s=>[...s.pending.splice(0),...(s.card?._haDisplayTasks ?? []),...(s.card?._savedDisplayTasks ?? [])]));},
     // Count plan-record publications separately from ID-only catalog writes.
     writes(){return sessions.flatMap(s=>s.wsCalls).filter(call=>call.type==='frontend/set_system_data' && call.key!==haScheduleDisplayCatalogKey);},
     plan(kind){

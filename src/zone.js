@@ -7,6 +7,11 @@ import { zoneDimensionText, adjustZone, zonePillPosition, zoneMinimumSize, zoneH
 // Owns the frozen image and pointer interaction. HA updates never replace its DOM.
 class DysonPlannerZone extends HTMLElement {
   get adapter() { return this.integrationAdapter ?? getIntegrationAdapter(); }
+  get canOpenSavedZones() {
+    const readable=this.savedZonesReadable===undefined?this.haScheduleWritable===true:this.savedZonesReadable===true;
+    return !!(this.haSchedules && readable && !this.editorOnly && !this.preview && this.hass && this.hass.connected!==false
+      && !this.sending && !this.fullscreenPending);
+  }
   constructor() {
     super(); this.attachShadow({ mode: 'open' }); this.language = 'en'; this.strategy = 'auto'; this.mode = 'vacuum'; this.water = 'low'; this.passes = 1;
     this.shadowRoot.innerHTML = `<style>
@@ -162,14 +167,14 @@ class DysonPlannerZone extends HTMLElement {
         }));
         return;
       }
-      if (action === 'create-ha-schedule' && this.haSchedules && this.exportReady()) {
+      if (action === 'create-ha-schedule' && this.haSchedules && this.haScheduleWritable && this.exportReady()) {
         const plan = this.scheduleZonePlan();
         this.closeSettings(false);
         this.dispatchEvent(new CustomEvent('zone-schedule-create',{detail:plan,bubbles:true,composed:true}));
         return;
       }
       if (action === 'refresh') this.load();
-      if(action==='saved-zones' && this.haSchedules && this.haScheduleWritable && !this.editorOnly){
+      if(action==='saved-zones' && this.canOpenSavedZones){
         this.dispatchEvent(new CustomEvent('zone-library-open',{bubbles:true,composed:true}));return;
       }
       if (action === 'settings') { this.setDialogView(false); this.dialog.hidden=false; this.shadowRoot.querySelector('[data-do="close-settings"]').focus({preventScroll:true}); }
@@ -748,7 +753,7 @@ class DysonPlannerZone extends HTMLElement {
     create.disabled = !exportReady || !this.haScheduleWritable;
     create.title = this.haScheduleWritable ? '' : this.t('Administrator access is required to manage HA zone schedules.');
     const library=this.shadowRoot.querySelector('[data-do="saved-zones"]');
-    library.hidden=this.editorOnly || !this.haSchedules;library.disabled=!!this.sending || this.fullscreenPending || !this.haScheduleWritable;
+    library.hidden=this.editorOnly || !this.haSchedules;library.disabled=!this.canOpenSavedZones;
     const staleCalibration = validZoneCalibration(c) && !this.calibrationCurrent();
     this.shadowRoot.querySelector('[data-do="refresh"]').hidden=!(this.loadFailed || staleCalibration) || !!this.controller;
     if (this.editorOnly) {
